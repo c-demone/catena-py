@@ -88,11 +88,13 @@ print(manifest.jobs.wait())                  # {'clean': 'COMPLETED', 'model': '
 ## Development
 
 ```console
-$ poetry install --with dev -E lux     # or: pip install -e ".[lux]" pytest pandas
+$ pip install -e ".[lux]" pytest pandas   # or: poetry install --with dev -E lux
 $ pytest -q
 ```
 
 The test suite includes a fake `slurmrestd` that runs submitted jobs locally, so the whole pipeline – submission order, dependencies, the Lux job driver and data hand-off – is tested without a cluster.
+
+The [development guide](https://c-demone.github.io/catena-py/development/) covers setup, the code layout, testing, building and publishing the docs, and the release process.
 
 ## Project layout
 

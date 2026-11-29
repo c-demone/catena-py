@@ -97,6 +97,11 @@ nav:
         - SLURM Jobs: 'models/slurm_job_models.md'
         - Job Manifests: 'models/job_manifests.md'
         - Model Extensions: 'models/extensions.md'
+    - Development:
+      - Setup & Layout: 'development/index.md'
+      - Testing: 'development/testing.md'
+      - Documentation: 'development/docs.md'
+      - Releasing: 'development/releasing.md'
     - Releases:
       - Changelog: 'changelog.md'
       - Change Record v1.0.0: 'changes/v1.0.0.md'

@@ -12,6 +12,7 @@ First complete release of the Python backend. Full change record: [v1.0.0 change
 - slurmrestd v0.0.39+ request bodies; `SlurmJob.state()`, `cancel()`, `payload()`
 - Packaging (`catena` console script, `lux` extra), 69 unit tests, GitHub Actions CI
 - Logo, icon and Electron loading screen in `static/`
+- Development guide in the docs: setup, layout, testing with the fake cluster, building/publishing docs, releasing
 - Docs restyled in the catena colours (light/dark), navigation tabs, home page hero and feature cards, Mermaid diagrams, copy buttons on code blocks
 
 ### Fixed
