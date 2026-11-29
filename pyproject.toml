@@ -1,22 +1,51 @@
 [tool.poetry]
 name = "catena"
-version = "0.1.0"
-description = "Language agnostic, HPC driven DAG scheduler"
-authors = ["ludah65 <c.demone@hotmail.com>"]
+version = "1.0.0"
+description = "Language agnostic, HPC driven DAG scheduler for Slurm, with Lux data hand-off between tasks"
+authors = ["c-demone <c.demone@hotmail.com>"]
 license = "MIT"
+readme = "README.md"
+homepage = "https://c-demone.github.io/catena-py/"
+repository = "https://github.com/c-demone/catena-py"
+packages = [
+    { include = "catena", from = "src" },
+    { include = "lux", from = "src" },
+]
 
 [tool.poetry.dependencies]
-python = "^3.8"
-loguru = "^0.6.0"
+python = "^3.9"
 pydantic = "^1.10.2"
-paramiko = "^2.11.0"
-pycryptodome = "^3.15.0"
-setuptools = "^65.3.0"
-pathlib = "^1.0.1"
-networkx = "^2.8.6"
-matplotlib = "^3.6.0"
+networkx = ">=2.8"
+rich = ">=12.0"
+loguru = ">=0.6"
+requests = ">=2.28"
+jinja2 = ">=3.0"
+pyyaml = ">=6.0"
+autoflake = ">=1.7"
+nbformat = ">=5.0"
+charset-normalizer = ">=2.0"
+paramiko = ">=2.11"
+scp = ">=0.14"
+pycryptodome = ">=3.15"
+# Lux tables (only needed by tasks that read/write tables through the SDK)
+pyarrow = { version = ">=12", optional = true }
+polars = { version = ">=0.20", optional = true }
 
-[tool.poetry.dev-dependencies]
+[tool.poetry.extras]
+lux = ["pyarrow", "polars"]
+
+[tool.poetry.group.dev.dependencies]
+pytest = ">=7.0"
+pandas = ">=1.5"
+pyarrow = ">=12"
+polars = ">=0.20"
+
+[tool.poetry.scripts]
+catena = "catena.__main__:main"
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["src"]
 
 [build-system]
 requires = ["poetry-core>=1.0.0"]

@@ -22,6 +22,18 @@ Attributes:
 """
 DependencyType = Literal['after', 'afterany', 'afterok', 'afternotok', 'singleton']
 
+
+class LuxOutput(BaseModel):
+    """
+    A data output a job produces through Lux.
+
+    Attributes:
+        kind: 'table' (Arrow/Parquet) or 'blob' (any files)
+        format: for tables, 'parquet' (default) or 'arrow' (IPC, fastest reads)
+    """
+    kind: Literal['table', 'blob'] = 'table'
+    format: Optional[Literal['parquet', 'arrow']] = None
+
 class JobOptions(SlurmSubmit):
     """
     Job options schema for job manifest. Extends SlurmSubmit which
@@ -63,11 +75,13 @@ class JobOptions(SlurmSubmit):
     job_script_args: Optional[List[str]] = None
     command: Optional[str]
     dependencies: Optional[Dict[DependencyType, Union[str, List[str]]]]
+    inputs: Optional[Dict[str, str]] = None
+    outputs: Optional[Dict[str, Optional[LuxOutput]]] = None
 
     @validator('job_script')
     def expand_home_shortcut(cls, v):
         if v is not None:
-            if str(v.startswith('~')):
+            if v.startswith('~'):
                 ppath = Path(v)
                 return str(ppath.expanduser())
             else:
@@ -118,6 +132,7 @@ class JobManifest(ExtendedBaseModel):
     cluster_profile: str
     catena_config: Optional[str] = str(Path().home() / '.catena/conf.yml')
     version: Optional[str] = "1.0"
+    lux_root: Optional[str] = None
     job_options: Optional[List[JobOptions]]
     jobs: Optional[List[Job]]
     
@@ -139,81 +154,29 @@ class JobManifest(ExtendedBaseModel):
                           'env_extra',
                           'job_script_args',
                           'command',
-                          'dependencies']
+                          'dependencies',
+                          'inputs',
+                          'outputs']
 
 
-    def __filter_ext_opts(self, jobdef: JobOptions, field: str):
+    def expand_jobs(self) -> List[JobDefinition]:
         """
-        Filter non sbatch options from job (global opts) field. Local
-        job opts will always take precedence over those defined globally
+        Return one flat `JobDefinition` per job. Options set on the job itself
+        override the global options it references through `job: *anchor`.
+        The returned definition carries the catena options (`job_script`,
+        `env_modules`, `inputs`, ...) at the top level and only sbatch options
+        in its `job` field, ready to be passed to a `SlurmJob`.
         """
-
-        field_val = None
-        if (jobdef.job.dict().get(field) is not None and 
-            jobdef.dict().get(field) is not None):
-            field_val = jobdef.pop(field)
-            jobdef.job.pop(field)
-
-        elif jobdef.job.dict().get(field) is not None: #and
-              field_val = jobdef.job.pop(field)
-
-        else:
-            field_val = jobdef.pop(field)
-        
-        return jobdef, field_val
-
-
-    def expand_jobs(self):
-        """
-        Return list of job definitions processed from a initialized instance
-        of `self` or `JobManifest`. The fields defined within this model can
-        be passed to an instance of a `slurmjobs` Job. For example, the 
-        [SLURMRESTJob](../jobs/slurmrestjob.md) object.
-        """
-        jobs = []
-        filtered_opts = {}
-
-        # iterate over all job definitions
-        for jobblock in self.jobs:
-
+        definitions = []
+        for jobblock in self.jobs or []:
             for jobname, jobdef in jobblock.__root__.items():
+                merged: Dict[str, Any] = {}
+                if jobdef.job is not None:
+                    merged.update(jobdef.job.dict(exclude_unset=True))
+                merged.update(jobdef.dict(exclude_unset=True, exclude={'job'}))
+                merged['name'] = jobname
 
-                # create named tuple for storing unset/set options and there default values
-                Options = namedtuple('Options', 'name default')     
-                
-                # collect set job options on local and global levels
-                local_opts_set = jobdef.__fields_set__
-                global_opts_set = jobdef.__fields_set__
-                fields = jobdef.job.__fields__
-
-                # set job name
-                jobdef.name = jobname
-
-                # create copy of job excluding env_modules property
-                tmpjob = JobOptions(**{k:v for k,v in jobdef.job.dict().items() 
-                                           if k != 'env_modules'})
-                tmpjob = JobOptions(**jobdef.job.dict())
-
-                # filter external options
-                for optname in self.Config.ext_opts:
-                    jobdef, optval = self.__filter_ext_opts(jobdef, optname)
-                    filtered_opts[optname] = optval
-
-                # list all set field names and default values for non-required fields      
-                setfields = [Options(x, fields[x].default) for x in fields.keys() if x in 
-                                global_opts_set]
-
-                for opt in setfields:
-                    if opt.name in jobdef.dict():
-                        tmpjob[opt.name] = jobdef.pop(opt.name)
-                
-                # add ext opts back into job def
-                for optname, optval in filtered_opts.items():
-                    jobdef[optname] = optval
-                    tmpjob.pop(optname)
-
-                # set job properties after filtering
-                jobdef['job'] = tmpjob
-                jobs.append(jobdef)
-                
-        return jobs         
+                ext = {k: merged.pop(k) for k in self.Config.ext_opts if k in merged}
+                definitions.append(JobDefinition(name=jobname, **ext,
+                                                 job=JobOptions(**merged)))
+        return definitions

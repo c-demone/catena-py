@@ -1,15 +1,273 @@
-from .jobs.slurm import SlurmJob
-from .lib.yaml_loader import Loader
-from .models.slurm_submit import SlurmModel, SlurmSubmit
-from catena import run_manifest
-import yaml
+"""
+catena command line interface.
+
+    catena plan   MANIFEST                 validate and show the DAG (no cluster needed)
+    catena run    MANIFEST [--wait]        submit in dependency order
+    catena status RUN_ID [--watch]         states of a recorded run
+    catena runs                            recent runs
+    catena lux inspect PATH                show a Lux object's manifest
+    catena version
+"""
+import argparse
+import json
 import sys
+import time
+from pathlib import Path
+from typing import Dict, List, Optional
+
+from rich import box
+from rich.console import Console
+from rich.live import Live
+from rich.panel import Panel
+from rich.table import Table
+
+from . import __version__
+
+console = Console()
+
+STATE_STYLE = {
+    'PENDING': 'yellow', 'CONFIGURING': 'yellow', 'RUNNING': 'cyan',
+    'COMPLETING': 'cyan', 'COMPLETED': 'green', 'SKIPPED': 'dim',
+    'CANCELLED': 'magenta', 'FAILED': 'bold red', 'TIMEOUT': 'bold red',
+    'OUT_OF_MEMORY': 'bold red', 'NODE_FAIL': 'bold red',
+}
+FAILED = {'FAILED', 'TIMEOUT', 'OUT_OF_MEMORY', 'NODE_FAIL', 'BOOT_FAIL',
+          'DEADLINE', 'CANCELLED', 'PREEMPTED', 'SKIPPED'}
+
+
+def styled(state: Optional[str]) -> str:
+    if not state:
+        return '[dim]—[/dim]'
+    style = STATE_STYLE.get(state, 'white')
+    return f'[{style}]{state}[/{style}]'
+
+
+def deps_text(parents: Dict[str, List[str]], singleton: bool = False) -> str:
+    parts = [f"{', '.join(names)} [dim]({dtype})[/dim]" for dtype, names in parents.items()]
+    if singleton:
+        parts.append('[dim]singleton[/dim]')
+    return '\n'.join(parts) or '[dim]—[/dim]'
+
+
+# ---------- commands ----------
+
+def cmd_plan(args) -> int:
+    from .jobs import Manifest
+    manifest = Manifest(args.manifest, _submit=False, lux_root=args.lux_root)
+    try:
+        dag = manifest.plan()
+    except (ValueError, FileNotFoundError) as e:
+        console.print(f'[bold red]✖ invalid manifest:[/bold red] {e}')
+        return 1
+
+    table = Table(title=f'catena plan · {Path(args.manifest).name}', box=box.SIMPLE_HEAVY,
+                  title_justify='left')
+    table.add_column('#', justify='right', style='dim')
+    table.add_column('job', style='bold')
+    table.add_column('script')
+    table.add_column('after')
+    table.add_column('inputs')
+    table.add_column('outputs')
+    for i, name in enumerate(dag.order(), 1):
+        job = dag.get_job(name)
+        table.add_row(
+            str(i), name, str(job.job_script or '—'),
+            deps_text(dag.parents(name), dag.nodes[name]['singleton']),
+            '\n'.join(f'{k} ← {v}' for k, v in (job.inputs or {}).items()) or '[dim]—[/dim]',
+            '\n'.join((job.outputs or {}).keys()) or '[dim]—[/dim]',
+        )
+    console.print(table)
+    console.print(f'[green]✔[/green] {len(dag)} jobs, {dag.number_of_edges()} dependencies, '
+                  f'no cycles · lux root [cyan]{manifest.lux_root}[/cyan]')
+    return 0
+
+
+def jobs_table(rows: List[dict], states: Dict[str, str], title: str) -> Table:
+    table = Table(title=title, box=box.SIMPLE_HEAVY, title_justify='left')
+    table.add_column('job', style='bold')
+    table.add_column('slurm id', justify='right')
+    table.add_column('after')
+    table.add_column('state')
+    for row in rows:
+        table.add_row(row['name'], str(row.get('jobid') or '—'),
+                      deps_text(row.get('depends_on') or {}), styled(states.get(row['name'])))
+    return table
+
+
+def watch(rows: List[dict], poll, title: str, interval: int) -> Dict[str, str]:
+    """Live-refresh a table until poll() reports every job final."""
+    states: Dict[str, str] = {}
+    with Live(jobs_table(rows, states, title), console=console, refresh_per_second=4) as live:
+        while True:
+            states, finished = poll(states)
+            live.update(jobs_table(rows, states, title))
+            if finished:
+                return states
+            time.sleep(interval)
+
+
+def summarize(states: Dict[str, str]) -> int:
+    failed = [n for n, s in states.items() if s in FAILED]
+    if failed:
+        console.print(f'[bold red]✖ {len(failed)} job(s) did not complete:[/bold red] '
+                      + ', '.join(failed))
+        return 1
+    console.print(f'[green]✔ all {len(states)} jobs completed[/green]')
+    return 0
+
+
+def cmd_run(args) -> int:
+    from .jobs import Manifest
+    if args.dry_run:
+        return cmd_plan(args)
+
+    manifest = Manifest(args.manifest, _submit=False, run_id=args.run_id,
+                        lux_root=args.lux_root)
+    try:
+        manifest.open()
+        with console.status('submitting jobs…'):
+            manifest.submit()
+    except (ValueError, RuntimeError) as e:
+        console.print(f'[bold red]✖ {e}[/bold red]')
+        return 1
+    finally:
+        manifest.close()
+
+    record = manifest.run_record()
+    title = f'catena run · {manifest.run_id}'
+    console.print(Panel.fit(f'run [bold]{manifest.run_id}[/bold] · data in '
+                            f'[cyan]{Path(manifest.lux_root) / manifest.run_id}[/cyan]',
+                            border_style='green'))
+    if not args.wait:
+        console.print(jobs_table(record['jobs'], {}, title))
+        console.print(f'[dim]follow with:[/dim] catena status {manifest.run_id} --watch')
+        return 0
+
+    jobs = manifest.jobs
+
+    def poll(states):
+        jobs.poll(states)
+        return states, jobs.done(states)
+
+    return summarize(watch(record['jobs'], poll, title, args.poll))
+
+
+def load_record(run: str) -> dict:
+    from .jobs.factory import RUNS_DIR
+    path = Path(run)
+    if not path.is_file():
+        path = RUNS_DIR / f'{run}.json'
+    if not path.is_file():
+        raise FileNotFoundError(f'no recorded run {run!r} (looked in {RUNS_DIR})')
+    return json.loads(path.read_text())
+
+
+def cmd_status(args) -> int:
+    from .jobs.slurm import SlurmJob
+    from .lib.slurmrest import SlurmREST
+    try:
+        record = load_record(args.run)
+    except FileNotFoundError as e:
+        console.print(f'[bold red]✖ {e}[/bold red]')
+        return 1
+
+    client = SlurmREST(record['profile'])
+    rows = [r for r in record['jobs'] if r.get('jobid')]
+    title = f"catena status · {record['run_id']}"
+
+    def poll(states):
+        for r in rows:
+            if states.get(r['name']) not in SlurmJob.FINAL_STATES:
+                states[r['name']] = client.job_state(r['jobid'])
+        return states, all(states.get(r['name']) in SlurmJob.FINAL_STATES for r in rows)
+
+    if args.watch:
+        return summarize(watch(rows, poll, title, args.poll))
+    states, _ = poll({})
+    console.print(jobs_table(rows, states, title))
+    return 0
+
+
+def cmd_runs(args) -> int:
+    from .jobs.factory import RUNS_DIR
+    files = sorted(RUNS_DIR.glob('*.json'), key=lambda p: p.stat().st_mtime, reverse=True)
+    table = Table(title='recent catena runs', box=box.SIMPLE_HEAVY, title_justify='left')
+    table.add_column('run id', style='bold')
+    table.add_column('submitted')
+    table.add_column('jobs', justify='right')
+    table.add_column('manifest')
+    for f in files[:args.limit]:
+        r = json.loads(f.read_text())
+        table.add_row(r['run_id'], r.get('submitted', ''), str(len(r.get('jobs', []))),
+                      r.get('manifest', ''))
+    console.print(table if files else '[dim]no runs recorded yet[/dim]')
+    return 0
+
+
+def cmd_lux(args) -> int:
+    import lux
+    try:
+        meta = lux.read_manifest(args.path) if args.action == 'inspect' else lux.seal(args.path)
+    except FileNotFoundError as e:
+        console.print(f'[bold red]✖ {e}[/bold red]')
+        return 1
+    console.print_json(json.dumps(meta))
+    return 0
+
+
+def cmd_version(args) -> int:
+    console.print(f'catena [bold]{__version__}[/bold]')
+    return 0
+
+
+# ---------- entry point ----------
+
+def build_parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(prog='catena',
+                                     description='Language-agnostic DAGs of Slurm jobs.')
+    parser.add_argument('--log-level', default=None, help='DEBUG, INFO, WARNING, ERROR')
+    sub = parser.add_subparsers(dest='command', required=True)
+
+    p = sub.add_parser('plan', help='validate a manifest and show its DAG')
+    p.add_argument('manifest')
+    p.add_argument('--lux-root', default=None)
+    p.set_defaults(func=cmd_plan)
+
+    p = sub.add_parser('run', help='submit a manifest')
+    p.add_argument('manifest')
+    p.add_argument('--wait', action='store_true', help='watch until every job finishes')
+    p.add_argument('--poll', type=int, default=10, help='seconds between polls')
+    p.add_argument('--run-id', default=None)
+    p.add_argument('--lux-root', default=None)
+    p.add_argument('--dry-run', action='store_true', help='same as `catena plan`')
+    p.set_defaults(func=cmd_run)
+
+    p = sub.add_parser('status', help='show the state of a recorded run')
+    p.add_argument('run', help='run id or path to a run record')
+    p.add_argument('--watch', action='store_true')
+    p.add_argument('--poll', type=int, default=10)
+    p.set_defaults(func=cmd_status)
+
+    p = sub.add_parser('runs', help='list recent runs')
+    p.add_argument('--limit', type=int, default=20)
+    p.set_defaults(func=cmd_runs)
+
+    p = sub.add_parser('lux', help='inspect or seal Lux data objects')
+    p.add_argument('action', choices=['inspect', 'seal'])
+    p.add_argument('path')
+    p.set_defaults(func=cmd_lux)
+
+    p = sub.add_parser('version', help='print the catena version')
+    p.set_defaults(func=cmd_version)
+    return parser
+
+
+def main(argv: Optional[List[str]] = None) -> int:
+    args = build_parser().parse_args(argv)
+    from .lib.log import setup
+    setup(level=args.log_level)
+    return args.func(args)
+
 
 if __name__ == '__main__':
-    from rich import print
-    
-    manifest = sys.argv[1]
-    jobs = run_manifest(manifest)
-
-    for job in jobs:
-        print(f":computer: [chartreuse2]Submitted job: {job}[/chartreuse2]")
+    sys.exit(main())

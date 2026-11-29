@@ -1,28 +1,44 @@
-import os, re, subprocess
+"""
+Python bridge to Environment Modules / Lmod.
 
-if os.environ.get('MODULEPATH') is None:
-	f = open(os.environ['MODULESHOME'] + "/init/.modulespath", "r")
-	path = []
-	for line in f.readlines():
-		line = re.sub("#.*$", '', line)
-		if line != '':
-			path.append(line)
-	os.environ['MODULEPATH'] = ':'.join(path)
+Off-cluster (no module system) this degrades to a no-op with a warning
+instead of crashing on import.
+"""
+import os
+import re
+import subprocess
+import warnings
+
+_moduleshome = os.environ.get('MODULESHOME')
+if os.environ.get('MODULEPATH') is None and _moduleshome:
+    _spec = os.path.join(_moduleshome, 'init', '.modulespath')
+    if os.path.isfile(_spec):
+        with open(_spec) as f:
+            paths = [re.sub("#.*$", '', line).strip() for line in f]
+        os.environ['MODULEPATH'] = ':'.join(p for p in paths if p)
 
 if os.environ.get('LOADEDMODULES') is None:
-	os.environ['LOADEDMODULES'] = ''
-	
-def module(*args):
-	if type(args[0]) == type([]):
-		args = args[0]
-	else:
-		args = list(args)
+    os.environ['LOADEDMODULES'] = ''
 
-	# set module command path for regular environment
-	# variables unless lmod is present and configured
-	modcmd = os.environ.get('MODULES_CMD')
-	if "LMOD_CMD" in os.environ:
-		modcmd = os.environ.get('LMOD_CMD')
-	(output, error) = subprocess.Popen([f'{modcmd}', 'python'] + 
-			args, stdout=subprocess.PIPE).communicate()
-	exec(output)
+
+_warned = []
+
+
+def module(*args):
+    if isinstance(args[0], list):
+        args = args[0]
+    else:
+        args = list(args)
+
+    # Lmod takes precedence over Environment Modules when both exist
+    modcmd = os.environ.get('LMOD_CMD') or os.environ.get('MODULES_CMD')
+    if not modcmd:
+        if not _warned:
+            warnings.warn("no module system found (LMOD_CMD/MODULES_CMD unset); "
+                          "'module' calls are skipped")
+            _warned.append(True)
+        return
+
+    output, _ = subprocess.Popen([modcmd, 'python'] + args,
+                                 stdout=subprocess.PIPE).communicate()
+    exec(output)
