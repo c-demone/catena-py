@@ -1,7 +1,7 @@
 # Example 2b - Using the !include Constructor to Define Jobs
 ---
 
-This example introduces the concept of [!include](../manifests.md#include_const) constructor that can be used to organize more complex job manifiests. Specifically, we will see how we can include jobs in a manifest from any number of external YAML files.
+This example introduces the concept of [!include](../manifests.md#include_constructor) constructor that can be used to organize more complex job manifiests. Specifically, we will see how we can include jobs in a manifest from any number of external YAML files.
 
 The manifests used in this example can be found in `examples/1_job_manifests/sample_manifests/include_example`. Here you will find 3 YAML files:
 
@@ -74,14 +74,13 @@ jobs:
 
 Notice that  in both `julia_jobs.yml` and `python_jobs.yml` there are two SLURM configuration properties that are defined locally within the job definition block outside of the `job` section or not globally using the `*python` alias or `*julia` alias. This is useful when you'd like to have a series of jobs with similar resources requirements that can be defined through the use of *aliases* such as `*python` but also have some SLURM configuration options that you'd like to be different between each job definition. This is most apparent for `standard_out` and `standard_error` where having the same value accross jobs would result in the stdout and stderr files produced by one job being overwritten by the next.
 
-These are termed *local* job definitions, and they can be used for any SLURM configuration option found within the [SlurmSubmit](../models/slurm_job_schemas.md#slurm_submit) schema. The exceptions to this include:
+These are termed *local* job definitions, and they can be used for any SLURM configuration option found within the [SlurmSubmit](../models/slurm_job_models.md) schema. The exceptions to this include:
 
 1. `name`: the job name is a required parameter that must be defined as the key or head of the node of the local job def (e.g: `- python_test2:` as shown in *python_jobs.yaml*)
    
 2. `env_modules`: this parameter is not a SLURM configuration property but rather a "wrapper" for the `environment` property. It is setup, however, such that you are able to set this at the *local* or *global* level, since this may also be useful in some instance (e.g testing your code wih different versions of the language)
 
 ## Running the Example from the Cloned Repository
-*See a Jupyter Notebook code sample for this example [here](../code_samples/example2b.ipynb) if you're not interested in runnning it yourself*
 
 📍 Move into examples directory and load <code>anaconda3/2021.05</code> (or your favourite version, as long as python >= 3.6)
 

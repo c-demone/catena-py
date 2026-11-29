@@ -57,7 +57,6 @@ jobs:
 This example will submit four jobs of four different languages, MATLAB, Python, R, and Julia. Theoretically, SLURMRESTJob should work for almost any language job script, including compiled binaries.
 
 ## Running the Example from the Cloned Repository
-*See a Jupyter Notebook code sample for this example [here](../code_samples/example2a.ipynb) if you're not interested in runnning it yourself*
 
 📍 Move into examples directory and load <code>anaconda3/2021.05</code> (or your favourite version, as long as python >= 3.6)
 

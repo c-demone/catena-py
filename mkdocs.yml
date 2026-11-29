@@ -6,7 +6,8 @@ theme:
   features:
     - content.code.annotate
   name: material
-  logo: img/catena-logo.png
+  logo: img/catena-icon.svg
+  favicon: img/catena-icon.svg
   palette:
     - scheme: default
       primary: deep purple
@@ -32,49 +33,45 @@ markdown_extensions:
       smart_enable: all
   - pymdownx.details
   - pymdownx.emoji:
-      emoji_index: !!python/name:materialx.emoji.twemoji
-      emoji_generator: !!python/name:materialx.emoji.to_svg
+      emoji_index: !!python/name:material.extensions.emoji.twemoji
+      emoji_generator: !!python/name:material.extensions.emoji.to_svg
   - pymdownx.highlight
   - pymdownx.superfences
   - pymdownx.inlinehilite
   - pymdownx.keys
   - pymdownx.smartsymbols
-  - pymdownx.snippets
-  - pymdownx.tabbed
+  - pymdownx.snippets:
+      base_path: ['.']
+      check_paths: true
+  - pymdownx.tabbed:
+      alternate_style: true
   - pymdownx.tasklist:
       custom_checkbox: true
       clickable_checkbox: true
 
 nav:
     - Home: 'index.md'
-    - Models: 
+    - Job Manifests: 'manifests.md'
+    - Pipelines (DAGs): 'pipelines.md'
+    - Lux: 'lux.md'
+    - Command Line: 'cli.md'
+    - Models:
       - Catena Config: 'models/config.md'
       - SLURM Jobs: 'models/slurm_job_models.md'
       - Job Manifests: 'models/job_manifests.md'
       - Model Extensions: 'models/extensions.md'
-    - Jobs: 
-      - SLURMRESTJob: 'jobs/slurmrestjob.md'
-    - Job Manifests: 'manifests.md'
+    - Jobs:
+      - SlurmJob: 'jobs/slurmjob.md'
+      - Manifest, Jobs, TaskDAG: 'jobs/manifest.md'
     - Examples:
-      - Example 1 - Using SLURMRESTJob to Submit Job Locally: 
-        - Running the Example: 'examples/example1.md'
-          #- code_samples/example1.ipynb
-      - Example 2a - Using Job Manifests to Organize Workloads: 
-        - Running the Example: 'examples/example2a.md'
-          #- code_samples/example2a.ipynb
-      - Example 2b - Using the !include Constructor to Define Jobs: 
-        - Running the Example: 'examples/example2b.md'
-        #- code_samples/example2b.ipynb
-      - Example 3 - Best Practices for Complex Manifests:
-        - Running the Example: 'examples/example3.md'
-        #- code_samples/example3.ipynb
-      - Example Pyspark : 'examples/pyspark_example.md'
-
-    - Extra:
-       - Writing Documentation for catena: 'extra/documentation.md'
-       - The SLURM REST API: 'extra/slurmapi.md'
-       
-
+      - Example 1 - Using SlurmJob to Submit a Job: 'examples/example1.md'
+      - Example 2a - Using Job Manifests to Organize Workloads: 'examples/example2a.md'
+      - Example 2b - Using the !include Constructor: 'examples/example2b.md'
+      - Example 3 - Best Practices for Complex Manifests: 'examples/example3.md'
+      - Example 4 - A Three-Language Pipeline with Lux: 'examples/example4.md'
+    - Changelog: 'changelog.md'
+    - Change Records:
+      - v1.0.0: 'changes/v1.0.0.md'
 
 plugins:
   - search
@@ -86,11 +83,6 @@ plugins:
       handlers:
         python:
           paths: [src]
-          setup_commands:
-            - import sys
-            #- sys.path.insert(0, "./src")
-            - from pydantic import BaseModel, Field, validator
-            - from typing import Optional, Union
 
 extra_css:
     - 'css/termynal.css'

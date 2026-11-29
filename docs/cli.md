@@ -1,0 +1,39 @@
+# Command line
+---
+
+Installing catena adds a `catena` command (also available as `python -m catena`).
+
+| command | what it does |
+| --- | --- |
+| `catena plan MANIFEST` | validate the manifest and print the DAG; needs no cluster access |
+| `catena run MANIFEST` | build and submit every job in dependency order |
+| `catena run MANIFEST --wait` | …then show a live table until every job finishes; exits 1 if any job did not complete |
+| `catena run MANIFEST --dry-run` | same as `plan` |
+| `catena status RUN_ID [--watch]` | current Slurm state of each job in a recorded run |
+| `catena runs [--limit N]` | recent runs from `~/.catena/runs/` |
+| `catena lux inspect PATH` | print a Lux object's `_lux.json` |
+| `catena lux seal PATH` | seal a directory as a Lux object |
+| `catena version` | print the version |
+
+Common options:
+
+- `--run-id ID` – choose the run id instead of the generated `YYYYMMDD-HHMMSS-xxxxxx`
+- `--lux-root PATH` – override the manifest's `lux_root`
+- `--poll SECONDS` – polling interval for `--wait` / `--watch` (default 10)
+- `--log-level LEVEL` – `DEBUG`, `INFO` (default), `WARNING`, `ERROR`
+
+## Logging
+
+Output is rendered with [rich](https://github.com/Textualize/rich). Two environment variables control logging:
+
+- `CATENA_LOG_LEVEL` – terminal log level (same as `--log-level`)
+- `CATENA_LOG_DIR` – if set, full `DEBUG` logs are also written there
+
+When using catena as a library, call `catena.lib.log.setup()` once to get the same rich output.
+
+## Exit codes
+
+| code | meaning |
+| --- | --- |
+| 0 | success |
+| 1 | invalid manifest, submission error, unknown run, or (with `--wait`) a job that did not complete |

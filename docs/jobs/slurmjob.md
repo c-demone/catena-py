@@ -3,37 +3,30 @@
 
 ::: catena.jobs.slurm.SlurmJob
 
-#### New Attributes After Submitting a SlurmJob
+#### Attributes After Submitting a SlurmJob
 
 `self.response (dict)`
-: raw response from SLURM REST API after invoking <code>POST job/submit</code>;
+: raw response from the Slurm REST API after <code>POST job/submit</code>
 
-`self.jobid (str)`
-: SLURM job id for the instance of <code>SLURMRESTJob</code>;
-   
-#### New Attributes After Starting Monitoring of a SLURMRESTJob
+`self.jobid (int)`
+: Slurm job id
 
-`self.monitor_url (str)`
-: dynamically constructed API URL based on <code>api_version, protocol, host, port</code> attributes for <code>GET job/{job_id}</code>;
+#### Following a Job
 
-`self.jwt_elapsed_time (float)`
-: amount of time in seconds that have elapsed since JWT token was checked out - triggers <code>generate_token</code> when JWT token is expired;\
+`state()`
+: one <code>GET job/{job_id}</code>; returns the state, e.g. `PENDING`, `RUNNING`, `COMPLETED`. Both the old (`"RUNNING"`) and v0.0.39+ (`["RUNNING"]`) response shapes are handled. The JWT is renewed automatically when it expires.
 
-`self.job_state (str)`
-: the jobs current state - this attribute is updated everytime the job state is polled *(cf.[SLURM Job States](https://curc.readthedocs.io/en/latest/running-jobs/squeue-status-codes.html))*;
+`monitor(poll_time=10, timeout=None)`
+: polls `state()` until the job reaches one of `SlurmJob.FINAL_STATES` and returns that state
 
+`cancel()`
+: <code>DELETE job/{job_id}</code>
 
-## <a name="ext_opts"></a>Extra Options
+#### Request Body
 
-Extra options are options that are not SLURM sbatch options, but are required for defining a `Job` instance. These
-include:
+`payload()`
+: the JSON sent to `job/submit`. For `api_version` 0.0.39 and newer the script is placed inside `job` and the environment is sent as a list of `KEY=VALUE` strings.
 
-1. `env_modules`
-2. `job_script`
-3. `env_extra`
-4. `job_script_args`
-5. `command`
+#### Environment
 
-📝 **Note**: The definition of each of these can be found [above](#slurmrestjob)
-
-📝 **Note**: How to [append, prepend and replace](../examples/example1.md#env_extra_feats)
+Only an allowlist of variables from the submitting shell is forwarded (`SlurmJob.PASS_ENV`: `PATH`, `LD_LIBRARY_PATH`, module-system variables, `PYTHONPATH`, `R_LIBS_USER`, …), plus anything in `env_extra` and the Lux variables. Environment modules loaded for one job no longer leak into the next job built in the same process.
