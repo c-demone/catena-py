@@ -1,0 +1,77 @@
+"""End to end: manifest -> SlurmJobs -> FakeSlurm runs scripts -> Lux data."""
+import json
+
+import pyarrow.dataset as ds
+
+from catena import Manifest
+
+from conftest import write_manifest
+
+PIPELINE = """
+jobs:
+  - clean:
+      job_script: clean.py
+      outputs: {rates: {kind: table}}
+  - report:
+      job_script: report.sh
+      inputs: {rates: clean.rates}
+      outputs: {summary: {kind: blob}}
+"""
+
+
+def scripts(tmp_path, report_exit=0):
+    (tmp_path / 'clean.py').write_text(
+        "import pyarrow as pa\nimport lux\n"
+        "lux.put_table('rates', pa.table({'v': list(range(10))}))\n")
+    (tmp_path / 'report.sh').write_text(
+        '#!/bin/bash\nmkdir -p "$LUX_OUT_SUMMARY"\n'
+        'ls "$LUX_IN_RATES" > "$LUX_OUT_SUMMARY/listing.txt"\n'
+        f'exit {report_exit}\n')
+
+
+def test_pipeline_runs_in_order_and_passes_data(fake_cluster, tmp_path):
+    scripts(tmp_path)
+    path = write_manifest(tmp_path, fake_cluster.config, PIPELINE + """
+  - audit:
+      job_script: report.sh
+      dependencies: {afterany: report}
+      outputs: {summary: {}}
+""")
+    manifest = Manifest(str(path), _submit=False, run_id='run1').open()
+    manifest.submit()
+
+    results = manifest.jobs.wait(poll_time=0)
+    assert results == {'clean': 'COMPLETED', 'report': 'COMPLETED', 'audit': 'COMPLETED'}, \
+        {j['name']: j.get('stderr') for j in fake_cluster.jobs.values()}
+
+    run_dir = tmp_path / 'lux' / 'run1'
+    assert ds.dataset(str(run_dir / 'clean' / 'rates'), format='parquet').count_rows() == 10
+    listing = (run_dir / 'report' / 'summary' / 'listing.txt').read_text()
+    assert '_lux.json' in listing and 'part-0.parquet' in listing
+    assert json.loads((run_dir / 'report' / 'summary' / '_lux.json').read_text())['kind'] == 'blob'
+
+    deps = [r['job'].get('dependency') for r in fake_cluster.requests]
+    assert deps == [None, 'afterok:100', 'afterany:101']
+
+    record = json.loads((tmp_path / 'runs' / 'run1.json').read_text())
+    assert [j['jobid'] for j in record['jobs']] == [100, 101, 102]
+    assert record['jobs'][1]['depends_on'] == {'afterok': ['clean']}
+    assert record['profile'].startswith('test@')
+
+
+def test_failed_parent_skips_children(fake_cluster, tmp_path):
+    scripts(tmp_path)
+    (tmp_path / 'clean.py').write_text("raise SystemExit(1)\n")
+    path = write_manifest(tmp_path, fake_cluster.config, PIPELINE)
+    manifest = Manifest(str(path), _submit=False).open()
+    manifest.submit()
+    results = manifest.jobs.wait(poll_time=0)
+    assert results == {'clean': 'FAILED', 'report': 'SKIPPED'}
+    assert fake_cluster.jobs[101]['state'] == 'CANCELLED'
+
+
+def test_open_submits_by_default(fake_cluster, tmp_path):
+    scripts(tmp_path)
+    path = write_manifest(tmp_path, fake_cluster.config, PIPELINE)
+    manifest = Manifest(str(path)).open()
+    assert manifest.submitted and len(fake_cluster.requests) == 2
