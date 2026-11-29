@@ -3,7 +3,14 @@
 
 A manifest becomes a **directed acyclic graph** of jobs. catena builds the graph, checks it, and submits jobs in topological order so that each job's Slurm `--dependency` can name the real job ids of its parents.
 
-![Pipeline process](img/pipeline_process.png)
+```mermaid
+flowchart LR
+    E[extract<br/><small>job 100</small>] -- afterok --> L[load<br/><small>job 101</small>]
+    E -. afterany .-> C[cleanup<br/><small>job 102</small>]
+    L -. afterany .-> C
+```
+
+catena submits `extract` first, then `load` with `--dependency=afterok:100`, then `cleanup` with `--dependency=afterany:100:101`.
 
 ## Two ways to add an edge
 

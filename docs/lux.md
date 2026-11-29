@@ -6,6 +6,21 @@ Lux is how catena tasks hand data to each other, whatever language they're writt
 !!! note "Python reference implementation"
     The `lux` package shipped with catena is a pure-Python implementation of the spec below. A Rust implementation (`lux` CLI + `lux-core` crate + PyO3 bindings) is planned; it will expose the same Python functions, so scripts don't change.
 
+```mermaid
+flowchart LR
+    subgraph clean [clean · Python]
+      W[lux.put_table] 
+    end
+    subgraph fs [shared filesystem · lux_root/run_id]
+      D[(clean/rates/<br/>_lux.json<br/>part-0.parquet)]
+    end
+    subgraph model [model · R]
+      R[arrow::open_dataset]
+    end
+    W -- LUX_OUT_RATES --> D
+    D -- LUX_IN_RATES --> R
+```
+
 ## Declaring data in a manifest
 
 ```yaml
