@@ -51,23 +51,23 @@
     <ellipse cx="1338" cy="187" rx="16" ry="15" fill="#FC3A31"/>
     <ellipse cx="1426" cy="114" rx="18" ry="18" fill="#FC3A31"/>
     <ellipse cx="1528" cy="58" rx="25" ry="23" fill="#FC3A31"/>
-    <ellipse cx="49" cy="228" rx="40" ry="38" fill="#213C5E"/>
-    <ellipse cx="143" cy="291" rx="41" ry="38" fill="#213C5E"/>
-    <ellipse cx="227" cy="376" rx="40" ry="38" fill="#213C5E"/>
-    <ellipse cx="292" cy="464" rx="42" ry="37" fill="#213C5E"/>
-    <ellipse cx="364" cy="557" rx="40" ry="38" fill="#213C5E"/>
-    <ellipse cx="437" cy="651" rx="42" ry="37" fill="#213C5E"/>
-    <ellipse cx="518" cy="734" rx="38" ry="35" fill="#213C5E"/>
-    <ellipse cx="593" cy="814" rx="37" ry="35" fill="#213C5E"/>
-    <ellipse cx="685" cy="882" rx="32" ry="28" fill="#213C5E"/>
-    <ellipse cx="799" cy="919" rx="32" ry="28" fill="#213C5E"/>
-    <ellipse cx="916" cy="925" rx="26" ry="23" fill="#213C5E"/>
-    <ellipse cx="1017" cy="887" rx="25" ry="23" fill="#213C5E"/>
-    <ellipse cx="1116" cy="833" rx="23" ry="21" fill="#213C5E"/>
-    <ellipse cx="1203" cy="764" rx="18" ry="16" fill="#213C5E"/>
-    <ellipse cx="1347" cy="343" rx="16" ry="16" fill="#213C5E"/>
-    <ellipse cx="1435" cy="270" rx="18" ry="18" fill="#213C5E"/>
-    <ellipse cx="1536" cy="214" rx="25" ry="24" fill="#213C5E"/>
+    <ellipse cx="49" cy="228" rx="40" ry="38" fill="#3B6496"/>
+    <ellipse cx="143" cy="291" rx="41" ry="38" fill="#3B6496"/>
+    <ellipse cx="227" cy="376" rx="40" ry="38" fill="#3B6496"/>
+    <ellipse cx="292" cy="464" rx="42" ry="37" fill="#3B6496"/>
+    <ellipse cx="364" cy="557" rx="40" ry="38" fill="#3B6496"/>
+    <ellipse cx="437" cy="651" rx="42" ry="37" fill="#3B6496"/>
+    <ellipse cx="518" cy="734" rx="38" ry="35" fill="#3B6496"/>
+    <ellipse cx="593" cy="814" rx="37" ry="35" fill="#3B6496"/>
+    <ellipse cx="685" cy="882" rx="32" ry="28" fill="#3B6496"/>
+    <ellipse cx="799" cy="919" rx="32" ry="28" fill="#3B6496"/>
+    <ellipse cx="916" cy="925" rx="26" ry="23" fill="#3B6496"/>
+    <ellipse cx="1017" cy="887" rx="25" ry="23" fill="#3B6496"/>
+    <ellipse cx="1116" cy="833" rx="23" ry="21" fill="#3B6496"/>
+    <ellipse cx="1203" cy="764" rx="18" ry="16" fill="#3B6496"/>
+    <ellipse cx="1347" cy="343" rx="16" ry="16" fill="#3B6496"/>
+    <ellipse cx="1435" cy="270" rx="18" ry="18" fill="#3B6496"/>
+    <ellipse cx="1536" cy="214" rx="25" ry="24" fill="#3B6496"/>
   </g>
-  <text x="811" y="1162" text-anchor="middle" font-family="'JetBrains Mono',ui-monospace,monospace" font-size="118" letter-spacing="10" fill="#9AA8B8">catena</text>
+  <text x="811" y="1162" text-anchor="middle" font-family="'JetBrains Mono',ui-monospace,monospace" font-size="118" letter-spacing="10" fill="#C9D2DC">catena</text>
 </svg>
