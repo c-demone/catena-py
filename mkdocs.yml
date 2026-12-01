@@ -103,6 +103,7 @@ nav:
       - Documentation: 'development/docs.md'
       - Releasing: 'development/releasing.md'
     - Releases:
+      - Roadmap: 'roadmap.md'
       - Changelog: 'changelog.md'
       - Change Record v1.0.0: 'changes/v1.0.0.md'
 

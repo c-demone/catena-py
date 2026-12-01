@@ -94,7 +94,7 @@ $ pytest -q
 
 The test suite includes a fake `slurmrestd` that runs submitted jobs locally, so the whole pipeline – submission order, dependencies, the Lux job driver and data hand-off – is tested without a cluster.
 
-The [development guide](https://c-demone.github.io/catena-py/development/) covers setup, the code layout, testing, building and publishing the docs, and the release process.
+The [roadmap](docs/roadmap.md) lists what comes next. The [development guide](https://c-demone.github.io/catena-py/development/) covers setup, the code layout, testing, building and publishing the docs, and the release process.
 
 ## Project layout
 
