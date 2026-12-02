@@ -1,6 +1,3 @@
-from setuptools import sandbox
-from setuptools.command.easy_install import chmod, current_umask
-from setuptools.sandbox import DirectorySandbox
 from autoflake import fix_code, detect_encoding, open_with_encoding
 import nbformat
 import importlib.resources as pkg_resources
@@ -14,6 +11,13 @@ import os
 
 from ..models import lang_extensions 
 from . import env
+
+
+def current_umask() -> int:
+    """Return the process umask without changing it."""
+    mask = os.umask(0)
+    os.umask(mask)
+    return mask
 
 
 @contextlib.contextmanager
@@ -144,7 +148,7 @@ class VirtualScript(object):
             local_vars = None
         
         try:
-            with DirectorySandbox(self.path):
+            with set_context(pathlib.Path(self.path).parent):
                 script = self.render(**kwargs)
                 _execfile(script, locals=local_vars)
         
@@ -171,7 +175,7 @@ class VirtualScript(object):
         
         with open(f"{target}", 'w') as out:
             out.write(script)
-        chmod(target, cls.permissions - mask)        
+        os.chmod(target, self.permissions & ~mask)
 
 
 class JobScript(VirtualScript):
@@ -234,19 +238,23 @@ class JobScript(VirtualScript):
         pass
 
 
+    # interpreter to put in the shebang when it differs from the language name
+    INTERPRETERS = {
+        'Shell': 'bash',
+        'Python': 'python3',
+        'R': 'Rscript',
+        'JavaScript': 'node',
+    }
+
     @property
     def shebang(self):
         # default to shell script
         bash = "#!/bin/bash"
-        
-        if self.lang in self.__exceptions:
-            if self.lang =='R':
-                return '#!/usr/bin/env Rscript'
-            else:
-                return bash
-    
-        else:
-            return f"#!/usr/bin/env {self.lang.lower()}"
+
+        if self.lang in self.__exceptions and self.lang != 'R':
+            return bash
+        interpreter = self.INTERPRETERS.get(self.lang, self.lang.lower())
+        return f"#!/usr/bin/env {interpreter}"
 
     @property
     def run_as_exe(self):

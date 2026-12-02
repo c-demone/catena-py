@@ -139,8 +139,8 @@ class SlurmSubmit(ExtendedBaseModel):
 
         time_limit: set a limit on the total run time of the job allocation, **defaults to None**
 
-        wait_all_nodes: (0|1) controls when the execution of the command begins, **defaults to 0** (the job will begin execution as soon as 
-        the allocation is made)
+        wait_all_nodes: (0|1) controls when the execution of the command begins, **defaults to 0** (the job will begin execution as soon as
+            the allocation is made)
 
         wckey: specify wckey to be used with job, **defaults to None**
 

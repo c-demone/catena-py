@@ -1,5 +1,11 @@
-from ruamel import yaml
+"""
+YAML loading for job manifests, with an `!include` constructor that pulls in
+job lists from other files relative to the including file. Anchors defined in
+the main manifest are visible inside included files.
+"""
 import os
+
+import yaml
 
 def safe_loader(stream, Loader=yaml.SafeLoader, master=None):
     loader = Loader(stream)

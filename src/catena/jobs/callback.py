@@ -21,7 +21,7 @@ def get_imports(filepath):
     """
     import_info = find_imports(filepath)
 
-    imports = [i.name for i import import_info]
+    imports = [i.name for i in import_info]
     return imports
 
 

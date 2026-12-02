@@ -2,15 +2,15 @@
 ---
 A first example to show how the SLURMRESTJob object can be used
 
-The <code>**kwargs</code> for <code>SLURMRESTJob</code> can be found listed the [SlurmSubmit](../models.md#slurm_submit) schema. This consists of all possible the SLURM SBATCH options, of which only a few are of interest in most cases.
+The <code>**kwargs</code> for <code>SLURMRESTJob</code> can be found listed the [SlurmSubmit](../models/slurm_job_models.md) schema. This consists of all possible the SLURM SBATCH options, of which only a few are of interest in most cases.
 
-Additionally, `SlurmJob` has external or [extra options](../jobs/slurmrestjob.md#ext_opts). These are options used to specify a given job definition, but that are not SLURM sbatch options.
+Additionally, `SlurmJob` has external or [extra options](../models/job_manifests.md#job_opts_manifest). These are options used to specify a given job definition, but that are not SLURM sbatch options.
 
 In this example, a `SlurmJob` object in initialized with the following configuration:
 
 1. `name`: the name of the job once submitted to the SLURM scheduler will be *slurmjobs_example1*
 2. `job_script`: path to script to be submitted as a job (when using relative paths upon invoking a `SlurmJob` object, the paths should be relative to the script's path that invokes `SlurmJob`.)
-3. `env_extra`: a dictionary, where they keys are the environment variable name to be set and the values are the corresponding values to assign to the associated key/environment variable. There are some caveats that allow appending, prepending of replacing a given environment variable if it already exists within the local environment that are discussed [below](#env_extra)
+3. `env_extra`: a dictionary, where they keys are the environment variable name to be set and the values are the corresponding values to assign to the associated key/environment variable. There are some caveats that allow appending, prepending of replacing a given environment variable if it already exists within the local environment that are discussed [below](#env_extra_feats)
 4. `standard_out`: path to write stdout to file - notice in the example that it is acceptable to use `~` to specify the `$HOME` directory path of the current user
 5. `standard_error` path to write stderr to file - again the `~` is used
 6. `tasks`: number of tasks for SLURM to run
@@ -54,7 +54,6 @@ is used here to expose what the class looks like and what it contains once defin
 The code for this example is include in the repo at `examples/0_simple_slurm_job/slurm_job1.py` along with example scripts of various languages in `examples/scripts`. 
 
 ## Running the Example from the Cloned Repository
-*See a Jupyter Notebook code sample for this example [here](../code_samples/example1.ipynb) if you're not interested in runnning it yourself*
 
 📍 Move into the example directory and load <code>anaconda3/2021.05</code> (or your favourite version, as long as python >= 3.6)
 

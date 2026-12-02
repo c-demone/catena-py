@@ -76,7 +76,6 @@ jobs:
 ```
 
 ## Running the Example from the Cloned Repository
-*See a Jupyter Notebook code sample for this example [here](../code_samples/example3.ipynb) if you're not interested in runnning it yourself*
 
 📍 Move into the example directory and load <code>anaconda3/2021.05</code> (or your favourite version, as long as python >= 3.6)
 

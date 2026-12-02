@@ -3,7 +3,7 @@ import sys
 import pwd
 from pathlib import Path
 from typing import Type, Optional
-from setuptools.command.easy_install import chmod, current_umask
+from .scripts import current_umask
 from os import system
 from scp import SCPClient, SCPException
 from paramiko import SSHClient, AutoAddPolicy, RSAKey
@@ -118,12 +118,12 @@ class RSAKeyPair:
         if self.__write_keys:
             with p.open(mode='wb') as priv:
                 priv.write(key.exportKey('PEM'))
-            chmod(str(p), 0o644 - mask)
+            os.chmod(str(p), 0o600)   # private key: owner only
 
         
             with p.with_suffix('.pub').open(mode='wb') as pub:
                 pub.write(pubkey.exportKey('OpenSSH'))
-            chmod(str(p.with_suffix('.pub')), 0o644 - mask)
+            os.chmod(str(p.with_suffix('.pub')), 0o644 & ~mask)
 
         return key, pubkey
 

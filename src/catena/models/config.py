@@ -12,11 +12,8 @@ from ..lib.yaml_loader import Loader, safe_loader
 class SlurmCluster(BaseModel):
     api_host: str
     api_proto: Optional[str] = 'http'
-    api_version: Optional[str] = '0.0.35'
+    api_version: Optional[str] = '0.0.40'
     api_port: Optional[str] = '6820'
-
-    class Config:
-        api_version_compat = ['0.0.35']
 
 
 class ClusterDefinition(BaseModel):

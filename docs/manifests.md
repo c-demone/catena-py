@@ -8,7 +8,7 @@ Job manifests are YAML files that allows you to organize instructions for submit
 
 ## Structure of a Job Manifest
 
-At the top of the manifest we specify the schema version and a cluster profile. The cluster profile provides the name of the SLURM cluster to which the jobs should be submitted. The configuration is specfied in the users HOME directory in `$HOME/.catena/conf.yml`. The schema for this can be seen [here](../models/config#config_model)
+At the top of the manifest we specify the schema version and a cluster profile. The cluster profile provides the name of the SLURM cluster to which the jobs should be submitted. The configuration is specfied in the users HOME directory in `$HOME/.catena/conf.yml`. The schema for this can be seen [here](models/config.md#config_model)
 
 After that, they are comprised of two sections:
 
@@ -76,7 +76,7 @@ jobs:
 
 🛎️ **Important**: The configuration properties that may be defined within a job option block are controlled by the [`SlurmSubmit`(models/slurm_job_schemas.md#slurm_submit) schema. 
 
-In addition to SLURM sbatch options, a given job definition is comprised as many so called [Extra Options](jobs/slurmrestjob.md#ext_opts). These are not SLURM options but are also used in initializing a `Job` object to be submitted 
+In addition to SLURM sbatch options, a given job definition is comprised as many so called [Extra Options](models/job_manifests.md#job_opts_manifest). These are not SLURM options but are also used in initializing a `Job` object to be submitted 
 to a SLURM cluster. 
 
 Here are some key points about ***defining job options*** for a job definition:
@@ -344,23 +344,54 @@ In addition to be able to define relative paths, the `~` expression is also vali
 Ultimately, all paths defined within a manifest or `SlurmJob` are expanded to there absolute form.
 
 📝**Note**: expansion of paths defined within a given job definition (including any job options) is performed when validating the inputs to `SlurmJob` (i.e, using Pydantic validators in both the
-[`SlurmSubmit`](models/slurm_job_schemas.md#slurm_submt) and the [`JobOptions`](models/job_manifests.md#job_opts_manifest) schemas)
+[`SlurmSubmit`](models/slurm_job_models.md#slurm_submit) and the [`JobOptions`](models/job_manifests.md#job_opts_manifest) schemas)
 
+
+## <a name="pipelines"></a>Dependencies and Data
+
+Each job may also declare:
+
+- `dependencies` – Slurm dependencies on other jobs in the manifest (`afterok`, `afterany`, `after`, `afternotok`, `singleton`)
+- `outputs` – data the job produces through [Lux](lux.md) (`kind: table` or `kind: blob`)
+- `inputs` – data the job reads, as `<job>.<output>`; this also adds an `afterok` dependency
+
+At the top level, `lux_root` sets where Lux data is stored (default: `$LUX_ROOT`, else `~/lux`).
+
+```yaml
+version: 1.0
+cluster_profile: my_slurm_cluster1
+lux_root: /shared/lux
+jobs:
+  - clean:
+      job_script: scripts/clean.py
+      outputs: {rates: {kind: table}}
+  - model:
+      job_script: scripts/model.R
+      inputs: {rates: clean.rates}
+```
+
+See [Pipelines](pipelines.md) for the full rules.
 
 # Submitting a Manifest
-Currently, the `Manifest` object can be invoked by calling the `catena` module directly and providing the path to a manifest to be run. 
+
+From the command line ([all commands](cli.md)):
 
 <div class="termy">
 
 ```console
-$ python3 -m catena /path/to/my/manifest.yaml
-
-💻 Submitted job: 300205
-💻 Submitted job: 300206
-💻 Submitted job: 300207
-💻 Submitted job: 300208
+$ catena plan /path/to/my/manifest.yml
+$ catena run /path/to/my/manifest.yml --wait
 ```
 
 </div>
 
-📝 **Note**: Currently not packaged.
+From Python:
+
+```python
+from catena import Manifest
+
+manifest = Manifest("/path/to/my/manifest.yml").open()   # builds and submits
+results = manifest.jobs.wait()                           # {job name: final state}
+```
+
+Use `Manifest(path, _submit=False).open()` to build the jobs without submitting them, and `Manifest(path).plan()` to validate the manifest and get its DAG without contacting the cluster.

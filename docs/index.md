@@ -1,65 +1,113 @@
-<p align="center">
-  <img src='img/catena-logo.png' width=500px height=275px/>
-</p>
-
-
 ---
-**<code>catena</code> a Python Utility for Submitting Work to a SLURM Cluster**
----
-<code>catena</code> is a Python library for interacting with SLURM through the REST API. In particular,  the library is focused on  the submission of jobs to a SLURM cluster, either locally or remotely, but can be extended to other schedulers with a suitable API.
-
-📝 **Note**: Currently only works when running locally on a SLURM HPC
-
-
----
-📋 **Key Features**
+title: catena
+hide:
+  - navigation
+  - toc
 ---
 
-- [x] Provides 'job' classes that allow for work to be orchestrated through SLURM, programatically in Python
+<div class="catena-hero" markdown>
 
-- [x] Defines schemas with sensible defaults and validators for SLURM /job/submit request
+# catena
 
-- [x] Affords end-users the ability to orchestrate multiple jobs in various programming languages using *Job Manifests*
+<img class="catena-hero__logo" src="img/catena-logo.svg#only-light" alt="catena logo">
+<img class="catena-hero__logo" src="img/catena-logo-dark.svg#only-dark" alt="catena logo">
 
-- [ ] Allows building and running pipelines of inter-dependent jobs (DAGs) of various programing languages to be run on a SLURM HPC using *Job Pipelines*
+<p class="catena-hero__tagline">Language-agnostic DAGs of Slurm jobs, defined in YAML, with data handed between tasks in any language.</p>
 
-- [] Provides ability to share and cache results of jobs between almost any programming language
-
-📝 **Note**: This project is still under development.
-
----
-**Quickstart**
---
-Clone the repository and try out some examples
-
-📍 Move into the repo and load <code>anaconda3/2021.05</code> (or your favourite version, as long as python >= 3.6)
-
-<div class="termy">
-
-```console
-$ cd catena/examples
-$ module load anaconda3/2021.05
-```
+[Get started](#quickstart){ .md-button .md-button--primary }
+[Pipelines](pipelines.md){ .md-button }
+[Lux](lux.md){ .md-button }
+[GitHub :fontawesome-brands-github:](https://github.com/c-demone/catena-py){ .md-button }
 
 </div>
 
+<div class="grid cards" markdown>
 
-📍 Install all requirements for catena
+-   :material-language-python: __Any language__
+
+    ---
+
+    Python, R, Julia, MATLAB, bash, Stata or compiled binaries. catena works out the interpreter and environment modules for each script.
+
+-   :material-graph-outline: __Pipelines on Slurm__
+
+    ---
+
+    Dependencies become native Slurm `--dependency` clauses. Cycles and bad references are caught before anything is submitted.
+
+    [:octicons-arrow-right-24: Pipelines](pipelines.md)
+
+-   :material-database-arrow-right-outline: __Data between tasks__
+
+    ---
+
+    Lux passes tables (Parquet/Arrow) and files between jobs. Use the SDK, or just read and write files.
+
+    [:octicons-arrow-right-24: Lux](lux.md)
+
+-   :material-console: __A CLI that shows you what's happening__
+
+    ---
+
+    `catena plan`, `run --wait`, `status --watch` and `runs`, all rendered with rich.
+
+    [:octicons-arrow-right-24: Command line](cli.md)
+
+</div>
+
+```mermaid
+flowchart LR
+    A[clean<br/><small>Python</small>] -- rates --> B[model<br/><small>R</small>]
+    A -- rates --> C[report<br/><small>bash</small>]
+    B -- fit --> C
+```
+
+📝 **Note**: catena talks to `slurmrestd` and generates JWTs with `scontrol token`, so it runs on a machine that is part of the cluster (a login or head node). `catena plan` works anywhere.
+
+## Quickstart
+
+📍 Install catena (Python ≥ 3.9). The `lux` extra adds pyarrow and polars for the Lux SDK.
 
 <div class="termy">
 
 ```console
-$ pip3 install --user -r requirements.txt
+$ pip install "catena[lux] @ git+https://github.com/c-demone/catena-py@v0.1.0"
 ---> 100%
 ```
 </div>
 
-## TODO
-- [x] Local job submission single script any language programatically in Python
-- [x] Local submission of many job sripts of various languages using *Job Manifests*
-- [ ] Unit test all components involved in above
-- [ ] Local submission of many interdependent job scripts represented as a DAG using *Job Pipelines*
-- [ ] Build out custom loggers using loguru (e.g. job monitor, verbose vs. silent/to file)
-- [ ] Unit test all components involved in above
-- [ ] Setup GitHub actions for CI/CD
-- [ ] Extend all of the above to remote job execution: will require ability to mount remote files possibly using a custom variation on squashfs mixed with gRPC.
+📍 Describe your cluster in `~/.catena/conf.yml` ([schema](models/config.md)):
+
+```yaml
+version: 1.0
+clusters:
+  my_slurm_cluster1:
+    backend: slurm
+    api_host: localhost
+    api_port: '6820'
+    api_version: '0.0.40'   # the slurmrestd API version your cluster serves
+```
+
+📍 Validate and run the example pipeline:
+
+<div class="termy">
+
+```console
+$ cd examples/3_lux_pipeline
+$ catena plan pipeline.yml
+$ catena run pipeline.yml --wait
+```
+</div>
+
+See [Example 4](examples/example4.md) for a walk-through.
+
+## Roadmap
+
+- [x] Jobs in any language, submitted through the Slurm REST API
+- [x] Job manifests with reusable options and `!include`
+- [x] Pipelines (DAGs) with native Slurm dependencies
+- [x] Data between jobs with Lux
+- [x] Rich command line
+- [ ] Visual DAG editor (shares its canvas with the Rubix desktop app)
+- [ ] Rust implementation of Lux (`lux` CLI, `lux-core`, PyO3 bindings)
+- [ ] Remote submission from outside the cluster

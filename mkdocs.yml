@@ -1,30 +1,50 @@
 site_name: Catena
-repo_name: c-demone/catena
+repo_name: c-demone/catena-py
 repo_url: https://github.com/c-demone/catena-py
 edit_uri: ""
 theme:
-  features:
-    - content.code.annotate
   name: material
-  logo: img/catena-logo.png
+  logo: img/catena-icon.svg
+  favicon: img/catena-icon.svg
+  icon:
+    repo: fontawesome/brands/github
+  font:
+    text: Inter
+    code: JetBrains Mono
+  features:
+    - navigation.tabs
+    - navigation.tabs.sticky
+    - navigation.sections
+    - navigation.top
+    - navigation.footer
+    - navigation.indexes
+    - toc.follow
+    - search.suggest
+    - search.highlight
+    - content.code.copy
+    - content.code.annotate
+    - content.tabs.link
   palette:
-    - scheme: default
-      primary: deep purple
-      accent: purple
+    - media: "(prefers-color-scheme: light)"
+      scheme: default
+      primary: custom
+      accent: custom
       toggle:
-        icon: material/toggle-switch-off-outline
+        icon: material/weather-night
         name: Switch to dark mode
-    - scheme: slate
-      primary: deep purple
-      accent: purple
+    - media: "(prefers-color-scheme: dark)"
+      scheme: slate
+      primary: custom
+      accent: custom
       toggle:
-        icon: material/toggle-switch
-        name: Switch to light mode  
-      
+        icon: material/weather-sunny
+        name: Switch to light mode
+
 markdown_extensions:
   - abbr
   - admonition
   - attr_list
+  - md_in_html
   - footnotes
   - meta
   - def_list
@@ -32,49 +52,60 @@ markdown_extensions:
       smart_enable: all
   - pymdownx.details
   - pymdownx.emoji:
-      emoji_index: !!python/name:materialx.emoji.twemoji
-      emoji_generator: !!python/name:materialx.emoji.to_svg
-  - pymdownx.highlight
-  - pymdownx.superfences
+      emoji_index: !!python/name:material.extensions.emoji.twemoji
+      emoji_generator: !!python/name:material.extensions.emoji.to_svg
+  - pymdownx.highlight:
+      anchor_linenums: true
+      line_spans: __span
+      pygments_lang_class: true
+  - pymdownx.superfences:
+      custom_fences:
+        - name: mermaid
+          class: mermaid
+          format: !!python/name:pymdownx.superfences.fence_code_format
   - pymdownx.inlinehilite
   - pymdownx.keys
   - pymdownx.smartsymbols
-  - pymdownx.snippets
-  - pymdownx.tabbed
+  - pymdownx.snippets:
+      base_path: ['.']
+      check_paths: true
+  - pymdownx.tabbed:
+      alternate_style: true
   - pymdownx.tasklist:
       custom_checkbox: true
       clickable_checkbox: true
 
 nav:
     - Home: 'index.md'
-    - Models: 
-      - Catena Config: 'models/config.md'
-      - SLURM Jobs: 'models/slurm_job_models.md'
-      - Job Manifests: 'models/job_manifests.md'
-      - Model Extensions: 'models/extensions.md'
-    - Jobs: 
-      - SLURMRESTJob: 'jobs/slurmrestjob.md'
-    - Job Manifests: 'manifests.md'
+    - Guide:
+      - Job Manifests: 'manifests.md'
+      - Pipelines (DAGs): 'pipelines.md'
+      - Lux – Data Between Tasks: 'lux.md'
+      - Command Line: 'cli.md'
     - Examples:
-      - Example 1 - Using SLURMRESTJob to Submit Job Locally: 
-        - Running the Example: 'examples/example1.md'
-          #- code_samples/example1.ipynb
-      - Example 2a - Using Job Manifests to Organize Workloads: 
-        - Running the Example: 'examples/example2a.md'
-          #- code_samples/example2a.ipynb
-      - Example 2b - Using the !include Constructor to Define Jobs: 
-        - Running the Example: 'examples/example2b.md'
-        #- code_samples/example2b.ipynb
-      - Example 3 - Best Practices for Complex Manifests:
-        - Running the Example: 'examples/example3.md'
-        #- code_samples/example3.ipynb
-      - Example Pyspark : 'examples/pyspark_example.md'
-
-    - Extra:
-       - Writing Documentation for catena: 'extra/documentation.md'
-       - The SLURM REST API: 'extra/slurmapi.md'
-       
-
+      - 1 · Submit a Job with SlurmJob: 'examples/example1.md'
+      - 2a · Job Manifests: 'examples/example2a.md'
+      - 2b · The !include Constructor: 'examples/example2b.md'
+      - 3 · Complex Manifests: 'examples/example3.md'
+      - 4 · Python → R → bash with Lux: 'examples/example4.md'
+    - Reference:
+      - Jobs:
+        - SlurmJob: 'jobs/slurmjob.md'
+        - Manifest, Jobs, TaskDAG: 'jobs/manifest.md'
+      - Models:
+        - Catena Config: 'models/config.md'
+        - SLURM Jobs: 'models/slurm_job_models.md'
+        - Job Manifests: 'models/job_manifests.md'
+        - Model Extensions: 'models/extensions.md'
+    - Development:
+      - Setup & Layout: 'development/index.md'
+      - Testing: 'development/testing.md'
+      - Documentation: 'development/docs.md'
+      - Releasing: 'development/releasing.md'
+    - Releases:
+      - Roadmap: 'roadmap.md'
+      - Changelog: 'changelog.md'
+      - Change Record v0.1.0: 'changes/v0.1.0.md'
 
 plugins:
   - search
@@ -86,13 +117,9 @@ plugins:
       handlers:
         python:
           paths: [src]
-          setup_commands:
-            - import sys
-            #- sys.path.insert(0, "./src")
-            - from pydantic import BaseModel, Field, validator
-            - from typing import Optional, Union
 
 extra_css:
+    - 'css/catena.css'
     - 'css/termynal.css'
     - 'css/custom.css'
     - 'css/jupyter.css'
@@ -100,3 +127,12 @@ extra_css:
 extra_javascript:
     - 'js/termynal.js'
     - 'js/custom.js'
+
+extra:
+  generator: false
+  social:
+    - icon: fontawesome/brands/github
+      link: https://github.com/c-demone/catena-py
+      name: catena on GitHub
+
+copyright: catena · Lux data hand-off · Slurm REST

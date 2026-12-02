@@ -1,0 +1,97 @@
+# Testing
+---
+
+```console
+$ pytest -q                 # whole suite, ~5 seconds
+$ pytest tests/test_dag.py  # one file
+$ pytest -k lux -x          # by name, stop at first failure
+```
+
+The suite needs the `lux` extra (pyarrow, polars) and pandas, which the [setup](index.md#setup) commands install. `pytest` finds the code through `pythonpath = ["src"]` in `pyproject.toml`, so it also works without installing.
+
+## What's covered
+
+| File | Covers |
+| --- | --- |
+| `test_dag.py` | `TaskDAG`: edges from dependencies and inputs, ordering, every validation error |
+| `test_manifest.py` | manifest parsing: anchors and precedence, `!include`, `lux_root`, `plan()` without a cluster |
+| `test_lux_sdk.py` | the `lux` package: Parquet/Arrow tables, streaming writes, blobs, atomic commits, `seal`, errors |
+| `test_lux_contract.py` | `LUX_*` env vars and the bash job driver (sealing, missing outputs, exit codes) |
+| `test_slurmjob.py` | `SlurmJob`: request bodies per API version, environment allowlist, module isolation, dependency strings, errors, monitoring, shebangs, no token in logs |
+| `test_pipeline.py` | end to end: manifest → jobs → fake Slurm → Lux data on disk → run record |
+| `test_cli.py` | every CLI command and its exit codes |
+
+## The fake cluster
+
+Most tests that touch `SlurmJob` use the `fake_cluster` fixture from `tests/conftest.py`. It gives each test:
+
+- a temporary catena config with one profile, `test`, using API v0.0.40
+- an `scontrol` on `PATH` that prints `SLURM_JWT=test-token`
+- `requests.post/get/delete` in `catena.jobs.slurm` replaced by **`FakeSlurm`**, a minimal slurmrestd that:
+    - assigns job ids from 100
+    - **runs each submitted script immediately**, locally, with the environment from the request
+    - honours `afterok`: if a parent didn't complete, the job stays `PENDING`
+    - answers `GET job/{id}` in the v0.0.39+ shape (`"job_state": ["COMPLETED"]`)
+    - marks jobs `CANCELLED` on `DELETE`
+- `RUNS_DIR` pointed at a temporary directory
+
+Because catena submits in topological order, running each job at submit time is enough to exercise real dependency behaviour, the job driver, and Lux data hand-off between real processes.
+
+`fake_cluster.requests` holds every request body sent, and `fake_cluster.jobs[<id>]` holds each job's state, return code, stdout and stderr – useful when a test fails:
+
+```python
+print({j['name']: j.get('stderr') for j in fake_cluster.jobs.values()})
+```
+
+An autouse fixture, `clean_state`, resets `SlurmJob`'s class-level token cache, removes `LUX_*` variables and clears the manifest context between tests.
+
+## Writing a test
+
+A typical end-to-end test writes scripts and a manifest into `tmp_path`, then runs it:
+
+```python
+from catena import Manifest
+from conftest import write_manifest
+
+
+def test_two_step(fake_cluster, tmp_path):
+    (tmp_path / "a.sh").write_text('#!/bin/bash\nmkdir -p "$LUX_OUT_X"; echo 1 > "$LUX_OUT_X/f"\n')
+    (tmp_path / "b.sh").write_text('#!/bin/bash\ncat "$LUX_IN_X/f"\n')
+    path = write_manifest(tmp_path, fake_cluster.config, """
+jobs:
+  - a:
+      job_script: a.sh
+      outputs: {x: {kind: blob}}
+  - b:
+      job_script: b.sh
+      inputs: {x: a.x}
+""")
+    manifest = Manifest(str(path), _submit=False).open()
+    manifest.submit()
+    assert manifest.jobs.wait(poll_time=0) == {"a": "COMPLETED", "b": "COMPLETED"}
+```
+
+`write_manifest` adds the `version`, `cluster_profile`, `catena_config` and a `lux_root` inside `tmp_path`.
+
+Tips:
+
+- Use `poll_time=0` (or `--poll 0` for the CLI) so waits don't sleep.
+- For CLI tests, use the `out` fixture in `test_cli.py`; it swaps the rich console for one that writes to a buffer at a fixed width.
+- Python job scripts run with the test interpreter (the fixture puts a `python` link to it on `PATH`), so they can `import lux`.
+- Tests must not need a real cluster, network access or environment modules.
+
+## Continuous integration
+
+`.github/workflows/tests.yml` runs `pytest -q` on Python 3.9, 3.11 and 3.12 for every push to `main` or a `v*` branch and for every pull request. A PR should be green before it's merged.
+
+## Testing against a real cluster
+
+The unit tests can't check that your cluster's slurmrestd accepts the request bodies. Before a release, on a login node:
+
+```console
+$ catena plan examples/3_lux_pipeline/pipeline.yml
+$ catena run examples/3_lux_pipeline/pipeline.yml --wait --log-level DEBUG
+$ catena lux inspect <lux_root>/<run id>/model/fit
+```
+
+Edit `cluster_profile`, `lux_root` and `env_modules` in the example to match the cluster first.

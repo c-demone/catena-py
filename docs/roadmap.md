@@ -1,0 +1,168 @@
+# catena — Roadmap
+
+> **Current status:** v0.1.0 complete, in review (PR #1, branch `v0.1.0`)
+> **Next up:** v0.2.0 — Docker test cluster and slurmrestd compatibility
+> **Goal:** v1.0.0 — a stable backend that the catena UI and other tools build on
+> **Last updated:** 2026-12-02 (containers, code delivery, file explorer)
+
+catena-py is the backend: everything the UI shows comes from here. A rule that runs
+through every release below: **all state, events, logs, metrics and data about a run
+must be reachable through catena-py** (Python API, CLI and later the HTTP API), so the
+UI can offer a full job monitor in the spirit of the Spark web UI.
+
+The UI (`catena-app`) and Lux (Rust) are separate projects with their own roadmaps.
+
+---
+
+## At a glance
+
+| Version | What we accomplish | Status |
+| --- | --- | --- |
+| **v0.1.0** | DAG pipelines on Slurm, Lux hand-off (Python reference), rich CLI, 69 tests, docs and development guide | ✅ Done, in review |
+| **v0.2.0** | Docker test cluster, real slurmrestd run, request fixes | ⏭ Next |
+| **v0.3.0** | Remote and multi-cluster: credential providers, modules on the compute node, scripts local or on the cluster | Planned |
+| **v0.4.0** | Run store and observability: event history, job details, accounting, logs, in-job events | Planned |
+| **v0.5.0** | `catena serve`: HTTP API with everything the job monitor needs, live updates | Planned |
+| **v0.6.0** | Enterprise web app (commercial edition): OIDC/SSO sign-in, multi-user, Postgres, container image | Planned |
+| **v0.7.0** | Day-to-day operations: cancel a run, retry from the failed step, timeouts and retries, Slurm job arrays | Planned |
+| **v0.8.0** | Switch to the Rust Lux (required for 1.0) | Waits for Lux core |
+| **v0.9.0** | Release candidate: real-cluster test run, security review, complete docs, PyPI | Planned |
+| **v1.0.0** | Stable: API v1 frozen, on PyPI, docs deployed | Goal |
+
+After 1.0: Kubernetes executor (v1.x), and the UI built on the v0.5.0 API.
+
+---
+
+## v0.1.0 — Pipelines and data hand-off ✅
+
+- [x] DAGs from `dependencies:` (all Slurm types) and Lux `inputs:`; validation of
+      unknown jobs, missing outputs, cycles
+- [x] Submission in topological order with `--dependency` built from real job ids
+- [x] Lux v1 on-disk format, Python reference package, job driver that seals outputs
+- [x] CLI: `plan`, `run --wait`, `status --watch`, `runs`, `lux`, `version`
+- [x] Run records in `~/.catena/runs/`; children of failed parents reported `SKIPPED`
+- [x] slurmrestd v0.0.39+ request bodies
+- [x] Security: allowlisted environment, no JWT in logs, private keys `0600`
+- [x] 69 unit tests with a fake slurmrestd; CI on Python 3.9 / 3.11 / 3.12
+- [x] Docs restyle, development guide, change record
+- [ ] Relabel the branch and version as `0.1.0`, merge, tag, deploy docs
+
+## v0.2.0 — Test cluster and slurmrestd compatibility ⏭
+
+- [ ] `dev/slurm/`: compose override for `giovtorres/slurm-docker-cluster` with one
+      compute node, memory and CPU caps, the repo mounted under `/data`
+- [ ] Run the example pipeline against slurmrestd v0.0.42 (Slurm 25.11)
+- [ ] Fix request fields it rejects (e.g. `memory_per_node` as MB)
+- [ ] Optional CI job that starts the test cluster and runs the example
+- [ ] Docs: *Development → Test cluster*
+
+## v0.3.0 — Remote and multi-cluster
+
+- [ ] Pluggable credential providers per cluster profile:
+      `scontrol` (on-cluster), `token` (pre-issued, kept in the OS keychain),
+      `oidc` (sign-in inside the app; slurmrestd trusts the provider);
+      SSH only as an optional plugin
+- [ ] Environment modules loaded by the job driver on the compute node
+- [ ] `job_script` local (sent inline) or on the cluster (`cluster:/path`, run in place)
+- [ ] Direct HTTPS to slurmrestd by default; optional SSH tunnel per profile
+- [ ] `catena run --cluster <profile>`; later a per-job `cluster:`
+- [ ] Tested from a laptop against the Docker test cluster
+
+## v0.4.0 — Run store and observability
+
+The data model behind the job monitor. Nothing is kept only in memory or only on the
+cluster.
+
+- [ ] `Executor` interface (submit, state, details, cancel, logs) with Slurm behind it
+- [ ] SQLite run store, event based: run submitted, job submitted, every state change
+      with a timestamp, run finished
+- [ ] Job details from slurmrestd for every job: submit/start/end times, nodes,
+      exit code, reason, partition, resources requested
+- [ ] Resource use from Slurm accounting (CPU time, peak memory) where slurmdbd exists
+- [ ] Job driver events, written to `<lux_root>/<run>/_catena/events.jsonl`: started,
+      modules loaded, script exit code, each output sealed (rows, bytes)
+- [ ] stdout/stderr copied into the run folder by the driver, so logs are readable
+      remotely without cluster file access
+- [ ] Python API: `Run.events()`, `Job.details()`, `Job.logs()`, `Run.timeline()`
+- [ ] CLI: `catena events RUN`, `catena logs RUN JOB [--follow]`,
+      `catena show RUN` (timeline and resource summary)
+- [ ] Migrate existing `~/.catena/runs/*.json` records into the store
+
+## v0.5.0 — `catena serve` (HTTP API)
+
+- [ ] Move to pydantic v2
+- [ ] FastAPI app; OpenAPI schema; generated TypeScript client for the UI
+- [ ] Manifests: validate, plan, convert YAML ⇄ the UI's graph JSON (round trip)
+- [ ] Runs: submit, list, detail, cancel
+- [ ] Monitor endpoints: DAG with live states, timeline (Gantt data), job detail,
+      events, logs (with follow), resource metrics, Lux outputs with schema and row
+      preview, cluster and partition info
+- [ ] Live updates over server-sent events (state changes, log lines, events)
+- [ ] Desktop mode: local only, SQLite, credentials in the OS keychain
+- [ ] Tests against the fake cluster; API reference in the docs
+
+## v0.6.0 — Enterprise web app (commercial edition)
+
+- [ ] `oidc` provider end to end (Entra ID or Keycloak)
+- [ ] Users, per-user cluster credentials stored encrypted
+- [ ] Postgres run store
+- [ ] Container image and a deployment guide
+
+## v0.7.0 — Operations
+
+- [ ] Cancel a whole run
+- [ ] Retry a run from its failed step, reusing completed outputs
+- [ ] Per-job timeouts and automatic retries
+- [ ] Slurm job arrays (for parameter sweeps), shown as one node with per-task states in the monitor
+- [ ] Container jobs on Slurm: `runtime.image` run through Apptainer (your own image; the driver wraps `apptainer exec`)
+- [ ] Notifications on run end (webhook)
+
+## v0.8.0 — Rust Lux
+
+Required for 1.0: catena 1.0 ships with the Rust Lux, so 1.0 waits for Lux core to pass the shared conformance tests.
+
+- [ ] Depend on the `lux` package; remove `src/lux`
+- [ ] Job driver calls the `lux` binary to seal outputs
+- [ ] Code delivery through Lux: the project folder is snapshotted into Lux per run (content-addressed) and staged before the job starts, so code no longer has to be on the cluster; each run records the code it ran
+- [ ] Conformance tests shared with the Lux repository
+
+## v0.9.0 — Release candidate
+
+- [ ] Both reference pipelines on a real cluster: a public-data AI pipeline (Python, R or Julia, train, evaluate) and an HPC parameter sweep (job array, aggregate, report)
+- [ ] Review of credential handling, secrets and the environment allowlist
+- [ ] Docs complete: API, providers, deployment, monitoring
+- [ ] Packaging and publishing to PyPI
+
+## v1.0.0 — Stable
+
+- [ ] API v1 frozen
+- [ ] Published on PyPI and tagged
+- [ ] Docs deployed from `main`
+
+---
+
+## After 1.0
+
+- **Kubernetes executor** (v1.x): one Kubernetes Job per task, catena drives the DAG,
+  Lux data through object storage; the same manifest runs on Slurm or AKS. Every job is a
+  container: a startup container injects the static job driver, code and data arrive through
+  `lux-csi`, images come from the user's CI (optional `build:` later)
+- **catena-app** (separate repo): the visual editor, job monitor and a Lux file explorer on the v0.5.0 API,
+  sharing its canvas with Rubix
+- **Rubix link**: deploy a cluster and open it in catena
+
+## Decided
+
+- Credentials come from pluggable providers; the default path is self-contained in the
+  app, not SSH to a login node.
+- Environment modules load on the compute node.
+- Job scripts can live locally or on the cluster.
+- catena runs as a desktop app and as a web app from the same `catena serve` core.
+- Licensing: open source under `AGPL-3.0-only` with a commercial license; manifest and event schemas and API clients under `Apache-2.0`.
+- Editions: Community (CLI, library, desktop app, every executor, full monitor) and Enterprise (the hosted web app, SSO/SCIM, roles, audit, HA, multi-tenant, policy controls, LTS, support).
+- FastAPI, server-sent events, SQLite (local) and Postgres (enterprise), pydantic v2 from v0.5.0.
+- Cluster profiles: admin-managed system config, overridable per user.
+- The shared UI package with Rubix is themeable; each app keeps its own look.
+- catena 1.0 ships with the Rust Lux.
+- Every piece of run data is available through catena-py, so the UI can be a full
+  job monitor.

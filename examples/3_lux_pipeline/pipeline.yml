@@ -1,0 +1,38 @@
+---
+# A three-language pipeline: Python cleans data, R fits a model, bash reports.
+# Data moves between tasks through Lux; dependencies come from `inputs:`.
+version: 1.0
+cluster_profile: my_slurm_cluster1
+lux_root: ~/lux            # use shared storage (e.g. /amlfs/lux) on a real cluster
+
+job_options:
+  - small: &small
+      cpus_per_task: 1
+      tasks: 1
+      memory_per_node: 2048
+
+jobs:
+  - clean:
+      job_script: scripts/clean.py
+      env_modules: [python/3.11]
+      outputs:
+        rates: {kind: table}
+      job: *small
+
+  - model:
+      job_script: scripts/model.R
+      env_modules: [R/4.3]
+      inputs:
+        rates: clean.rates
+      outputs:
+        fit: {kind: table}
+      job: *small
+
+  - report:
+      job_script: scripts/report.sh
+      inputs:
+        rates: clean.rates
+        fit: model.fit
+      outputs:
+        summary: {kind: blob}
+      job: *small

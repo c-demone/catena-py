@@ -17,16 +17,12 @@ from catena.models.job_manifest import DependencyType
 from ..models import (SlurmSubmit, SlurmCluster, 
                       SlurmModel, CatenaConfig)
 from catena.lib import env, _read_code, ContextTree
+from catena.lib import lux
+from catena.lib.slurmrest import parse_job_state
 from catena.lib.scripts import JobScript
 
-# specify logger level formats
-logger.add('logs/log_{time:YYYY-MM-DD}.log',
-           format="{time} {level} {message}",
-           level="INFO")
-
-logger.add('logs/log_{time:YYYY-MM-DD}.log',
-           format="{time} {level} {message}",
-           level="ERROR")
+# log sinks are configured by the application (see catena.lib.log.setup);
+# importing the library no longer creates ./logs in the working directory
 
 # initialize module command
 mod_init = pkg_resources.read_text(lib, 'modulecmd.py')
@@ -46,7 +42,7 @@ class SlurmJob:
     *This class is meant to be extended by other job types*
 
     Attributes:
-        job_options: [SlurmSubmit](../schemas/slurm_job_schemas.md#slurm_submit) model 
+        job_options: [SlurmSubmit](../models/slurm_job_models.md#slurm_submit) model 
             containing all SLURM sbatch options
 
         name: SLURM job name, used to define the attribute of the same name in 
@@ -91,6 +87,12 @@ class SlurmJob:
 
     job_options: SlurmSubmit = SlurmSubmit
 
+    # env vars forwarded from the submitting shell (module system needs these)
+    PASS_ENV = ('PATH', 'LD_LIBRARY_PATH', 'LIBRARY_PATH', 'CPATH', 'MANPATH',
+                'HOME', 'USER', 'LOGNAME', 'SHELL', 'LANG', 'LC_ALL', 'TZ',
+                'MODULEPATH', 'LOADEDMODULES', '_LMFILES_', 'LMOD_CMD',
+                'PYTHONPATH', 'R_LIBS_USER', 'JULIA_DEPOT_PATH')
+
     _token_info = {}
     _state = {}
 
@@ -103,6 +105,8 @@ class SlurmJob:
                  job_script: Optional[Union[Callable[..., Any], str]] = None,
                  job_script_args: Optional[List[str]] = None,
                  dependencies: Optional[Dict[DependencyType, Union[str, List[str]]]] = None,
+                 inputs: Optional[Dict[str, str]] = None,
+                 outputs: Optional[Dict[str, Any]] = None,
                  command: Optional[str] = None, 
                  jwt_lifespan: Optional[int] = 7200,
                  pyflake: Optional[bool] = True,
@@ -117,7 +121,9 @@ class SlurmJob:
         self.job_script: Optional[Union[Callable[..., Any], str]] = job_script
         self.command: Optional[str]  = command
         self.dependencies = dependencies
-        self.depmap = defaultdict(list)
+        self.inputs = inputs
+        self.outputs = outputs
+        self.depmap = defaultdict(list)   # filled by TaskDAG
 
         # if context not set, set context root to callable path
         if not env.CONTEXT_ROOT:
@@ -138,6 +144,9 @@ class SlurmJob:
                 self.script = code.script
                 self.code = code
 
+            # run inside a bash driver that seals Lux outputs afterwards
+            self.script = lux.wrap_script(self.script, self.name, self.outputs)
+
         #self.__context_tree = ContextTree
         # TODO: allow being passed a function
         # else: 
@@ -156,22 +165,29 @@ class SlurmJob:
         self.port = self.profile.api_port
         self.url = f"{self.protocol}://{self.host}:{self.port}/slurm/v{self.api_version}/job/submit"
         
-        # unload any loaded versions of python that could conflict
-        module('unload', *['python', 'python3', 'anaconda', 'anaconda3'])
+        # module load mutates os.environ; snapshot it so each job's modules
+        # don't leak into the next job built in the same process
+        saved_environ = dict(os.environ)
+        try:
+            # unload any loaded versions of python that could conflict
+            module('unload', *['python', 'python3', 'anaconda', 'anaconda3'])
 
-        # load requested modules to environment
-        self.env_modules: Optional[list] = env_modules
-        if env_modules is not None:
-            module('load', *self.env_modules)
-        
-        self.env_extra: Optional[Dict[str, Any]] = env_extra
-        self.__set_environment(**kwargs)
+            # load requested modules to environment
+            self.env_modules: Optional[list] = env_modules
+            if env_modules is not None:
+                module('load', *self.env_modules)
+
+            self.env_extra: Optional[Dict[str, Any]] = env_extra
+            self.__set_environment(**kwargs)
+        finally:
+            os.environ.clear()
+            os.environ.update(saved_environ)
 
         # build request
         self.slurm_header = self.request_header()
         self.request = SlurmModel(job=self.job_options(environment=self.environment, 
-                                            name=self.name, dependency=self.depstr, 
-                                            **kwargs), script=self.script)
+                                            name=self.name, **kwargs),
+                                script=self.script)
         self.jobid = None
         self.monitor_polls = 0
         self.job_monitor = {}
@@ -221,7 +237,9 @@ class SlurmJob:
     def __set_environment(self, **kwargs):
 
         # parse current environment 
-        local_env = dict(os.environ)
+        # only forward what a job needs to run - never the whole shell
+        # (tokens/secrets in os.environ would end up in the Slurm request)
+        local_env = {k: os.environ[k] for k in self.PASS_ENV if k in os.environ}
 
         # add user defined env vars to local environmnet
         if self.env_extra is not None:
@@ -233,11 +251,11 @@ class SlurmJob:
                 
                 # set to user defined value when not defined in local env
                 if local_env.get(key) is None:
-                    local_env[key] = udef.pop(key)
+                    local_env[key] = str(udef.pop(key))
                 
                 # prepend user defined value to local env when defined locally
                 else:
-                    uval = udef.pop(key)
+                    uval = str(udef.pop(key))
                     
                     # if var def starts with : then append to local env value
                     if uval.startswith(":"):
@@ -313,13 +331,22 @@ class SlurmJob:
 
     @property
     def depstr(self):
-        depstr = ''
+        """
+        Slurm --dependency string, e.g. 'afterok:101:102,afterany:103'.
+        Only valid once every parent has been submitted.
+        """
+        parts = []
         for deptype, deps in self.depmap.items():
-            tmp=''
-            for dep in deps:
-                tmp +=f"{dep.jobid}:"
-            depstr += f"{deptype}:{tmp.strip(':')},"
-        return depstr.strip(',')
+            if deptype == 'singleton':
+                parts.append('singleton')
+                continue
+            if not deps:
+                continue
+            missing = [d.name for d in deps if d.jobid is None]
+            if missing:
+                raise RuntimeError(f"{self.name}: parents not submitted yet: {missing}")
+            parts.append(f"{deptype}:" + ":".join(str(d.jobid) for d in deps))
+        return ",".join(parts)
                 
 
     def submit(self, job_monitor: Optional[bool]=False, delay: Optional[int]=0):
@@ -330,54 +357,87 @@ class SlurmJob:
         Need to load the right environment modules to run the script
         remote submit should have options to copy local data to remote cluster in working directory for job
         """
-        response = requests.post(self.url, data=json.dumps(self.request.dict(exclude_unset=True)), headers=self.slurm_header)
-        self.response = json.loads(response.content)
+        # resolved here, not in __init__: parent job ids only exist now
+        dep = self.depstr
+        if dep:
+            self.request.job.dependency = dep
+
+        response = requests.post(self.url,
+                                 data=json.dumps(self.payload()),
+                                 headers=self.request_header())
+        self.response = response.json()
+        errors = [e for e in self.response.get('errors', []) if e]
+        if not response.ok or errors or 'job_id' not in self.response:
+            raise RuntimeError(f"submit of '{self.name}' failed "
+                               f"(HTTP {response.status_code}): {errors or self.response}")
         self.jobid = self.response['job_id']
+        logger.info(f"submitted {self.name} as {self.jobid}"
+                    + (f" ({dep})" if dep else ""))
 
         if delay > 0: 
             time.sleep(delay)
 
-    def monitor(self, poll_time=5):
-        
-      
-        self.monitor_url =  f"{self.protocol}://{self.host}:{self.port}/slurm/v{self.api_version}/job/{self.jobid}"
-        response = requests.get(self.monitor_url, headers=self.request_header())
-        self.jwt_elapsed_time = time.time() - self.jwt_start_time
-        try: 
-            self.job_state = response['job_state']
-            self._state[self.name] = {'jobid': self.jobid, 'state': self.job_state}
-            if self.job_state == "QUEUED":
-                logger.info(f"Job {self.jobid} is currently: {self.job_state}")
-                time.sleep(poll_time*2)
-                self.monitor()
+    def payload(self) -> dict:
+        """
+        Request body for job/submit. slurmrestd v0.0.39+ wants the script
+        inside `job` and the environment as a list of 'KEY=VALUE' strings.
+        """
+        body = self.request.dict(exclude_unset=True)
+        version = tuple(int(x) for x in str(self.api_version).split('.'))
+        if version >= (0, 0, 39):
+            job = body['job']
+            environment = job.get('environment') or {}
+            if isinstance(environment, dict):
+                job['environment'] = [f"{k}={v}" for k, v in environment.items()]
+            job['script'] = body.pop('script')
+        return body
 
-            if self.job_state == "RUNNING":
-                logger.info(f"Job {self.jobid} is currently: {self.job_state}")
-                time.sleep(poll_time)
-                self.monitor()
-            
-            if (self.job_state == "COMPLETED" or
-                self.job_state == "CANCELLED"):
-                logger.info(f"Job {self.jobid} has changed state to: {self.job_state}")
-                return self.job_state, self.monitor_polls
+    def cancel(self):
+        """Cancel this job (used when a parent failed and it can never start)."""
+        if self.jobid is None:
+            return
+        url = f"{self.protocol}://{self.host}:{self.port}/slurm/v{self.api_version}/job/{self.jobid}"
+        requests.delete(url, headers=self.request_header())
+        logger.warning(f"cancelled {self.name} ({self.jobid})")
 
-            if (self.job_state == "TIMEOUT" or 
-                self.job_state == "FAILED"):
-                logger.error(f"Job {self.jobid} has changed state to: {self.job_state}")
-                return self.job_state, self.monitor_polls
-        
-        except KeyError:
-            logger.error("Job state not found")
+    # states after which a job will never run again ('SKIPPED' is catena's own:
+    # a job cancelled because an afterok parent failed)
+    FINAL_STATES = frozenset({'COMPLETED', 'FAILED', 'CANCELLED', 'TIMEOUT',
+                              'OUT_OF_MEMORY', 'NODE_FAIL', 'PREEMPTED', 'BOOT_FAIL',
+                              'DEADLINE', 'SKIPPED'})
 
-            # generate new jwt token if expired
-            if self.jwt_token_expired:
-                logger.error(f"JWT token has expired ({self.jwt_elapsed_time} >= {self.jwt_lifespan})")
-                logger.info("Generating a new token")
+    def state(self) -> Optional[str]:
+        """Current Slurm state of this job, e.g. 'PENDING', 'RUNNING', 'COMPLETED'."""
+        if self.jobid is None:
+            return None
+        if self.jwt_token_expired:
+            self.token = self.generate_token()
+        url = f"{self.protocol}://{self.host}:{self.port}/slurm/v{self.api_version}/job/{self.jobid}"
+        response = requests.get(url, headers=self.request_header())
+        data = response.json()
+        state = parse_job_state(data)
+        if not response.ok or state is None:
+            raise RuntimeError(f"could not read state of {self.name} ({self.jobid}): "
+                               f"{data.get('errors') or response.status_code}")
+        self.job_state = state
+        self._state[self.name] = {'jobid': self.jobid, 'state': state}
+        return state
 
-
-            else:
-                logger.error("Somethings not right here ... check if job {self.jobid} exists in SLURM DB")
-                exit(1)
+    def monitor(self, poll_time: int = 10, timeout: Optional[int] = None) -> str:
+        """Block until the job reaches a terminal state and return it."""
+        started = time.time()
+        last = None
+        while True:
+            state = self.state()
+            self.monitor_polls += 1
+            if state != last:
+                logger.info(f"{self.name} ({self.jobid}): {state}")
+                last = state
+            if state in self.FINAL_STATES:
+                return state
+            if timeout is not None and time.time() - started > timeout:
+                raise TimeoutError(f"{self.name} still {state} after {timeout}s")
+            time.sleep(poll_time)
 
 
     def generate_token(self, encoding='utf-8'):
@@ -395,7 +455,7 @@ class SlurmJob:
             
             # set job token attribute
             jwt_token = raw.decode(encoding).rstrip().split('=')[-1]
-            logger.info(f"SLURM_JWT={jwt_token}")
+            logger.debug(f"generated a Slurm JWT valid for {self.jwt_lifespan}s")
             self._token_info.setdefault('jwt_token', jwt_token)
         
         if self.jwt_token_expired:

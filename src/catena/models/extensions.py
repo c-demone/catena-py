@@ -25,7 +25,7 @@ class ExtendedBaseModel(BaseModel):
         """
 
         # do not compare against unrelated types
-        if not isinstance(other, Options):
+        if not isinstance(other, type(self)):
             return NotImplemented
         return self.dict() == other.dict()
 
@@ -73,7 +73,7 @@ class ExtendedBaseModel(BaseModel):
             keyname: name of attribute for which to return the corresponding value
             value: value to return if `keyname` attribute has not been set to a non-default value
         """
-        if keyname not in self.__fields__set__:
+        if keyname not in self.__fields_set__:
             return value
         else:
             return self.dict().get(keyname)
