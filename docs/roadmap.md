@@ -3,7 +3,7 @@
 > **Current status:** v0.1.0 complete, in review (PR #1, branch `v0.1.0`)
 > **Next up:** v0.2.0 — Docker test cluster and slurmrestd compatibility
 > **Goal:** v1.0.0 — a stable backend that the catena UI and other tools build on
-> **Last updated:** 2026-12-02
+> **Last updated:** 2026-12-02 (containers, code delivery, file explorer)
 
 catena-py is the backend: everything the UI shows comes from here. A rule that runs
 through every release below: **all state, events, logs, metrics and data about a run
@@ -114,6 +114,7 @@ cluster.
 - [ ] Retry a run from its failed step, reusing completed outputs
 - [ ] Per-job timeouts and automatic retries
 - [ ] Slurm job arrays (for parameter sweeps), shown as one node with per-task states in the monitor
+- [ ] Container jobs on Slurm: `runtime.image` run through Apptainer (your own image; the driver wraps `apptainer exec`)
 - [ ] Notifications on run end (webhook)
 
 ## v0.8.0 — Rust Lux
@@ -122,6 +123,7 @@ Required for 1.0: catena 1.0 ships with the Rust Lux, so 1.0 waits for Lux core 
 
 - [ ] Depend on the `lux` package; remove `src/lux`
 - [ ] Job driver calls the `lux` binary to seal outputs
+- [ ] Code delivery through Lux: the project folder is snapshotted into Lux per run (content-addressed) and staged before the job starts, so code no longer has to be on the cluster; each run records the code it ran
 - [ ] Conformance tests shared with the Lux repository
 
 ## v0.9.0 — Release candidate
@@ -142,8 +144,10 @@ Required for 1.0: catena 1.0 ships with the Rust Lux, so 1.0 waits for Lux core 
 ## After 1.0
 
 - **Kubernetes executor** (v1.x): one Kubernetes Job per task, catena drives the DAG,
-  Lux data through object storage; the same manifest runs on Slurm or AKS
-- **catena-app** (separate repo): the visual editor and job monitor on the v0.5.0 API,
+  Lux data through object storage; the same manifest runs on Slurm or AKS. Every job is a
+  container: a startup container injects the static job driver, code and data arrive through
+  `lux-csi`, images come from the user's CI (optional `build:` later)
+- **catena-app** (separate repo): the visual editor, job monitor and a Lux file explorer on the v0.5.0 API,
   sharing its canvas with Rubix
 - **Rubix link**: deploy a cluster and open it in catena
 
