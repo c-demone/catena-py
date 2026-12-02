@@ -21,7 +21,7 @@ catena uses [semantic versioning](https://semver.org/): **major** for breaking c
 
 3. **Update `CHANGELOG.md`.** Add a section at the top with *Added*, *Fixed*, *Security* and *Changed* as needed.
 
-4. **Write a change record** in `docs/changes/v1.1.0.md` and add it to `nav:` under *Releases*. Copy the structure of [v1.0.0](../changes/v1.0.0.md):
+4. **Write a change record** in `docs/changes/v1.1.0.md` and add it to `nav:` under *Releases*. Copy the structure of [v0.1.0](../changes/v0.1.0.md):
 
     - summary, type and risk
     - new features, bug fixes, security, breaking changes

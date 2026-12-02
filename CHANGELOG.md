@@ -1,8 +1,8 @@
 # Changelog
 
-## 1.0.0 – 2026-11-29
+## 0.1.0 – 2026-11-29
 
-First complete release of the Python backend. Full change record: [v1.0.0 change record](https://c-demone.github.io/catena-py/changes/v1.0.0/).
+First release of the rebuilt Python backend (pipelines, Lux hand-off, CLI). Full change record: [v0.1.0 change record](https://c-demone.github.io/catena-py/changes/v0.1.0/).
 
 ### Added
 - DAG pipelines: `dependencies:` (all Slurm types) and Lux `inputs:` build a validated `TaskDAG`; jobs are submitted in topological order with real `--dependency` job ids

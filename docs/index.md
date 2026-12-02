@@ -71,7 +71,7 @@ flowchart LR
 <div class="termy">
 
 ```console
-$ pip install "catena[lux] @ git+https://github.com/c-demone/catena-py@v1.0.0"
+$ pip install "catena[lux] @ git+https://github.com/c-demone/catena-py@v0.1.0"
 ---> 100%
 ```
 </div>

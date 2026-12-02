@@ -1,9 +1,9 @@
 # catena — Roadmap
 
-> **Current status:** v0.1.0 complete, in review (PR #1, branch `v1.0.0`)
+> **Current status:** v0.1.0 complete, in review (PR #1, branch `v0.1.0`)
 > **Next up:** v0.2.0 — Docker test cluster and slurmrestd compatibility
 > **Goal:** v1.0.0 — a stable backend that the catena UI and other tools build on
-> **Last updated:** 2026-12-01
+> **Last updated:** 2026-12-02
 
 catena-py is the backend: everything the UI shows comes from here. A rule that runs
 through every release below: **all state, events, logs, metrics and data about a run
@@ -23,9 +23,9 @@ The UI (`catena-app`) and Lux (Rust) are separate projects with their own roadma
 | **v0.3.0** | Remote and multi-cluster: credential providers, modules on the compute node, scripts local or on the cluster | Planned |
 | **v0.4.0** | Run store and observability: event history, job details, accounting, logs, in-job events | Planned |
 | **v0.5.0** | `catena serve`: HTTP API with everything the job monitor needs, live updates | Planned |
-| **v0.6.0** | Web deployment: OIDC sign-in, multi-user, Postgres, container image | Planned |
-| **v0.7.0** | Day-to-day operations: cancel a run, retry from the failed step, timeouts and retries | Planned |
-| **v0.8.0** | Switch to the Rust Lux (depends on Lux core) | Depends on Lux |
+| **v0.6.0** | Enterprise web app (commercial edition): OIDC/SSO sign-in, multi-user, Postgres, container image | Planned |
+| **v0.7.0** | Day-to-day operations: cancel a run, retry from the failed step, timeouts and retries, Slurm job arrays | Planned |
+| **v0.8.0** | Switch to the Rust Lux (required for 1.0) | Waits for Lux core |
 | **v0.9.0** | Release candidate: real-cluster test run, security review, complete docs, PyPI | Planned |
 | **v1.0.0** | Stable: API v1 frozen, on PyPI, docs deployed | Goal |
 
@@ -101,7 +101,7 @@ cluster.
 - [ ] Desktop mode: local only, SQLite, credentials in the OS keychain
 - [ ] Tests against the fake cluster; API reference in the docs
 
-## v0.6.0 — Web deployment
+## v0.6.0 — Enterprise web app (commercial edition)
 
 - [ ] `oidc` provider end to end (Entra ID or Keycloak)
 - [ ] Users, per-user cluster credentials stored encrypted
@@ -113,11 +113,12 @@ cluster.
 - [ ] Cancel a whole run
 - [ ] Retry a run from its failed step, reusing completed outputs
 - [ ] Per-job timeouts and automatic retries
+- [ ] Slurm job arrays (for parameter sweeps), shown as one node with per-task states in the monitor
 - [ ] Notifications on run end (webhook)
 
 ## v0.8.0 — Rust Lux
 
-Depends on Lux core (separate project). Can move after 1.0 without blocking it.
+Required for 1.0: catena 1.0 ships with the Rust Lux, so 1.0 waits for Lux core to pass the shared conformance tests.
 
 - [ ] Depend on the `lux` package; remove `src/lux`
 - [ ] Job driver calls the `lux` binary to seal outputs
@@ -125,7 +126,7 @@ Depends on Lux core (separate project). Can move after 1.0 without blocking it.
 
 ## v0.9.0 — Release candidate
 
-- [ ] Full example suite run on a real cluster
+- [ ] Both reference pipelines on a real cluster: a public-data AI pipeline (Python, R or Julia, train, evaluate) and an HPC parameter sweep (job array, aggregate, report)
 - [ ] Review of credential handling, secrets and the environment allowlist
 - [ ] Docs complete: API, providers, deployment, monitoring
 - [ ] Packaging and publishing to PyPI
@@ -153,5 +154,11 @@ Depends on Lux core (separate project). Can move after 1.0 without blocking it.
 - Environment modules load on the compute node.
 - Job scripts can live locally or on the cluster.
 - catena runs as a desktop app and as a web app from the same `catena serve` core.
+- Licensing: open source under `AGPL-3.0-only` with a commercial license; manifest and event schemas and API clients under `Apache-2.0`.
+- Editions: Community (CLI, library, desktop app, every executor, full monitor) and Enterprise (the hosted web app, SSO/SCIM, roles, audit, HA, multi-tenant, policy controls, LTS, support).
+- FastAPI, server-sent events, SQLite (local) and Postgres (enterprise), pydantic v2 from v0.5.0.
+- Cluster profiles: admin-managed system config, overridable per user.
+- The shared UI package with Rubix is themeable; each app keeps its own look.
+- catena 1.0 ships with the Rust Lux.
 - Every piece of run data is available through catena-py, so the UI can be a full
   job monitor.

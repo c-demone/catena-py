@@ -105,7 +105,7 @@ nav:
     - Releases:
       - Roadmap: 'roadmap.md'
       - Changelog: 'changelog.md'
-      - Change Record v1.0.0: 'changes/v1.0.0.md'
+      - Change Record v0.1.0: 'changes/v0.1.0.md'
 
 plugins:
   - search

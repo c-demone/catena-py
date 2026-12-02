@@ -107,7 +107,7 @@ flowchart TD
 - **Style:** follow the surrounding code; type hints on public functions; docstrings on public classes and functions (they're rendered on the Reference pages by mkdocstrings).
 - **Terminal output:** use rich for anything shown to users, and loguru (`from loguru import logger`) for library logging; never `print` from library code. Never log secrets such as the Slurm JWT.
 - **Pydantic:** the models use the pydantic v1 API (`.dict()`, `__root__`, `validator`).
-- **Branches:** work on a branch named for the change or release (e.g. `v1.0.0`), open a PR into `main`.
+- **Branches:** work on a branch named for the change or release (e.g. `v0.2.0`), open a PR into `main`.
 - **Commits:** authored as `c-demone <c.demone@hotmail.com>`, no co-author trailers:
 
     ```console

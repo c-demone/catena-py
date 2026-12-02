@@ -22,7 +22,7 @@ catena submits scripts in any language (Python, R, Julia, MATLAB, bash, compiled
 ## Quickstart
 
 ```console
-$ pip install "catena[lux] @ git+https://github.com/c-demone/catena-py@v1.0.0"
+$ pip install "catena[lux] @ git+https://github.com/c-demone/catena-py@v0.1.0"
 ```
 
 Describe your cluster in `~/.catena/conf.yml`:
