@@ -13,6 +13,7 @@ Installing catena adds a `catena` command (also available as `python -m catena`)
 | `catena runs [--limit N]` | recent runs from `~/.catena/runs/` |
 | `catena lux inspect PATH` | print a Lux object's `_lux.json` |
 | `catena lux seal PATH` | seal a directory as a Lux object |
+| `catena check --cluster PROFILE` | test the connection: token, controller ping, and the REST API versions slurmrestd serves |
 | `catena version` | print the version |
 
 Common options:
@@ -20,7 +21,7 @@ Common options:
 - `--run-id ID` – choose the run id instead of the generated `YYYYMMDD-HHMMSS-xxxxxx`
 - `--lux-root PATH` – override the manifest's `lux_root`
 - `--poll SECONDS` – polling interval for `--wait` / `--watch` (default 10)
-- `--log-level LEVEL` – `DEBUG`, `INFO` (default), `WARNING`, `ERROR`
+- `--log-level LEVEL` – `DEBUG`, `INFO` (default), `WARNING`, `ERROR`; before or after the command
 
 ## Logging
 
@@ -36,4 +37,15 @@ When using catena as a library, call `catena.lib.log.setup()` once to get the sa
 | code | meaning |
 | --- | --- |
 | 0 | success |
-| 1 | invalid manifest, submission error, unknown run, or (with `--wait`) a job that did not complete |
+| 1 | invalid manifest, submission error, unknown run, (with `--wait`) a job that did not complete, or a failed `check` |
+
+## Checking a cluster
+
+```console
+$ catena check --cluster dev
+✔ controller slurm: UP
+✔ API v0.0.40 is served (available: 0.0.40)
+```
+
+If the profile's `api_version` isn't one slurmrestd serves, `check` says so and lists
+the ones it does. Try it on the [test cluster](development/test-cluster.md).

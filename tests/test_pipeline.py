@@ -75,3 +75,28 @@ def test_open_submits_by_default(fake_cluster, tmp_path):
     path = write_manifest(tmp_path, fake_cluster.config, PIPELINE)
     manifest = Manifest(str(path)).open()
     assert manifest.submitted and len(fake_cluster.requests) == 2
+
+
+def test_logs_default_to_run_folder_and_manifest_options_win(fake_cluster, tmp_path):
+    scripts(tmp_path)
+    path = write_manifest(tmp_path, fake_cluster.config, """
+jobs:
+  - clean:
+      job_script: clean.py
+      outputs: {rates: {kind: table}}
+  - report:
+      job_script: report.sh
+      inputs: {rates: clean.rates}
+      outputs: {summary: {kind: blob}}
+      job: {standard_out: /tmp/mine.out, memory_per_node: 1G}
+""")
+    Manifest(str(path), _submit=False, run_id='run2').open().submit()
+    clean, report = (r['job'] for r in fake_cluster.requests)
+    log_dir = tmp_path / 'lux' / 'run2' / '_catena' / 'logs'
+    assert log_dir.is_dir()
+    assert clean['standard_output'] == str(log_dir / 'clean-%j.out')
+    assert clean['standard_error'] == str(log_dir / 'clean-%j.err')
+    assert report['standard_output'] == '/tmp/mine.out'
+    assert report['memory_per_node']['number'] == 1024
+    # model defaults are not sent: only what the manifest set
+    assert 'mail_type' not in clean and 'memory_per_node' not in clean

@@ -1,6 +1,6 @@
 [tool.poetry]
 name = "catena"
-version = "0.1.0"
+version = "0.2.0"
 description = "Language agnostic, HPC driven DAG scheduler for Slurm, with Lux data hand-off between tasks"
 authors = ["c-demone <c.demone@hotmail.com>"]
 license = "MIT"

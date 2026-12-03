@@ -7,7 +7,6 @@ instead of crashing on import.
 import os
 import re
 import subprocess
-import warnings
 
 _moduleshome = os.environ.get('MODULESHOME')
 if os.environ.get('MODULEPATH') is None and _moduleshome:
@@ -34,8 +33,9 @@ def module(*args):
     modcmd = os.environ.get('LMOD_CMD') or os.environ.get('MODULES_CMD')
     if not modcmd:
         if not _warned:
-            warnings.warn("no module system found (LMOD_CMD/MODULES_CMD unset); "
-                          "'module' calls are skipped")
+            from loguru import logger
+            logger.debug("no module system found (LMOD_CMD/MODULES_CMD unset); "
+                         "'module' calls are skipped")
             _warned.append(True)
         return
 

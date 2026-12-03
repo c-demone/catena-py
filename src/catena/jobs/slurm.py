@@ -1,3 +1,4 @@
+from types import SimpleNamespace
 import os
 import sys
 import pwd
@@ -18,7 +19,8 @@ from ..models import (SlurmSubmit, SlurmCluster,
                       SlurmModel, CatenaConfig)
 from catena.lib import env, _read_code, ContextTree
 from catena.lib import lux
-from catena.lib.slurmrest import parse_job_state
+from catena.lib.slurmrest import parse_job_state, read_json
+from catena.lib.slurm_payload import submit_body
 from catena.lib.scripts import JobScript
 
 # log sinks are configured by the application (see catena.lib.log.setup);
@@ -134,6 +136,8 @@ class SlurmJob:
                 if isinstance(self.job_script, str):
                     self.job_script = str(Path(env.CONTEXT_ROOT) / self.job_script)
 
+        # where the job starts on the cluster: the manifest's folder by default
+        self.working_directory: str = str(env.CONTEXT_ROOT or os.getcwd())
 
         # check if path exists and read in - in remote job overload this 
         # attribute and check if path is remote or local
@@ -144,8 +148,16 @@ class SlurmJob:
                 self.script = code.script
                 self.code = code
 
-            # run inside a bash driver that seals Lux outputs afterwards
-            self.script = lux.wrap_script(self.script, self.name, self.outputs)
+        elif command:
+            # a job with only a command: run it in bash
+            self.job_script_args = job_script_args
+            self.script = f"#!/bin/bash\n{command}\n"
+            self.code = SimpleNamespace(lang='Shell', script=self.script)
+        else:
+            raise ValueError(f"job '{self.name}' needs a job_script or a command")
+
+        # run inside a bash driver that seals Lux outputs afterwards
+        self.script = lux.wrap_script(self.script, self.name, self.outputs)
 
         #self.__context_tree = ContextTree
         # TODO: allow being passed a function
@@ -365,7 +377,7 @@ class SlurmJob:
         response = requests.post(self.url,
                                  data=json.dumps(self.payload()),
                                  headers=self.request_header())
-        self.response = response.json()
+        self.response = read_json(response, self.api_version)
         errors = [e for e in self.response.get('errors', []) if e]
         if not response.ok or errors or 'job_id' not in self.response:
             raise RuntimeError(f"submit of '{self.name}' failed "
@@ -379,17 +391,17 @@ class SlurmJob:
 
     def payload(self) -> dict:
         """
-        Request body for job/submit. slurmrestd v0.0.39+ wants the script
-        inside `job` and the environment as a list of 'KEY=VALUE' strings.
+        Request body for job/submit. For slurmrestd v0.0.39+ the job is
+        converted to typed values (memory in MB, time in minutes, flags as
+        lists), the script goes inside the job and the environment becomes a
+        list of 'KEY=VALUE' strings; see catena.lib.slurm_payload.
         """
         body = self.request.dict(exclude_unset=True)
         version = tuple(int(x) for x in str(self.api_version).split('.'))
         if version >= (0, 0, 39):
             job = body['job']
-            environment = job.get('environment') or {}
-            if isinstance(environment, dict):
-                job['environment'] = [f"{k}={v}" for k, v in environment.items()]
-            job['script'] = body.pop('script')
+            job.setdefault('current_working_directory', self.working_directory)
+            return submit_body(job, body.pop('script'))
         return body
 
     def cancel(self):
@@ -414,7 +426,7 @@ class SlurmJob:
             self.token = self.generate_token()
         url = f"{self.protocol}://{self.host}:{self.port}/slurm/v{self.api_version}/job/{self.jobid}"
         response = requests.get(url, headers=self.request_header())
-        data = response.json()
+        data = read_json(response, self.api_version)
         state = parse_job_state(data)
         if not response.ok or state is None:
             raise RuntimeError(f"could not read state of {self.name} ({self.jobid}): "

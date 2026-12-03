@@ -2,7 +2,7 @@
 ---
 
 ```console
-$ pytest -q                 # whole suite, ~5 seconds
+$ pytest -q                 # whole suite (95 tests), ~5 seconds
 $ pytest tests/test_dag.py  # one file
 $ pytest -k lux -x          # by name, stop at first failure
 ```
@@ -17,9 +17,10 @@ The suite needs the `lux` extra (pyarrow, polars) and pandas, which the [setup](
 | `test_manifest.py` | manifest parsing: anchors and precedence, `!include`, `lux_root`, `plan()` without a cluster |
 | `test_lux_sdk.py` | the `lux` package: Parquet/Arrow tables, streaming writes, blobs, atomic commits, `seal`, errors |
 | `test_lux_contract.py` | `LUX_*` env vars and the bash job driver (sealing, missing outputs, exit codes) |
-| `test_slurmjob.py` | `SlurmJob`: request bodies per API version, environment allowlist, module isolation, dependency strings, errors, monitoring, shebangs, no token in logs |
-| `test_pipeline.py` | end to end: manifest → jobs → fake Slurm → Lux data on disk → run record |
-| `test_cli.py` | every CLI command and its exit codes |
+| `test_slurm_payload.py` | conversion to the slurmrestd v0.0.39+ request body: memory and time units, `{set, number}` values, flags, renamed fields |
+| `test_slurmjob.py` | `SlurmJob`: request bodies per API version, command-only jobs, environment allowlist, module isolation, dependency strings, errors, monitoring, shebangs, no token in logs |
+| `test_pipeline.py` | end to end: manifest → jobs → fake Slurm → Lux data on disk → run record; default log paths |
+| `test_cli.py` | every CLI command and its exit codes, including `catena check` against a mocked slurmrestd |
 
 ## The fake cluster
 
@@ -95,3 +96,8 @@ $ catena lux inspect <lux_root>/<run id>/model/fit
 ```
 
 Edit `cluster_profile`, `lux_root` and `env_modules` in the example to match the cluster first.
+
+
+## Against a real Slurm
+
+The unit tests never need a cluster. To check catena against a real slurmrestd, use the [test cluster](test-cluster.md): it runs `catena check` and the example pipeline in one command.

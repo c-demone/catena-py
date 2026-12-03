@@ -1,0 +1,4 @@
+# shell scripts and Slurm configs must keep LF endings, also on Windows checkouts
+*.sh text eol=lf
+dev/slurm/*.template text eol=lf
+dev/slurm/*.conf text eol=lf

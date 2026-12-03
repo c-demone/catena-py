@@ -333,8 +333,17 @@ class Manifest:
             env_extra = dict(jobdef.env_extra or {})
             env_extra.update(self.lux_env(jobdef))
 
-            opts = jobdef.job.dict(exclude_none=True) if jobdef.job else {}
+            # only what the manifest set: model defaults would send invalid values
+            opts = jobdef.job.dict(exclude_unset=True, exclude_none=True) if jobdef.job else {}
             opts.pop('name', None)
+
+            # stdout/stderr go to the run folder unless the manifest says otherwise,
+            # so logs sit next to the run's data and every job can write them
+            log_dir = Path(self.lux_root) / self.run_id / '_catena' / 'logs'
+            if 'standard_out' not in opts or 'standard_error' not in opts:
+                log_dir.mkdir(parents=True, exist_ok=True)
+            opts.setdefault('standard_out', str(log_dir / f"{jobdef.name}-%j.out"))
+            opts.setdefault('standard_error', str(log_dir / f"{jobdef.name}-%j.err"))
 
             job = SlurmJob(name=jobdef.name,
                            profile=profile,

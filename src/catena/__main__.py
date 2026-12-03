@@ -6,6 +6,7 @@ catena command line interface.
     catena status RUN_ID [--watch]         states of a recorded run
     catena runs                            recent runs
     catena lux inspect PATH                show a Lux object's manifest
+    catena check --cluster PROFILE         test a cluster connection and API version
     catena version
 """
 import argparse
@@ -215,6 +216,30 @@ def cmd_lux(args) -> int:
     return 0
 
 
+def cmd_check(args) -> int:
+    from .lib.slurmrest import SlurmREST
+    try:
+        client = SlurmREST(args.cluster)
+    except Exception as e:
+        console.print(f'[bold red]✖ {e}[/bold red]')
+        return 1
+    with console.status(f'checking {args.cluster}…'):
+        r = client.check()
+    if r['error']:
+        console.print(f'[bold red]✖ {args.cluster}: {r["error"]}[/bold red]')
+        return 1
+    for host, state in r['controllers']:
+        console.print(f'[green]✔[/green] controller {host}: {state}')
+    served = ', '.join(r['versions']) or 'none'
+    if r['profile_version'] in r['versions']:
+        console.print(f'[green]✔[/green] API v{r["profile_version"]} is served '
+                      f'[dim](available: {served})[/dim]')
+        return 0
+    console.print(f'[bold red]✖ API v{r["profile_version"]} is not served.[/bold red] '
+                  f'Set api_version to one of: {served}')
+    return 1
+
+
 def cmd_version(args) -> int:
     console.print(f'catena [bold]{__version__}[/bold]')
     return 0
@@ -227,13 +252,16 @@ def build_parser() -> argparse.ArgumentParser:
                                      description='Language-agnostic DAGs of Slurm jobs.')
     parser.add_argument('--log-level', default=None, help='DEBUG, INFO, WARNING, ERROR')
     sub = parser.add_subparsers(dest='command', required=True)
+    common = argparse.ArgumentParser(add_help=False)
+    common.add_argument('--log-level', default=argparse.SUPPRESS,
+                        help='DEBUG, INFO, WARNING, ERROR')
 
-    p = sub.add_parser('plan', help='validate a manifest and show its DAG')
+    p = sub.add_parser('plan', parents=[common], help='validate a manifest and show its DAG')
     p.add_argument('manifest')
     p.add_argument('--lux-root', default=None)
     p.set_defaults(func=cmd_plan)
 
-    p = sub.add_parser('run', help='submit a manifest')
+    p = sub.add_parser('run', parents=[common], help='submit a manifest')
     p.add_argument('manifest')
     p.add_argument('--wait', action='store_true', help='watch until every job finishes')
     p.add_argument('--poll', type=int, default=10, help='seconds between polls')
@@ -242,22 +270,26 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument('--dry-run', action='store_true', help='same as `catena plan`')
     p.set_defaults(func=cmd_run)
 
-    p = sub.add_parser('status', help='show the state of a recorded run')
+    p = sub.add_parser('status', parents=[common], help='show the state of a recorded run')
     p.add_argument('run', help='run id or path to a run record')
     p.add_argument('--watch', action='store_true')
     p.add_argument('--poll', type=int, default=10)
     p.set_defaults(func=cmd_status)
 
-    p = sub.add_parser('runs', help='list recent runs')
+    p = sub.add_parser('runs', parents=[common], help='list recent runs')
     p.add_argument('--limit', type=int, default=20)
     p.set_defaults(func=cmd_runs)
 
-    p = sub.add_parser('lux', help='inspect or seal Lux data objects')
+    p = sub.add_parser('lux', parents=[common], help='inspect or seal Lux data objects')
     p.add_argument('action', choices=['inspect', 'seal'])
     p.add_argument('path')
     p.set_defaults(func=cmd_lux)
 
-    p = sub.add_parser('version', help='print the catena version')
+    p = sub.add_parser('check', parents=[common], help='test the connection to a cluster')
+    p.add_argument('--cluster', required=True, help='cluster profile name (name@config.yml also works)')
+    p.set_defaults(func=cmd_check)
+
+    p = sub.add_parser('version', parents=[common], help='print the catena version')
     p.set_defaults(func=cmd_version)
     return parser
 

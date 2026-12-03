@@ -1,0 +1,39 @@
+# catena test cluster
+#
+#   cd dev/slurm
+#   docker compose up -d --build        # first start builds the image (~2 min)
+#   docker compose logs -f              # wait for "ready"
+#   docker compose exec -u catena slurm bash -l
+#
+# Sized for a laptop or a 4-core / 8 GB server: the container is capped at
+# 2 CPUs and 2 GB, and Slurm hands out 2 CPUs and 1.5 GB to jobs.
+# Stop it with `docker compose stop` (keeps state) or `down` (removes the
+# container; the named volumes keep your runs and the catena install).
+
+services:
+  slurm:
+    build: .
+    image: catena-dev-slurm:23.11
+    container_name: catena-slurm
+    hostname: slurm
+    # slurmd needs to manage cgroups and processes inside the container.
+    # This is a local test box: never run it on a shared or public host.
+    privileged: true
+    environment:
+      SLURM_CPUS: "2"
+      SLURM_MEMORY_MB: "1536"
+      SLURM_REST_PORT: "6820"
+      CATENA_SETUP: "1"          # install catena from /data on start (set 0 to skip)
+    volumes:
+      - ../..:/data              # this repository
+      - catena-home:/home/catena # runs, Lux data, ~/.catena
+      - catena-venv:/opt/catena  # the catena install, reused across restarts
+    ports:
+      - "127.0.0.1:6820:6820"    # slurmrestd, for testing catena from the host (v0.3.0)
+    mem_limit: 2g
+    cpus: 2.0
+    restart: "no"
+
+volumes:
+  catena-home:
+  catena-venv:
