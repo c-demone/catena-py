@@ -17,6 +17,13 @@ HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
 log() { printf '\033[36m›\033[0m %s\n' "$*"; }
 
+# on any failure, show why before the container exits
+on_error() {
+  log "startup failed (line $1); last Slurm log lines:"
+  tail -n 25 /var/log/slurm/*.log 2>/dev/null || true
+}
+trap 'on_error $LINENO' ERR
+
 # --- accounts -----------------------------------------------------------------
 id slurm >/dev/null 2>&1 || useradd --system --no-create-home slurm
 id slurmrest >/dev/null 2>&1 || useradd --system --no-create-home slurmrest

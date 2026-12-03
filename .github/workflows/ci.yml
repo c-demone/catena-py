@@ -18,7 +18,8 @@ concurrency:
 
 jobs:
   pytest:
-    runs-on: ubuntu-latest
+    # Python 3.9 is not built for the newer ubuntu-latest images
+    runs-on: ubuntu-24.04
     strategy:
       fail-fast: false
       matrix:
