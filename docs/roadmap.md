@@ -19,7 +19,7 @@ The UI (`catena-app`) and Lux (Rust) are separate projects with their own roadma
 | Version | What we accomplish | Status |
 | --- | --- | --- |
 | **v0.1.0** | DAG pipelines on Slurm, Lux hand-off (Python reference), rich CLI, 69 tests, docs and development guide | ✅ Released |
-| **v0.2.0** | Docker test cluster (2 CPUs / 2 GB), real slurmrestd run, request fixes, `catena check` | ✅ Done, in review |
+| **v0.2.0** | Docker test cluster (2 CPUs / 2 GB), real slurmrestd run, request fixes, `catena check`, CI/CD and release workflow | ✅ Done, in review |
 | **v0.3.0** | Remote and multi-cluster: credential providers, modules on the compute node, scripts local or on the cluster | ⏭ Next |
 | **v0.4.0** | Run store and observability: event history, job details, accounting, logs, in-job events | Planned |
 | **v0.5.0** | `catena serve`: HTTP API with everything the job monitor needs, live updates | Planned |
@@ -57,7 +57,7 @@ After 1.0: Kubernetes executor (v1.x), and the UI built on the v0.5.0 API.
       `{set, number}` memory/time, flag lists, only manifest-set options, log paths)
 - [x] `catena check`: controller ping and served API versions
 - [x] Docs: *Development → Test cluster*
-- [ ] Optional CI job that starts the test cluster and runs the example (moved to v0.9.0)
+- [x] CI job that starts the test cluster and runs the example; release workflow and README badges
 - [ ] Test against slurmrestd v0.0.41+ when a newer Slurm package is available (v0.3.0)
 
 ## v0.3.0 — Remote and multi-cluster
@@ -137,7 +137,6 @@ Required for 1.0: catena 1.0 ships with the Rust Lux, so 1.0 waits for Lux core 
 - [ ] Review of credential handling, secrets and the environment allowlist
 - [ ] Docs complete: API, providers, deployment, monitoring
 - [ ] Packaging and publishing to PyPI
-- [ ] CI job that starts the test cluster and runs the example pipeline
 
 ## v1.0.0 — Stable
 

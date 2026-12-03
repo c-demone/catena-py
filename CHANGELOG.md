@@ -11,6 +11,7 @@ Test cluster and slurmrestd compatibility. Full change record: [v0.2.0 change re
 - Jobs with only a `command:`
 - Default job logs in `<lux_root>/<run-id>/_catena/logs/`
 - Docs: *Development → Test cluster*; job option units and defaults; `catena check`
+- CI/CD: `ci.yml` (tests, package build, example pipeline on the test cluster), `docs.yml` (strict build, publish from `main`), `release.yml` (a `v*` tag builds the sdist and wheel and creates the GitHub Release); README badges
 
 ### Fixed
 - Request bodies for slurmrestd v0.0.39+ as a real v0.0.40 accepts them: top-level `script`, `current_working_directory`, `standard_output`/`standard_input`, `{set, number}` values for memory and time, flag lists, no `mail_type: NONE`
@@ -18,6 +19,7 @@ Test cluster and slurmrestd compatibility. Full change record: [v0.2.0 change re
 - Jobs failing at once when the working directory isn't writable
 - Clear error instead of a JSON decode error when slurmrestd doesn't serve the profile's `api_version`
 - `--log-level` after the subcommand; no "no module system" warning off-cluster
+- Test cluster image: `slurm-wlm-jwt-plugin` (slurmctld needs it for JWT) and `file` (script type detection)
 
 ### Changed
 - Job stdout/stderr default to the run folder instead of the working directory

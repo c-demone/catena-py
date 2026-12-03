@@ -83,7 +83,7 @@ Tips:
 
 ## Continuous integration
 
-`.github/workflows/tests.yml` runs `pytest -q` on Python 3.9, 3.11 and 3.12 for every push to `main` or a `v*` branch and for every pull request. A PR should be green before it's merged.
+`.github/workflows/ci.yml` runs `pytest -q` on Python 3.9, 3.11 and 3.12 for every push to `main` or a `v*` branch and for every pull request, checks the package builds, and runs the example pipeline on the [test cluster](test-cluster.md). A PR should be green before it's merged. See [Releasing](releasing.md#what-the-workflows-do) for all workflows.
 
 ## Testing against a real cluster
 

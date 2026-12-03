@@ -39,7 +39,7 @@ catena uses [semantic versioning](https://semver.org/): **major** for breaking c
     $ catena version
     ```
 
-    and, for anything touching submission, run the example pipeline on a real cluster ([how](testing.md#testing-against-a-real-cluster)).
+    and, for anything touching submission, run the example pipeline on the [test cluster](test-cluster.md) (CI does this too).
 
 6. **Commit and push** (authored as `c-demone <c.demone@hotmail.com>`, no co-author trailers):
 
@@ -49,16 +49,28 @@ catena uses [semantic versioning](https://semver.org/): **major** for breaking c
 
 7. **Open a pull request** into `main` with the change record as the description. Wait for CI to pass.
 
-8. **Merge, tag and publish:**
+8. **Merge and tag.** Pushing the tag does the rest:
 
     ```console
     $ git checkout main && git pull
     $ git tag -a v1.1.0 -m "catena v1.1.0"
     $ git push origin v1.1.0
-    $ mkdocs gh-deploy --force
     ```
 
-    Optionally create a GitHub release from the tag and paste the changelog section into it.
+## What the workflows do
+
+| Workflow | When | What |
+| --- | --- | --- |
+| `ci.yml` | every push to `main` or a `v*` branch, every PR | `pytest` on Python 3.9 / 3.11 / 3.12; builds the sdist and wheel and runs `catena version` from the wheel; starts the [test cluster](test-cluster.md) and runs the example pipeline |
+| `docs.yml` | PRs and pushes to `main` that touch the docs or code | `mkdocs build --strict`; on `main`, publishes to GitHub Pages (`gh-pages` branch) |
+| `release.yml` | a `v*` tag | runs `ci.yml`, checks the tag matches the version in `pyproject.toml` and `__init__.py`, builds the sdist and wheel with `SHA256SUMS.txt`, and creates the GitHub Release with that version's `CHANGELOG.md` section as notes. Tags with a suffix (`v1.1.0-rc.1`) become pre-releases |
+
+So a release fails early if you forget to bump the version or write the changelog
+section. If it fails after the tag is pushed, fix it on `main`, delete the tag
+(`git push --delete origin v1.1.0 && git tag -d v1.1.0`), and tag again.
+
+The README badges show the state of `ci.yml` and `docs.yml` on `main` and the
+latest release.
 
 ## Installing a release
 
