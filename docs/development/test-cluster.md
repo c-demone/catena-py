@@ -10,7 +10,7 @@ scripts and Lux data on a real scheduler before a release.
 | --- | --- |
 | Slurm | 23.11 from Ubuntu 24.04 (`slurmctld`, `slurmd`, `slurmrestd`, munge) |
 | REST API | v0.0.40, JWT auth |
-| Size | container capped at 2 CPUs / 2 GB; Slurm offers 2 CPUs / 1.5 GB to jobs; ~40 MB idle |
+| Size | container capped at 2 CPUs / 2 GB; Slurm offers 2 CPUs / 1.5 GB to jobs; ~60 MB idle, ~185 MB running the example; image ≈260 MB |
 | catena | installed from the repo (editable) into `/opt/catena`, profile `dev` |
 | Ports | slurmrestd on `127.0.0.1:6820` |
 

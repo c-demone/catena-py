@@ -6,9 +6,9 @@ FROM ubuntu:24.04
 ENV DEBIAN_FRONTEND=noninteractive
 RUN apt-get update \
  && apt-get install -y --no-install-recommends \
-      slurmctld slurmd slurmrestd slurm-client munge \
+      slurmctld slurmd slurmrestd slurm-client slurm-wlm-jwt-plugin munge \
       python3 python3-venv python3-pip \
-      ca-certificates curl procps less \
+      ca-certificates curl file procps less \
  && rm -rf /var/lib/apt/lists/*
 
 COPY slurm.conf.template cgroup.conf entrypoint.sh setup-catena.sh /opt/catena-dev/
