@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2022-2026 Chris Demone
+# SPDX-License-Identifier: Apache-2.0
 """
 A first example to show how a series of jobs can be submitted using a yaml manifest
 referred to as a 'job manifest'. A basic example of such a job manifest is provided

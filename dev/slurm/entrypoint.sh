@@ -1,4 +1,6 @@
 #!/bin/bash
+# SPDX-FileCopyrightText: 2022-2026 Chris Demone
+# SPDX-License-Identifier: AGPL-3.0-only
 # Start munge, slurmctld, slurmd and slurmrestd in one container (or on one
 # Linux host). Keys are created on first start and kept in /etc/slurm.
 #

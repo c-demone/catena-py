@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2022-2026 Chris Demone
+# SPDX-License-Identifier: Apache-2.0
 # Copyright (C) 2016 Artelys.
 #
 # Unconstrainted minimization of the Rosenbrock function

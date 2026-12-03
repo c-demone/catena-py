@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2022-2026 Chris Demone
+# SPDX-License-Identifier: AGPL-3.0-only
 from .utils.scope import global_scope as gs
 from .utils.config import Config
 from .utils.security import Encryption

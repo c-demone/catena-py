@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2022-2026 Chris Demone
+# SPDX-License-Identifier: AGPL-3.0-only
 from ..models.db import Base, get_session, get_engine, drop_sessions
 from ..models.secrets import Secrets
 from ..models.session import User

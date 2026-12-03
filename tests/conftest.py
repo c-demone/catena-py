@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2022-2026 Chris Demone
+# SPDX-License-Identifier: AGPL-3.0-only
 """
 Shared fixtures. `fake_cluster` stands in for a Slurm cluster:
 

@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2022-2026 Chris Demone
+# SPDX-License-Identifier: AGPL-3.0-only
 from concurrent.futures import ProcessPoolExecutor # best for cpu intensive
 from concurrent.futures import ThreadPoolExecutor # beter for i/o intensive
 from findimports import find_imports

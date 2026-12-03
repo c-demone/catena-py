@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2022-2026 Chris Demone
+# SPDX-License-Identifier: Apache-2.0
 """
 A first example to show how the SlurmJob object is used to define and submit
 a job to a SLURM cluster.

@@ -106,6 +106,7 @@ nav:
     - Releases:
       - Roadmap: 'roadmap.md'
       - Changelog: 'changelog.md'
+      - License: 'license.md'
       - Change Record v0.2.0: 'changes/v0.2.0.md'
       - Change Record v0.1.0: 'changes/v0.1.0.md'
 
@@ -137,4 +138,4 @@ extra:
       link: https://github.com/c-demone/catena-py
       name: catena on GitHub
 
-copyright: catena · Lux data hand-off · Slurm REST
+copyright: © 2022–2026 Chris Demone · AGPL-3.0 + commercial · Lux and examples Apache-2.0

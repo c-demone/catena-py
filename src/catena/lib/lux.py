@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2022-2026 Chris Demone
+# SPDX-License-Identifier: Apache-2.0
 """
 Catena side of the Lux contract. Catena never reads or writes data itself;
 it only tells each task where its inputs and outputs live via env vars:

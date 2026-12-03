@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# SPDX-FileCopyrightText: 2022-2026 Chris Demone
+# SPDX-License-Identifier: Apache-2.0
 """Produce a table with the Lux SDK (pip install 'catena[lux]')."""
 import pyarrow as pa
 import lux

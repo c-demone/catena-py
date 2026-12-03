@@ -1,4 +1,6 @@
 #!/bin/bash
+# SPDX-FileCopyrightText: 2022-2026 Chris Demone
+# SPDX-License-Identifier: Apache-2.0
 # No SDK: write plain files into $LUX_OUT_REPORT; catena's job driver seals them.
 mkdir -p "$LUX_OUT_REPORT"
 {

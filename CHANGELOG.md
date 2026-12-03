@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.3.0 – unreleased
+
+### Changed
+- License: AGPL-3.0-only with a commercial option; the `lux` package, the job driver and the examples are Apache-2.0 so code that runs in jobs is never affected ([LICENSING.md](https://github.com/c-demone/catena-py/blob/main/LICENSING.md)). v0.1.0 and v0.2.0 stay available under MIT
+- SPDX headers in every source file; `CONTRIBUTING.md` with the contributor license agreement
+
 ## 0.2.0 – 2026-12-02
 
 Test cluster and slurmrestd compatibility. Full change record: [v0.2.0 change record](https://c-demone.github.io/catena-py/changes/v0.2.0/).

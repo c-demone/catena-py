@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2022-2026 Chris Demone
+# SPDX-License-Identifier: AGPL-3.0-only
 """
 catena: language-agnostic DAGs of Slurm jobs, submitted through slurmrestd,
 with data handed between tasks by Lux.

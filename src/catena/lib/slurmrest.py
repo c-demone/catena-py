@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2022-2026 Chris Demone
+# SPDX-License-Identifier: AGPL-3.0-only
 """
 Small slurmrestd client for things that don't need a full SlurmJob:
 reading job state and cancelling jobs of a recorded run (`catena status`).

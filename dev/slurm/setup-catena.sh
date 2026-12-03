@@ -1,4 +1,6 @@
 #!/bin/bash
+# SPDX-FileCopyrightText: 2022-2026 Chris Demone
+# SPDX-License-Identifier: AGPL-3.0-only
 # Install catena from the mounted repository into a shared virtualenv that
 # both you and the jobs use, and write a cluster profile for this test cluster.
 #

@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2022-2026 Chris Demone
+# SPDX-License-Identifier: AGPL-3.0-only
 from pydantic import BaseModel, Field, validator
 from typing import Optional, Union
 from pathlib import Path

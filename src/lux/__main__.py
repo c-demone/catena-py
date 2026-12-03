@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2022-2026 Chris Demone
+# SPDX-License-Identifier: Apache-2.0
 """
 Minimal CLI until the Rust `lux` binary exists.
     python -m lux seal $LUX_OUT_RESULTS

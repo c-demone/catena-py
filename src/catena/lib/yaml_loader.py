@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2022-2026 Chris Demone
+# SPDX-License-Identifier: AGPL-3.0-only
 """
 YAML loading for job manifests, with an `!include` constructor that pulls in
 job lists from other files relative to the including file. Anchors defined in

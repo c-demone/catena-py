@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2022-2026 Chris Demone
+# SPDX-License-Identifier: AGPL-3.0-only
 from autoflake import fix_code, detect_encoding, open_with_encoding
 import nbformat
 import importlib.resources as pkg_resources
