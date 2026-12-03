@@ -20,6 +20,7 @@ Test cluster and slurmrestd compatibility. Full change record: [v0.2.0 change re
 - Clear error instead of a JSON decode error when slurmrestd doesn't serve the profile's `api_version`
 - `--log-level` after the subcommand; no "no module system" warning off-cluster
 - Test cluster image: `slurm-wlm-jwt-plugin` (slurmctld needs it for JWT) and `file` (script type detection)
+- Test cluster on cgroup v2 hosts (Docker Desktop on macOS/Windows, recent Linux, GitHub runners): controllers are delegated and `system.slice` created before slurmd starts; startup failures print the Slurm logs
 
 ### Changed
 - Job stdout/stderr default to the run folder instead of the working directory
