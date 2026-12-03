@@ -57,7 +57,8 @@ catena-py/
 │   │   ├── models/            # pydantic v1 models: manifests, sbatch options, config
 │   │   ├── lib/
 │   │   │   ├── lux.py         # catena's side of Lux: env vars + job driver
-│   │   │   ├── slurmrest.py   # small slurmrestd client (catena status)
+│   │   │   ├── slurmrest.py   # small slurmrestd client (catena status, catena check)
+│   │   │   ├── slurm_payload.py # job options -> slurmrestd v0.0.39+ request body
 │   │   │   ├── scripts.py     # JobScript: language detection, shebangs, rendering
 │   │   │   ├── modulecmd.py   # environment modules bridge
 │   │   │   ├── log.py         # rich log output
@@ -65,6 +66,7 @@ catena-py/
 │   │   └── templates/         # jinja2 template for job scripts
 │   └── lux/                   # Lux v1 reference implementation (Python)
 ├── tests/                     # pytest suite (see Testing)
+├── dev/slurm/                 # Docker test cluster (see Test cluster)
 ├── examples/                  # runnable examples used by the docs
 ├── docs/                      # this site (mkdocs)
 ├── static/                    # logo, icon, Electron loading screen

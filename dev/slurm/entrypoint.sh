@@ -1,0 +1,72 @@
+#!/bin/bash
+# Start munge, slurmctld, slurmd and slurmrestd in one container (or on one
+# Linux host). Keys are created on first start and kept in /etc/slurm.
+#
+#   SLURM_CPUS        CPUs Slurm may hand out (default: 2)
+#   SLURM_MEMORY_MB   memory Slurm may hand out (default: 1536)
+#   SLURM_REST_PORT   slurmrestd port (default: 6820)
+#   CATENA_USER       account jobs run as (default: catena, uid 1000)
+set -euo pipefail
+
+CPUS="${SLURM_CPUS:-2}"
+MEMORY_MB="${SLURM_MEMORY_MB:-1536}"
+PORT="${SLURM_REST_PORT:-6820}"
+USER_NAME="${CATENA_USER:-catena}"
+HOST="$(hostname -s)"
+HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+
+log() { printf '\033[36m›\033[0m %s\n' "$*"; }
+
+# --- accounts -----------------------------------------------------------------
+id slurm >/dev/null 2>&1 || useradd --system --no-create-home slurm
+id slurmrest >/dev/null 2>&1 || useradd --system --no-create-home slurmrest
+id "$USER_NAME" >/dev/null 2>&1 || useradd --create-home --uid 1000 --shell /bin/bash "$USER_NAME" 2>/dev/null \
+  || useradd --create-home --shell /bin/bash "$USER_NAME"
+
+# --- keys ---------------------------------------------------------------------
+mkdir -p /etc/slurm /var/spool/slurmctld /var/spool/slurmd /var/log/slurm /run/munge
+if [ ! -s /etc/munge/munge.key ]; then
+  log "creating munge key"
+  dd if=/dev/urandom bs=1 count=1024 of=/etc/munge/munge.key status=none
+fi
+chown munge:munge /etc/munge/munge.key /run/munge && chmod 400 /etc/munge/munge.key
+if [ ! -s /etc/slurm/jwt_hs256.key ]; then
+  log "creating JWT key"
+  dd if=/dev/urandom bs=32 count=1 of=/etc/slurm/jwt_hs256.key status=none
+fi
+chown slurm:slurm /etc/slurm/jwt_hs256.key && chmod 600 /etc/slurm/jwt_hs256.key
+
+# --- config -------------------------------------------------------------------
+sed -e "s/@HOST@/${HOST}/g" -e "s/@CPUS@/${CPUS}/" -e "s/@MEMORY_MB@/${MEMORY_MB}/" \
+  "$HERE/slurm.conf.template" > /etc/slurm/slurm.conf
+cp "$HERE/cgroup.conf" /etc/slurm/cgroup.conf
+chown -R slurm:slurm /var/spool/slurmctld /var/log/slurm
+
+# --- daemons ------------------------------------------------------------------
+log "starting munged"
+runuser -u munge -- /usr/sbin/munged --force
+log "starting slurmctld"
+/usr/sbin/slurmctld
+log "starting slurmd (${CPUS} CPUs, ${MEMORY_MB} MB)"
+/usr/sbin/slurmd
+log "starting slurmrestd on port ${PORT}"
+SLURM_JWT=daemon runuser -u slurmrest -- /usr/sbin/slurmrestd -a rest_auth/jwt -s openapi/slurmctld "0.0.0.0:${PORT}" \
+  >/var/log/slurm/slurmrestd.log 2>&1 &
+
+for _ in $(seq 1 30); do
+  if scontrol ping >/dev/null 2>&1 && sinfo -h -o %T 2>/dev/null | grep -qE "idle|mix"; then break; fi
+  sleep 1
+done
+sinfo
+
+# install catena from the mounted repository (compose sets CATENA_SETUP=1)
+if [ "${CATENA_SETUP:-0}" = "1" ] && [ -f /data/pyproject.toml ]; then
+  "$HERE/setup-catena.sh" /data || log "catena install failed: run $HERE/setup-catena.sh /data to retry"
+fi
+
+log "ready: jobs run as '${USER_NAME}'; token with: scontrol token username=${USER_NAME}"
+
+# keep the container in the foreground unless told not to
+if [ "${1:-}" != "--no-wait" ]; then
+  exec tail -F /var/log/slurm/slurmctld.log /var/log/slurm/slurmd.log /var/log/slurm/slurmrestd.log
+fi

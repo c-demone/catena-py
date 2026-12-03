@@ -22,11 +22,25 @@ def make_job(fake_cluster, tmp_path):
     return _make
 
 
-def test_payload_new_api_puts_script_in_job_and_env_as_list(make_job):
+def test_payload_new_api_matches_slurmrestd_0_0_40(make_job):
+    # shape checked against a real slurmrestd 23.11 (API v0.0.40)
     body = make_job(env_extra={'FOO': 'bar'}).payload()
-    assert 'script' not in body
-    assert body['job']['script'].startswith('#!/usr/bin/env bash')
+    assert body['script'].startswith('#!/usr/bin/env bash')
+    assert body['job']['script'] == body['script']
     assert 'FOO=bar' in body['job']['environment']
+    assert body['job']['current_working_directory']
+    assert 'current_directory' not in body['job']
+
+
+def test_command_only_job_gets_a_bash_script(fake_cluster):
+    job = SlurmJob(name='cmd', profile=f'test@{fake_cluster.config}', command='echo hi')
+    assert 'echo hi' in job.script
+    assert job.script.startswith('#!')
+
+
+def test_job_without_script_or_command_is_rejected(fake_cluster):
+    with pytest.raises(ValueError, match='job_script or a command'):
+        SlurmJob(name='empty', profile=f'test@{fake_cluster.config}')
 
 
 def test_payload_old_api_unchanged(make_job):

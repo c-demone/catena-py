@@ -100,11 +100,13 @@ nav:
     - Development:
       - Setup & Layout: 'development/index.md'
       - Testing: 'development/testing.md'
+      - Test cluster: 'development/test-cluster.md'
       - Documentation: 'development/docs.md'
       - Releasing: 'development/releasing.md'
     - Releases:
       - Roadmap: 'roadmap.md'
       - Changelog: 'changelog.md'
+      - Change Record v0.2.0: 'changes/v0.2.0.md'
       - Change Record v0.1.0: 'changes/v0.1.0.md'
 
 plugins:

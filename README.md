@@ -94,6 +94,13 @@ $ pytest -q
 
 The test suite includes a fake `slurmrestd` that runs submitted jobs locally, so the whole pipeline – submission order, dependencies, the Lux job driver and data hand-off – is tested without a cluster.
 
+To try catena against a real Slurm on your laptop, start the one-container test cluster in [`dev/slurm`](dev/slurm/README.md) (2 CPUs, 2 GB):
+
+```console
+$ cd dev/slurm && docker compose up -d --build
+$ docker compose exec -u catena slurm bash -l /data/dev/slurm/run-example.sh
+```
+
 The [roadmap](docs/roadmap.md) lists what comes next. The [development guide](https://c-demone.github.io/catena-py/development/) covers setup, the code layout, testing, building and publishing the docs, and the release process.
 
 ## Project layout
@@ -104,6 +111,7 @@ The [roadmap](docs/roadmap.md) lists what comes next. The [development guide](ht
 | `src/catena/models` | pydantic models for manifests, sbatch options, config |
 | `src/catena/lib/lux.py` | catena's side of the Lux contract (env vars, job driver) |
 | `src/lux` | Python reference implementation of the Lux v1 spec |
+| `dev/slurm` | one-container Slurm test cluster (Docker) |
 | `static/` | logo, icon and the Electron loading screen for the upcoming UI |
 
 See [CHANGELOG.md](CHANGELOG.md) for release notes.

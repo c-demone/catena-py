@@ -347,6 +347,22 @@ Ultimately, all paths defined within a manifest or `SlurmJob` are expanded to th
 [`SlurmSubmit`](models/slurm_job_models.md#slurm_submit) and the [`JobOptions`](models/job_manifests.md#job_opts_manifest) schemas)
 
 
+## Job options: units, defaults and logs
+
+Only the options a manifest sets are sent to Slurm; everything else is left to the
+cluster's defaults.
+
+- **Memory** (`memory_per_node`, `memory_per_cpu`, `memory_per_gpu`): a number of MB
+  (`256`) or a size with a unit (`512M`, `2G`, `2GB`, `1.5G`, `1T`).
+- **Time** (`time_limit`, `time_minimum`): minutes (`30`) or Slurm's formats
+  (`"05:00"`, `"01:30:00"`, `"1-00"`, `"1-02:30:00"`). Seconds round up to the next minute.
+- **Working directory**: the manifest's folder unless `current_directory` is set.
+- **Logs**: unless `standard_out` / `standard_error` are set, each job writes to
+  `<lux_root>/<run-id>/_catena/logs/<job>-<slurm id>.out` and `.err`, next to the
+  run's data.
+- **Command-only jobs**: a job with `command: "echo hi"` and no `job_script` runs the
+  command in a bash script.
+
 ## <a name="pipelines"></a>Dependencies and Data
 
 Each job may also declare:

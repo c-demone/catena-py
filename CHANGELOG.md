@@ -1,5 +1,27 @@
 # Changelog
 
+## 0.2.0 – 2026-12-02
+
+Test cluster and slurmrestd compatibility. Full change record: [v0.2.0 change record](https://c-demone.github.io/catena-py/changes/v0.2.0/).
+
+### Added
+- `dev/slurm/`: one-container Slurm 23.11 test cluster (slurmrestd v0.0.40, JWT) for a laptop or small server, capped at 2 CPUs / 2 GB, with catena installed from the repo and a smoke test (`run-example.sh`)
+- `catena check --cluster PROFILE`: token, controller ping and the REST API versions slurmrestd serves
+- Memory with units (`512M`, `2G`) and Slurm time formats (`"01:30:00"`, `"1-00"`) in job options
+- Jobs with only a `command:`
+- Default job logs in `<lux_root>/<run-id>/_catena/logs/`
+- Docs: *Development → Test cluster*; job option units and defaults; `catena check`
+
+### Fixed
+- Request bodies for slurmrestd v0.0.39+ as a real v0.0.40 accepts them: top-level `script`, `current_working_directory`, `standard_output`/`standard_input`, `{set, number}` values for memory and time, flag lists, no `mail_type: NONE`
+- Only the job options a manifest sets are sent (model defaults were rejected)
+- Jobs failing at once when the working directory isn't writable
+- Clear error instead of a JSON decode error when slurmrestd doesn't serve the profile's `api_version`
+- `--log-level` after the subcommand; no "no module system" warning off-cluster
+
+### Changed
+- Job stdout/stderr default to the run folder instead of the working directory
+
 ## 0.1.0 – 2026-11-29
 
 First release of the rebuilt Python backend (pipelines, Lux hand-off, CLI). Full change record: [v0.1.0 change record](https://c-demone.github.io/catena-py/changes/v0.1.0/).
