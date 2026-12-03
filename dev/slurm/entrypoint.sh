@@ -17,6 +17,26 @@ HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
 log() { printf '\033[36m›\033[0m %s\n' "$*"; }
 
+# on any failure, show why before the container exits
+on_error() {
+  log "startup failed (line $1); last Slurm log lines:"
+  tail -n 25 /var/log/slurm/*.log 2>/dev/null || true
+}
+trap 'on_error $LINENO' ERR
+
+# --- cgroup v2 (Docker Desktop, recent Linux) ----------------------------------
+# slurmd's cgroup/v2 plugin needs a writable system.slice and the controllers
+# delegated from the container's root cgroup. A cgroup that hands controllers
+# to children can't hold processes itself, so move ours into init/ first (the
+# same steps docker-in-docker uses). Needs `privileged: true`.
+if [ -f /sys/fs/cgroup/cgroup.controllers ] && [ ! -d /sys/fs/cgroup/system.slice ]; then
+  mkdir -p /sys/fs/cgroup/init
+  xargs -rn1 < /sys/fs/cgroup/cgroup.procs > /sys/fs/cgroup/init/cgroup.procs 2>/dev/null || true
+  sed -e 's/ / +/g' -e 's/^/+/' < /sys/fs/cgroup/cgroup.controllers \
+    > /sys/fs/cgroup/cgroup.subtree_control
+  mkdir -p /sys/fs/cgroup/system.slice
+fi
+
 # --- accounts -----------------------------------------------------------------
 id slurm >/dev/null 2>&1 || useradd --system --no-create-home slurm
 id slurmrest >/dev/null 2>&1 || useradd --system --no-create-home slurmrest

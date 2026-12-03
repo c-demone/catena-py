@@ -10,7 +10,7 @@ scripts and Lux data on a real scheduler before a release.
 | --- | --- |
 | Slurm | 23.11 from Ubuntu 24.04 (`slurmctld`, `slurmd`, `slurmrestd`, munge) |
 | REST API | v0.0.40, JWT auth |
-| Size | container capped at 2 CPUs / 2 GB; Slurm offers 2 CPUs / 1.5 GB to jobs; ~40 MB idle |
+| Size | container capped at 2 CPUs / 2 GB; Slurm offers 2 CPUs / 1.5 GB to jobs; ~60 MB idle, ~185 MB running the example; image ≈260 MB |
 | catena | installed from the repo (editable) into `/opt/catena`, profile `dev` |
 | Ports | slurmrestd on `127.0.0.1:6820` |
 
@@ -73,6 +73,10 @@ Choices worth knowing:
   `-s openapi/slurmctld` (the default plugin set refuses to start without slurmdbd).
 - **Privileged.** `slurmd` manages processes and cgroups; `privileged: true` is the
   reliable way on Docker Desktop and Linux alike. It's a local test box only.
+- **cgroup v1 and v2.** Docker Desktop and recent Linux use cgroup v2, where
+  slurmd needs a `system.slice` cgroup and the controllers handed down from the
+  container's root cgroup. `entrypoint.sh` sets that up (the same steps
+  docker-in-docker uses) before starting slurmd. CI runs on cgroup v2.
 - **Ubuntu packages, not a source build.** The image builds in about two minutes
   on Intel and Apple Silicon. The trade-off is Slurm 23.11 (API v0.0.40); newer
   APIs (v0.0.41+) will be tested when a newer Slurm package is available.
@@ -123,7 +127,7 @@ $ docker compose exec slurm bash          # as root
 
 | Symptom | Cause / fix |
 | --- | --- |
-| `docker compose logs` stops before "ready" | read `/var/log/slurm/slurmctld.log` and `slurmd.log`; most often the container lacks memory: keep `SLURM_MEMORY_MB` about 500 MB below `mem_limit` |
+| `docker compose logs` stops before "ready" | the log ends with `startup failed` and the last Slurm log lines; most often the container lacks memory: keep `SLURM_MEMORY_MB` about 500 MB below `mem_limit` |
 | job `FAILED` at once, empty log | the job's stdout path isn't writable by `catena` |
 | `catena check` → API not served | set `api_version` in `~/.catena/conf.yml` to one of the listed versions |
 | shell scripts fail with `\r` errors on Windows | the checkout converted line endings; `.gitattributes` prevents this for new clones (`git add --renormalize .` fixes an old one) |

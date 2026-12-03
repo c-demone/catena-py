@@ -28,6 +28,7 @@ SelectType=select/cons_tres
 SelectTypeParameters=CR_Core_Memory
 ReturnToService=2
 MpiDefault=none
+MailProg=/bin/true
 
 # jobs that can never start (failed afterok parent) stay PENDING; catena cancels them
 NodeName=@HOST@ CPUs=@CPUS@ RealMemory=@MEMORY_MB@ State=UNKNOWN

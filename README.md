@@ -2,6 +2,14 @@
   <img src='static/catena-logo.svg' width=420px/>
 </p>
 
+<p align="center">
+<a href="https://github.com/c-demone/catena-py/actions/workflows/ci.yml"><img alt="CI" src="https://github.com/c-demone/catena-py/actions/workflows/ci.yml/badge.svg?branch=main"></a>
+<a href="https://c-demone.github.io/catena-py/"><img alt="Docs" src="https://github.com/c-demone/catena-py/actions/workflows/docs.yml/badge.svg?branch=main"></a>
+<a href="https://github.com/c-demone/catena-py/releases"><img alt="Latest release" src="https://img.shields.io/github/v/release/c-demone/catena-py?include_prereleases&sort=semver"></a>
+<img alt="Python" src="https://img.shields.io/badge/python-3.9%20%7C%203.11%20%7C%203.12-3776ab">
+<img alt="Slurm" src="https://img.shields.io/badge/slurmrestd-v0.0.39%2B-0b7285">
+</p>
+
 # catena
 
 **Language-agnostic DAGs of Slurm jobs, defined in YAML, with data handed between tasks in any language.**

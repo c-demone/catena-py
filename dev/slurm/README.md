@@ -6,12 +6,12 @@ installed from this repository.
 
 It is sized for a laptop (Mac or Windows) or a small server: the container is
 capped at **2 CPUs and 2 GB of RAM**, and Slurm hands out 2 CPUs and 1.5 GB to jobs.
-The Slurm daemons use about 40 MB when idle.
+It uses about 60 MB when idle and under 200 MB running the example.
 
 ## Requirements
 
 - Docker Desktop (macOS, Windows with WSL 2) or Docker Engine + the compose plugin (Linux)
-- About 1 GB of disk for the image
+- About 300 MB of disk for the image
 - Intel or Apple Silicon: the image builds natively on both
 
 ## Start it
