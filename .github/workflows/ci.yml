@@ -78,6 +78,26 @@ jobs:
           exit 1
       - name: Run the example pipeline
         run: docker compose exec -T -u catena slurm bash -l /data/dev/slurm/run-example.sh
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Run it again from outside the cluster (remote profile, token auth)
+        run: |
+          pip install -e "../..[lux]"
+          mkdir -p ~/.catena
+          cat > ~/.catena/conf.yml <<'YAML'
+          clusters:
+            dev-remote:
+              api_host: 127.0.0.1
+              api_version: '0.0.40'
+              auth: token
+              work_dir: /home/catena/catena
+          YAML
+          token=$(docker compose exec -T slurm scontrol token username=catena lifespan=3600)
+          export CATENA_TOKEN_DEV_REMOTE="${token#SLURM_JWT=}"
+          catena check --cluster dev-remote
+          catena run example/pipeline.yml --cluster dev-remote --wait --poll 2 --run-id ci-remote
+          docker compose exec -T slurm cat /home/catena/catena/lux/ci-remote/report/report/report.txt
       - name: Slurm logs
         if: failure()
         run: |
