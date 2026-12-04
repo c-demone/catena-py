@@ -1,9 +1,12 @@
 # SPDX-FileCopyrightText: 2022-2026 Chris Demone
 # SPDX-License-Identifier: AGPL-3.0-only
-# catena test cluster: Slurm 23.11 (Ubuntu 24.04 packages) with slurmctld,
-# slurmd and slurmrestd in one small container. No database: accounting
-# (sacct, resource usage) arrives with catena v0.4.0.
-FROM ubuntu:24.04
+# catena test cluster: Slurm from Ubuntu packages, with slurmctld, slurmd and
+# slurmrestd in one small container. No database: accounting (sacct, resource
+# usage) arrives with catena v0.4.0.
+#   ubuntu:24.04  Slurm 23.11, REST API v0.0.40 (default)
+#   ubuntu:26.04  Slurm 25.11, REST API v0.0.42+
+ARG BASE=ubuntu:24.04
+FROM ${BASE}
 
 ENV DEBIAN_FRONTEND=noninteractive
 RUN apt-get update \

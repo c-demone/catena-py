@@ -10,10 +10,16 @@
 # Stop it with `docker compose stop` (keeps state) or `down` (removes the
 # container; the named volumes keep your runs and the catena install).
 
+# Slurm version: 23.11 (Ubuntu 24.04) by default; for Slurm 25.11:
+#   SLURM_BASE=ubuntu:26.04 SLURM_TAG=25.11 docker compose up -d --build
+
 services:
   slurm:
-    build: .
-    image: catena-dev-slurm:23.11
+    build:
+      context: .
+      args:
+        BASE: ${SLURM_BASE:-ubuntu:24.04}
+    image: catena-dev-slurm:${SLURM_TAG:-23.11}
     container_name: catena-slurm
     hostname: slurm
     # slurmd needs to manage cgroups and processes inside the container.

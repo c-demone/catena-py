@@ -22,7 +22,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        python-version: ["3.10", "3.12", "3.13"]
+        python-version: ["3.10", "3.12", "3.13", "3.14"]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -54,11 +54,22 @@ jobs:
           /tmp/wheel-env/bin/pip install dist/*.whl
           /tmp/wheel-env/bin/catena version
 
-  # Starts dev/slurm (Slurm 23.11 + slurmrestd v0.0.40) and runs the example
-  # pipeline in it: the same check a release gets on a laptop.
+  # Starts dev/slurm and runs the example pipeline in it, then again from
+  # outside with a remote profile: on Slurm 23.11 (API v0.0.40) and 25.11
+  # (API v0.0.41-0.0.44).
   slurm:
+    name: slurm ${{ matrix.slurm }}
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { slurm: "23.11", base: "ubuntu:24.04", api: "0.0.40" }
+          - { slurm: "25.11", base: "ubuntu:26.04", api: "0.0.44" }
+    env:
+      SLURM_BASE: ${{ matrix.base }}
+      SLURM_TAG: ${{ matrix.slurm }}
     defaults:
       run:
         working-directory: dev/slurm
@@ -89,7 +100,7 @@ jobs:
           clusters:
             dev-remote:
               api_host: 127.0.0.1
-              api_version: '0.0.40'
+              api_version: '${{ matrix.api }}'
               auth: token
               work_dir: /home/catena/catena
           YAML

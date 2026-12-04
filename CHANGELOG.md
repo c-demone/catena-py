@@ -1,6 +1,8 @@
 # Changelog
 
-## 0.3.0 – unreleased
+## 0.3.0 – 2026-12-03
+
+Remote and multi-cluster: run catena from a laptop or desktop against any number of clusters. Full change record: [v0.3.0 change record](https://c-demone.github.io/catena-py/changes/v0.3.0/).
 
 ### Added
 - Credential providers per cluster profile (`auth:`): `scontrol` (on the cluster, renewed automatically, one token shared by all jobs) and `token` (a pre-issued JWT from `$CATENA_TOKEN_<PROFILE>`, the OS keychain or `$SLURM_JWT`), so catena runs from a laptop or desktop
@@ -12,6 +14,7 @@
 - `job_script: cluster:/path` runs a script that lives on the cluster in place (interpreter by extension, `command:` and `job_script_args` honoured)
 - `catena check` shows where it connected; clearer errors for untrusted certificates, refused connections and failed tunnels
 - Docs: *Guide → Clusters & credentials* and *Guide → Remote execution* (setup on the cluster and on your machine)
+- Test cluster with Slurm 25.11 (Ubuntu 26.04, REST API v0.0.41–v0.0.44) next to 23.11; the profile uses the newest API served. CI runs the example on both, on the cluster and from outside, and tests Python 3.10, 3.12, 3.13 and 3.14
 
 ### Fixed
 - `current_directory` in a manifest was silently dropped (the field was missing from the job options model), so jobs always started in the manifest's local folder
@@ -23,7 +26,7 @@
 - Lux paths are built as POSIX paths, so catena on Windows sends valid cluster paths
 - Test cluster: the `catena` home folder belongs to the user and `~/catena` is ready as a remote `work_dir`
 - License: AGPL-3.0-only with a commercial option; the `lux` package, the job driver and the examples are Apache-2.0 so code that runs in jobs is never affected ([LICENSING.md](https://github.com/c-demone/catena-py/blob/main/LICENSING.md)). v0.1.0 and v0.2.0 stay available under MIT
-- Python 3.10 or newer (3.9 is end of life); CI runs 3.10, 3.12 and 3.13
+- Python 3.10 or newer (3.9 is end of life)
 - SPDX headers in every source file; `CONTRIBUTING.md` with the contributor license agreement
 
 ## 0.2.0 – 2026-12-02

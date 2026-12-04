@@ -61,7 +61,7 @@ catena uses [semantic versioning](https://semver.org/): **major** for breaking c
 
 | Workflow | When | What |
 | --- | --- | --- |
-| `ci.yml` | every push to `main` or a `v*` branch, every PR | `pytest` on Python 3.10 / 3.12 / 3.13; builds the sdist and wheel and runs `catena version` from the wheel; starts the [test cluster](test-cluster.md) and runs the example pipeline |
+| `ci.yml` | every push to `main` or a `v*` branch, every PR | `pytest` on Python 3.10 / 3.12 / 3.13 / 3.14; builds the sdist and wheel and runs `catena version` from the wheel; starts the [test cluster](test-cluster.md) with Slurm 23.11 and 25.11 and runs the example pipeline on the cluster and from outside it |
 | `docs.yml` | PRs and pushes to `main` that touch the docs or code | `mkdocs build --strict`; on `main`, publishes to GitHub Pages (`gh-pages` branch) |
 | `release.yml` | a `v*` tag | runs `ci.yml`, checks the tag matches the version in `pyproject.toml` and `__init__.py`, builds the sdist and wheel with `SHA256SUMS.txt`, and creates the GitHub Release with that version's `CHANGELOG.md` section as notes. Tags with a suffix (`v1.1.0-rc.1`) become pre-releases |
 

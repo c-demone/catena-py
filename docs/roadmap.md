@@ -1,7 +1,7 @@
 # catena — Roadmap
 
-> **Current status:** v0.2.0 released; v0.3.0 in progress (branch `v0.3.0`)
-> **Next up:** v0.3.0 — remote and multi-cluster
+> **Current status:** v0.3.0 complete, in review (branch `v0.3.0`)
+> **Next up:** v0.4.0 — run store and observability
 > **Goal:** v1.0.0 — a stable backend that the catena UI and other tools build on
 > **Last updated:** 2026-12-02 (v0.2.0 test cluster)
 
@@ -20,8 +20,8 @@ The UI (`catena-app`) and Lux (Rust) are separate projects with their own roadma
 | --- | --- | --- |
 | **v0.1.0** | DAG pipelines on Slurm, Lux hand-off (Python reference), rich CLI, 69 tests, docs and development guide | ✅ Released |
 | **v0.2.0** | Docker test cluster (2 CPUs / 2 GB), real slurmrestd run, request fixes, `catena check`, CI/CD and release workflow | ✅ Released |
-| **v0.3.0** | Remote and multi-cluster: credential providers, modules on the compute node, scripts local or on the cluster | 🚧 In progress |
-| **v0.4.0** | Run store and observability: event history, job details, accounting, logs, in-job events | Planned |
+| **v0.3.0** | Remote and multi-cluster: credential providers, modules on the compute node, scripts local or on the cluster | ✅ Done, in review |
+| **v0.4.0** | Run store and observability: event history, job details, accounting, logs, in-job events | ⏭ Next |
 | **v0.5.0** | `catena serve`: HTTP API with everything the job monitor needs, live updates | Planned |
 | **v0.6.0** | Enterprise web app (commercial edition): OIDC/SSO sign-in, multi-user, Postgres, container image | Planned |
 | **v0.7.0** | Day-to-day operations: cancel a run, retry from the failed step, timeouts and retries, Slurm job arrays | Planned |
@@ -58,15 +58,15 @@ After 1.0: Kubernetes executor (v1.x), and the UI built on the v0.5.0 API.
 - [x] `catena check`: controller ping and served API versions
 - [x] Docs: *Development → Test cluster*
 - [x] CI job that starts the test cluster and runs the example; release workflow and README badges
-- [ ] Test against slurmrestd v0.0.41+ when a newer Slurm package is available (v0.3.0)
+- [x] Test against slurmrestd v0.0.41+ (done in v0.3.0: Slurm 25.11, API v0.0.44)
 
-## v0.3.0 — Remote and multi-cluster
+## v0.3.0 — Remote and multi-cluster ✅
 
 - [x] Pluggable credential providers per cluster profile: `scontrol`
       (on-cluster) and `token` (pre-issued, kept in the OS keychain;
       `catena login` / `logout`)
-- [ ] `oidc` provider (sign-in inside the app; slurmrestd trusts the provider),
-      with the desktop app; SSH only as an optional plugin
+- [ ] `oidc` provider (sign-in inside the app; slurmrestd trusts the provider):
+      moved to v0.6.0, where the web app needs it; SSH only as an optional plugin
 - [x] Python 3.10 minimum; AGPL-3.0 + commercial license, Apache-2.0 for job-side code
 - [x] Environment modules loaded by the job driver on the compute node
 - [x] `job_script` local (sent inline) or on the cluster (`cluster:/path`, run in place)
@@ -74,7 +74,7 @@ After 1.0: Kubernetes executor (v1.x), and the UI built on the v0.5.0 API.
 - [x] Remote profiles (`work_dir`): working directory, logs and Lux data on the cluster; login-shell job environment
 - [x] `catena run --cluster <profile>`; later a per-job `cluster:`
 - [x] Tested from outside the cluster against the Docker test cluster (direct and through an ssh tunnel)
-- [ ] Test cluster: newer Slurm (API v0.0.41+) alongside 23.11
+- [x] Test cluster: Slurm 25.11 (API v0.0.41–v0.0.44) alongside 23.11, both in CI
 
 ## v0.4.0 — Run store and observability
 

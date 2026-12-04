@@ -46,6 +46,23 @@ Your repository is mounted at `/data`, so edits on the host are picked up at onc
 (catena is installed in editable mode). Runs, Lux data and logs live in
 `/home/catena/lux/<run-id>/`; Slurm job logs go to `<run-id>/_catena/logs/`.
 
+## Newer Slurm
+
+For Slurm 25.11 (REST API v0.0.41–v0.0.44) on Ubuntu 26.04:
+
+```bash
+SLURM_BASE=ubuntu:26.04 SLURM_TAG=25.11 docker compose up -d --build
+```
+
+Use the same two variables with the other `docker compose` commands, or put them in
+a `.env` file here.
+
+## Use it from your own machine
+
+slurmrestd is on `127.0.0.1:6820` and `/home/catena/catena` is ready as a work
+folder, so catena on your machine can treat this as a remote cluster: see
+*Guide → Remote execution* in the docs.
+
 ## Change the size
 
 Edit `compose.yml`:
