@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# SPDX-FileCopyrightText: 2022-2026 Chris Demone
+# SPDX-License-Identifier: Apache-2.0
 """Read the table lazily with polars and write a one-row summary as Arrow."""
 import polars as pl
 import lux

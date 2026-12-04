@@ -66,7 +66,7 @@ flowchart LR
 
 ## Quickstart
 
-📍 Install catena (Python ≥ 3.9). The `lux` extra adds pyarrow and polars for the Lux SDK.
+📍 Install catena (Python ≥ 3.10). The `lux` extra adds pyarrow and polars for the Lux SDK.
 
 <div class="termy">
 
@@ -76,7 +76,7 @@ $ pip install "catena[lux] @ git+https://github.com/c-demone/catena-py@v0.1.0"
 ```
 </div>
 
-📍 Describe your cluster in `~/.catena/conf.yml` ([schema](models/config.md)):
+📍 Describe your cluster in `~/.catena/conf.yml` ([clusters and credentials](clusters.md), [schema](models/config.md)):
 
 ```yaml
 version: 1.0

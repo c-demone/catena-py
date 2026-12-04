@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2022-2026 Chris Demone
+# SPDX-License-Identifier: Apache-2.0
 import sys
 from pathlib import Path
 from rich import print

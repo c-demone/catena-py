@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2022-2026 Chris Demone
+# SPDX-License-Identifier: AGPL-3.0-only
 import pytest
 
 from catena.lib.slurm_payload import flags, memory_mb, no_val, submit_body, time_minutes, to_v39

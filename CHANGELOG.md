@@ -1,5 +1,34 @@
 # Changelog
 
+## 0.3.0 – 2026-12-03
+
+Remote and multi-cluster: run catena from a laptop or desktop against any number of clusters. Full change record: [v0.3.0 change record](https://c-demone.github.io/catena-py/changes/v0.3.0/).
+
+### Added
+- Credential providers per cluster profile (`auth:`): `scontrol` (on the cluster, renewed automatically, one token shared by all jobs) and `token` (a pre-issued JWT from `$CATENA_TOKEN_<PROFILE>`, the OS keychain or `$SLURM_JWT`), so catena runs from a laptop or desktop
+- `catena login PROFILE` / `catena logout PROFILE`: keep a token in the macOS Keychain, Windows Credential Manager or Secret Service; `catena check` shows where the token came from and when it expires
+- Profile keys `auth`, `user`, `token_lifespan`; job options `account`, `comment`, `current_directory`
+- **Remote execution**: a profile with `work_dir` (a folder on the cluster) lets catena run on a laptop or desktop and submit to the cluster: jobs start in `work_dir`, logs go to `log_dir` (default `work_dir`), Lux data to `<work_dir>/lux`; jobs run in a login shell with the user's cluster environment; local `PATH`/`HOME` are not sent
+- Connection settings per profile: `tls_verify` (`true`, `false` or a CA bundle) and `ssh_tunnel` (catena opens and closes `ssh -N -L` itself)
+- `catena plan|run --cluster PROFILE` overrides the manifest's cluster profile
+- `job_script: cluster:/path` runs a script that lives on the cluster in place (interpreter by extension, `command:` and `job_script_args` honoured)
+- `catena check` shows where it connected; clearer errors for untrusted certificates, refused connections and failed tunnels
+- Docs: *Guide → Clusters & credentials* and *Guide → Remote execution* (setup on the cluster and on your machine)
+- Test cluster with Slurm 25.11 (Ubuntu 26.04, REST API v0.0.41–v0.0.44) next to 23.11; the profile uses the newest API served. CI runs the example on both, on the cluster and from outside, and tests Python 3.10, 3.12, 3.13 and 3.14
+
+### Fixed
+- `current_directory` in a manifest was silently dropped (the field was missing from the job options model), so jobs always started in the manifest's local folder
+- A missing config file or cluster profile raises a clear error instead of exiting or failing later
+- The JWT was printed by `str(SlurmJob)`; it now shows the auth method
+
+### Changed
+- `env_modules` are loaded by the job on the compute node instead of in the submitting process; a failed load fails the job with exit code 4
+- Lux paths are built as POSIX paths, so catena on Windows sends valid cluster paths
+- Test cluster: the `catena` home folder belongs to the user and `~/catena` is ready as a remote `work_dir`
+- License: AGPL-3.0-only with a commercial option; the `lux` package, the job driver and the examples are Apache-2.0 so code that runs in jobs is never affected ([LICENSING.md](https://github.com/c-demone/catena-py/blob/main/LICENSING.md)). v0.1.0 and v0.2.0 stay available under MIT
+- Python 3.10 or newer (3.9 is end of life)
+- SPDX headers in every source file; `CONTRIBUTING.md` with the contributor license agreement
+
 ## 0.2.0 – 2026-12-02
 
 Test cluster and slurmrestd compatibility. Full change record: [v0.2.0 change record](https://c-demone.github.io/catena-py/changes/v0.2.0/).

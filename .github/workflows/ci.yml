@@ -18,12 +18,11 @@ concurrency:
 
 jobs:
   pytest:
-    # Python 3.9 is not built for the newer ubuntu-latest images
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-latest
     strategy:
       fail-fast: false
       matrix:
-        python-version: ["3.9", "3.11", "3.12"]
+        python-version: ["3.10", "3.12", "3.13", "3.14"]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -55,11 +54,22 @@ jobs:
           /tmp/wheel-env/bin/pip install dist/*.whl
           /tmp/wheel-env/bin/catena version
 
-  # Starts dev/slurm (Slurm 23.11 + slurmrestd v0.0.40) and runs the example
-  # pipeline in it: the same check a release gets on a laptop.
+  # Starts dev/slurm and runs the example pipeline in it, then again from
+  # outside with a remote profile: on Slurm 23.11 (API v0.0.40) and 25.11
+  # (API v0.0.41-0.0.44).
   slurm:
+    name: slurm ${{ matrix.slurm }}
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { slurm: "23.11", base: "ubuntu:24.04", api: "0.0.40" }
+          - { slurm: "25.11", base: "ubuntu:26.04", api: "0.0.44" }
+    env:
+      SLURM_BASE: ${{ matrix.base }}
+      SLURM_TAG: ${{ matrix.slurm }}
     defaults:
       run:
         working-directory: dev/slurm
@@ -79,6 +89,26 @@ jobs:
           exit 1
       - name: Run the example pipeline
         run: docker compose exec -T -u catena slurm bash -l /data/dev/slurm/run-example.sh
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Run it again from outside the cluster (remote profile, token auth)
+        run: |
+          pip install -e "../..[lux]"
+          mkdir -p ~/.catena
+          cat > ~/.catena/conf.yml <<'YAML'
+          clusters:
+            dev-remote:
+              api_host: 127.0.0.1
+              api_version: '${{ matrix.api }}'
+              auth: token
+              work_dir: /home/catena/catena
+          YAML
+          token=$(docker compose exec -T slurm scontrol token username=catena lifespan=3600)
+          export CATENA_TOKEN_DEV_REMOTE="${token#SLURM_JWT=}"
+          catena check --cluster dev-remote
+          catena run example/pipeline.yml --cluster dev-remote --wait --poll 2 --run-id ci-remote
+          docker compose exec -T slurm cat /home/catena/catena/lux/ci-remote/report/report/report.txt
       - name: Slurm logs
         if: failure()
         run: |

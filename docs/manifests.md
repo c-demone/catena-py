@@ -362,6 +362,11 @@ cluster's defaults.
   run's data.
 - **Command-only jobs**: a job with `command: "echo hi"` and no `job_script` runs the
   command in a bash script.
+- **Scripts on the cluster**: `job_script: cluster:/path/to/train.py` runs a file
+  that already lives on the cluster, in place, instead of sending a local file
+  ([details](remote.md#scripts)).
+- **Environment modules**: `env_modules` are loaded on the compute node when the job
+  starts; a module that can't be loaded fails the job (exit code 4).
 
 ## <a name="pipelines"></a>Dependencies and Data
 

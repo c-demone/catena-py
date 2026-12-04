@@ -1,4 +1,6 @@
 #!/bin/bash
+# SPDX-FileCopyrightText: 2022-2026 Chris Demone
+# SPDX-License-Identifier: AGPL-3.0-only
 # Smoke test: check the cluster, then plan and run the example pipeline.
 # Run as the catena user inside the test cluster:
 #   docker compose exec -u catena slurm bash -l /data/dev/slurm/run-example.sh

@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2022-2026 Chris Demone
+# SPDX-License-Identifier: Apache-2.0
 """
 Catena side of the Lux contract. Catena never reads or writes data itself;
 it only tells each task where its inputs and outputs live via env vars:
@@ -9,8 +11,9 @@ it only tells each task where its inputs and outputs live via env vars:
 import os
 import time
 import uuid
-from pathlib import Path
-from typing import Dict, Optional
+import shlex
+from pathlib import Path, PurePosixPath
+from typing import Dict, List, Optional
 
 
 def new_run_id() -> str:
@@ -32,7 +35,8 @@ def parse_ref(ref: str):
 def task_env(root: str, run_id: str, task: str,
              inputs: Optional[Dict[str, str]],
              outputs: Optional[Dict[str, dict]]) -> Dict[str, str]:
-    run_dir = Path(root) / run_id
+    # cluster paths are POSIX even when catena runs on Windows
+    run_dir = PurePosixPath(str(root).replace("\\", "/")) / run_id
     env = {"LUX_ROOT": str(root), "LUX_RUN": run_id, "LUX_TASK": task}
     for name, ref in (inputs or {}).items():
         producer, output = parse_ref(ref)
@@ -42,26 +46,57 @@ def task_env(root: str, run_id: str, task: str,
     return env
 
 
-def wrap_script(script: str, task: str, outputs: Optional[Dict[str, dict]]) -> str:
+MODULE_INIT = (
+    "/etc/profile.d/lmod.sh /etc/profile.d/modules.sh "
+    "/usr/share/lmod/lmod/init/bash /usr/share/Modules/init/bash "
+    "/etc/profile.d/z00_lmod.sh"
+)
+
+
+def wrap_script(script: str, task: str, outputs: Optional[Dict[str, dict]],
+                modules: Optional[List[str]] = None, login: bool = False,
+                exports: Optional[Dict[str, str]] = None) -> str:
     """
     Wrap a rendered job script (any language, with its own shebang) in a bash
-    driver that runs it and then seals every declared Lux output it left
-    unsealed. A declared output that is missing fails the job, so afterok
-    children never start on incomplete data.
+    driver that runs on the compute node:
 
-    Sealing uses the `lux` binary if it is on PATH, else `python3 -m lux`.
+      * `login`: run as a login shell (`bash -l`) so the job gets the user's
+        normal cluster environment; used when catena submits from elsewhere
+      * `modules`: `module load` them first (Lmod or Environment Modules);
+        a failed load fails the job (exit 4)
+      * `exports`: environment set after the login profile; a value starting
+        or ending with ':' is appended or prepended to the cluster's value
+      * `outputs`: after the script, seal every declared Lux output it left
+        unsealed; a declared output that is missing fails the job (exit 3),
+        so afterok children never start on incomplete data
+
+    With none of these the script is returned unchanged. Sealing uses the
+    `lux` binary if it is on PATH, else `python3 -m lux`.
     """
-    if not outputs:
+    if not (outputs or modules or login or exports):
         return script
 
     marker = f"CATENA_SCRIPT_{uuid.uuid4().hex}"
-    checks = "\n".join(
-        f'lux_finish "{name}" "$LUX_OUT_{name.upper()}" || rc=3'
-        for name in outputs
-    )
-    return f"""#!/bin/bash
-# --- catena driver for task '{task}' ---
-task_script="$(mktemp "${{TMPDIR:-/tmp}}/catena-{task}-XXXXXX")"
+    parts = [f"#!/bin/bash{' -l' if login else ''}",
+             f"# --- catena driver for task '{task}' ---"]
+
+    for key, value in (exports or {}).items():
+        value = str(value)
+        if value.startswith(":"):
+            parts.append(f'export {key}="${{{key}:+${key}:}}"{shlex.quote(value[1:])}')
+        elif value.endswith(":"):
+            parts.append(f'export {key}={shlex.quote(value[:-1])}"${{{key}:+:${key}}}"')
+        else:
+            parts.append(f"export {key}={shlex.quote(value)}")
+
+    if modules:
+        names = " ".join(shlex.quote(m) for m in modules)
+        parts.append(f"""if ! type module >/dev/null 2>&1; then
+    for f in {MODULE_INIT}; do [ -f "$f" ] && . "$f" && break; done
+fi
+module load {names} || {{ echo "catena: module load failed: {' '.join(modules)}" >&2; exit 4; }}""")
+
+    parts.append(f"""task_script="$(mktemp "${{TMPDIR:-/tmp}}/catena-{task}-XXXXXX")"
 trap 'rm -f "$task_script"' EXIT
 cat > "$task_script" <<'{marker}'
 {script.rstrip()}
@@ -69,8 +104,17 @@ cat > "$task_script" <<'{marker}'
 chmod +x "$task_script"
 
 "$task_script"
-rc=$?
-[ $rc -ne 0 ] && exit $rc
+rc=$?""")
+
+    if not outputs:
+        parts.append("exit $rc")
+        return "\n".join(parts) + "\n"
+
+    checks = "\n".join(
+        f'lux_finish "{name}" "$LUX_OUT_{name.upper()}" || rc=3'
+        for name in outputs
+    )
+    parts.append(f"""[ $rc -ne 0 ] && exit $rc
 
 lux_seal() {{
     if command -v lux >/dev/null 2>&1; then lux seal "$1"; else python3 -m lux seal "$1"; fi
@@ -83,5 +127,5 @@ lux_finish() {{
 }}
 
 {checks}
-exit $rc
-"""
+exit $rc""")
+    return "\n".join(parts) + "\n"

@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2022-2026 Chris Demone
+# SPDX-License-Identifier: AGPL-3.0-only
 from . import modulecmd as modulecmd
 from .scripts import _read_code
 from . import env as env

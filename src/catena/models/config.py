@@ -1,5 +1,7 @@
+# SPDX-FileCopyrightText: 2022-2026 Chris Demone
+# SPDX-License-Identifier: AGPL-3.0-only
 from pydantic import BaseModel, Extra, validator
-from typing import List, Optional, Dict
+from typing import List, Optional, Dict, Union
 from rich import print
 from pathlib import Path
 
@@ -14,6 +16,29 @@ class SlurmCluster(BaseModel):
     api_proto: Optional[str] = 'http'
     api_version: Optional[str] = '0.0.40'
     api_port: Optional[str] = '6820'
+    # credentials (catena.lib.credentials): 'scontrol' on the cluster,
+    # 'token' anywhere else (`catena login <profile>`)
+    auth: Optional[str] = 'scontrol'
+    # Slurm user name sent with the token; default: the token's own user
+    # ('token') or the local user ('scontrol')
+    user: Optional[str] = None
+    # lifespan in seconds of tokens catena asks scontrol for
+    token_lifespan: Optional[int] = 7200
+    # connection (catena.lib.connection): TLS verification (true, false or a
+    # CA bundle path) and an optional ssh tunnel ('user@login-node')
+    tls_verify: Optional[Union[bool, str]] = True
+    ssh_tunnel: Optional[str] = None
+    # remote mode: a folder on the cluster. When set, catena assumes it does
+    # not share the cluster's filesystem: jobs start in work_dir, logs go to
+    # log_dir (default work_dir) and Lux data to <work_dir>/lux by default
+    work_dir: Optional[str] = None
+    log_dir: Optional[str] = None
+
+    @validator('auth')
+    def known_auth(cls, v):
+        if v not in ('scontrol', 'token'):
+            raise ValueError(f"auth must be 'scontrol' or 'token', not '{v}'")
+        return v
 
 
 class ClusterDefinition(BaseModel):
@@ -58,9 +83,10 @@ class CatenaConfig(ExtendedBaseModel):
         if path is None:
             path = Path.home() / ".catena/conf.yml"
         
-        if not Path(path).is_file():
-            print(f"⚠️ [red] file does not exist: {path}[/red]")
-            exit(1)
+        if not Path(path).expanduser().is_file():
+            raise FileNotFoundError(f"catena config not found: {path} "
+                                    f"(see the docs: Guide → Command line)")
+        path = Path(path).expanduser()
         
         # read manifest
         with open(path, 'r') as f:
@@ -82,7 +108,9 @@ class CatenaConfig(ExtendedBaseModel):
         Return configuration properties for the named cluster profile
         """
         if name in self.clusters:
-            return self.clusters.get(name)
+            profile = self.clusters.get(name)
+            profile.__dict__['name'] = name
+            return profile
 
-        print(f"⚠️ [red] profile '{name}' does not exist[/red]")
-        print(f"Possiblities include: {self.cluster_profiles()}")
+        raise ValueError(f"cluster profile '{name}' not found; "
+                         f"available: {', '.join(self.cluster_profiles()) or 'none'}")

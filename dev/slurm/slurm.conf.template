@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2022-2026 Chris Demone
+# SPDX-License-Identifier: AGPL-3.0-only
 # catena test cluster: one container that is controller, compute node and
 # REST API at once. Small on purpose: fits a laptop or a 4-core / 8 GB server.
 # @HOST@, @CPUS@ and @MEMORY_MB@ are filled in by entrypoint.sh at start-up.

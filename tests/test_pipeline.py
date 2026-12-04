@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2022-2026 Chris Demone
+# SPDX-License-Identifier: AGPL-3.0-only
 """End to end: manifest -> SlurmJobs -> FakeSlurm runs scripts -> Lux data."""
 import json
 

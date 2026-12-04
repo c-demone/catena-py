@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2022-2026 Chris Demone
+# SPDX-License-Identifier: AGPL-3.0-only
 """
 Example implementation of a monitoring Daemon process that can be access through netcat
 and will run the monitoring process in console, or allow access to console that has

@@ -8,8 +8,8 @@ scripts and Lux data on a real scheduler before a release.
 
 | | |
 | --- | --- |
-| Slurm | 23.11 from Ubuntu 24.04 (`slurmctld`, `slurmd`, `slurmrestd`, munge) |
-| REST API | v0.0.40, JWT auth |
+| Slurm | 23.11 from Ubuntu 24.04 (default), or 25.11 from Ubuntu 26.04 (`slurmctld`, `slurmd`, `slurmrestd`, munge) |
+| REST API | v0.0.40 (23.11) or v0.0.41–v0.0.44 (25.11), JWT auth; catena's profile uses the newest one served |
 | Size | container capped at 2 CPUs / 2 GB; Slurm offers 2 CPUs / 1.5 GB to jobs; ~60 MB idle, ~185 MB running the example; image ≈260 MB |
 | catena | installed from the repo (editable) into `/opt/catena`, profile `dev` |
 | Ports | slurmrestd on `127.0.0.1:6820` |
@@ -36,8 +36,22 @@ last job wrote:
                                                           ✔ all 3 jobs completed
 ```
 
+**Slurm 25.11** instead of 23.11 (Ubuntu 26.04, Python 3.14):
+
+```console
+$ SLURM_BASE=ubuntu:26.04 SLURM_TAG=25.11 docker compose up -d --build
+```
+
+Use the same two variables with every `docker compose` command for that cluster
+(or put them in a `.env` file next to `compose.yml`). Both versions share the
+volumes; the catena install is rebuilt when the Python version changes.
+
 To work interactively: `docker compose exec -u catena slurm bash -l`. The repository
 is at `/data`; edits on the host are live.
+
+To use it as a **remote** cluster from your own machine (the way catena runs from a
+laptop), point a profile at `127.0.0.1:6820` with `work_dir: /home/catena/catena`:
+see [Remote execution](../remote.md#try-it-with-the-test-cluster).
 
 ## How it's put together
 
@@ -78,8 +92,8 @@ Choices worth knowing:
   container's root cgroup. `entrypoint.sh` sets that up (the same steps
   docker-in-docker uses) before starting slurmd. CI runs on cgroup v2.
 - **Ubuntu packages, not a source build.** The image builds in about two minutes
-  on Intel and Apple Silicon. The trade-off is Slurm 23.11 (API v0.0.40); newer
-  APIs (v0.0.41+) will be tested when a newer Slurm package is available.
+  on Intel and Apple Silicon. Two Slurm versions are available through the Ubuntu
+  release the image is built from; CI tests both.
 
 ## What it found
 
@@ -136,4 +150,4 @@ $ docker compose exec slurm bash          # as root
 
 `docker compose down` removes the container and keeps the volumes (runs, Lux data,
 the catena venv). `docker compose down -v` removes those too; `docker image rm
-catena-dev-slurm:23.11` frees the image.
+catena-dev-slurm:23.11 catena-dev-slurm:25.11` frees the images.

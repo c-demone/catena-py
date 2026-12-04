@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2022-2026 Chris Demone
+# SPDX-License-Identifier: AGPL-3.0-only
 import os
 
 import pytest
@@ -65,16 +67,20 @@ def test_env_extra_append_prepend_replace(make_job, monkeypatch):
     assert env['PYTHONPATH'] == '/before:/base'
 
 
-def test_module_changes_do_not_leak_between_jobs(make_job, monkeypatch):
-    import catena.jobs.slurm as slurm_module
-
-    def fake_module(action, *names):
-        os.environ['LOADEDMODULES'] = ':'.join(names)
-    monkeypatch.setattr(slurm_module, 'module', fake_module, raising=False)
+def test_modules_are_loaded_on_the_compute_node(make_job, monkeypatch):
     monkeypatch.setenv('LOADEDMODULES', '')
-    job = make_job(env_modules=['R/4.3'])
-    assert job.environment['LOADEDMODULES'] == 'R/4.3'
-    assert os.environ['LOADEDMODULES'] == ''
+    job = make_job(env_modules=['R/4.3', 'gcc/12'])
+    assert 'module load R/4.3 gcc/12' in job.script
+    assert job.script.startswith('#!/bin/bash\n')        # not a login shell on-cluster
+    assert os.environ['LOADEDMODULES'] == ''              # nothing loaded here
+
+
+def test_remote_job_env_and_login_driver(make_job, monkeypatch):
+    monkeypatch.setenv('PYTHONPATH', '/my/laptop')
+    job = make_job(remote=True, env_extra={'PYTHONPATH': ':/after', 'NUM': 3})
+    assert job.environment == {'PATH': '/usr/local/bin:/usr/bin:/bin', 'NUM': '3'}
+    assert job.script.startswith('#!/bin/bash -l\n')
+    assert "export NUM=3" in job.script and '/my/laptop' not in job.script
 
 
 def test_depstr(make_job):
@@ -142,3 +148,8 @@ def test_shebang_per_language(tmp_path, filename, shebang):
 def test_token_is_not_logged(make_job, capfd):
     make_job()
     assert 'test-token' not in capfd.readouterr().err
+
+
+def test_manifest_working_directory_wins(make_job):
+    body = make_job(current_directory='/scratch/run').payload()
+    assert body['job']['current_working_directory'] == '/scratch/run'

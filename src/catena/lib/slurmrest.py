@@ -1,16 +1,16 @@
+# SPDX-FileCopyrightText: 2022-2026 Chris Demone
+# SPDX-License-Identifier: AGPL-3.0-only
 """
 Small slurmrestd client for things that don't need a full SlurmJob:
 reading job state and cancelling jobs of a recorded run (`catena status`).
 """
-import os
-import pwd
-import subprocess
-import time
 from typing import Any, Dict, List, Optional
 
 import requests
 
 from ..models import CatenaConfig
+from .credentials import provider_for
+from .connection import endpoint_for
 
 
 def parse_job_state(data: Dict[str, Any]) -> Optional[str]:
@@ -51,6 +51,19 @@ def served_versions(openapi: Dict[str, Any]) -> List[str]:
     return sorted(found, key=lambda v: tuple(int(x) for x in v.split('.')), reverse=True)
 
 
+def explain(error: Exception) -> str:
+    """A connection error in a sentence, with the usual fix."""
+    text = str(error)
+    if 'CERTIFICATE_VERIFY_FAILED' in text:
+        return ("the cluster's TLS certificate isn't trusted. Set tls_verify in the "
+                "profile to your site's CA bundle (a .pem file).")
+    if isinstance(error, requests.exceptions.ConnectionError):
+        return f"can't connect to slurmrestd: {text.split('(Caused by')[-1].strip(' )')}"
+    if isinstance(error, requests.exceptions.Timeout):
+        return "slurmrestd didn't answer within 30 s"
+    return text
+
+
 def load_profile(profile: str):
     """'name' or 'name@/path/to/conf.yml' -> cluster profile"""
     if '@' in profile:
@@ -61,59 +74,52 @@ def load_profile(profile: str):
 
 class SlurmREST:
 
-    def __init__(self, profile: str, lifespan: int = 3600,
-                 user: Optional[str] = None):
+    def __init__(self, profile: str, user: Optional[str] = None):
         self.profile = load_profile(profile)
-        self.user = user or pwd.getpwuid(os.getuid()).pw_name
-        self.lifespan = lifespan
-        self.base = (f"{self.profile.api_proto}://{self.profile.api_host}:"
-                     f"{self.profile.api_port}/slurm/v{self.profile.api_version}")
-        self._token: Optional[str] = None
-        self._token_time = 0.0
+        self.profile_name = profile.split('@')[0]
+        self.credentials = provider_for(self.profile_name, self.profile)
+        self.user = user
+        self.endpoint = endpoint_for(self.profile_name, self.profile)
 
-    def token(self) -> str:
-        """JWT from `scontrol token`, renewed shortly before it expires."""
-        if self._token is None or time.time() - self._token_time > self.lifespan - 60:
-            out = subprocess.run(['scontrol', 'token', f'lifespan={self.lifespan}'],
-                                 capture_output=True, text=True, check=True).stdout
-            self._token = out.strip().split('=', 1)[-1]
-            self._token_time = time.time()
-        return self._token
+    @property
+    def base(self) -> str:
+        return self.endpoint.base(self.profile.api_version)
 
     def headers(self) -> Dict[str, str]:
-        return {
-            'Content-Type': 'application/json',
-            'X-SLURM-USER-NAME': self.user,
-            'X-SLURM-USER-TOKEN': self.token(),
-        }
+        headers = self.credentials.headers()
+        if self.user:
+            headers['X-SLURM-USER-NAME'] = self.user
+        return headers
 
     def check(self) -> Dict[str, Any]:
         """
         Connection test: token, ping, and the API versions slurmrestd serves.
         Returns {'ok', 'versions', 'profile_version', 'controllers', 'error'}.
         """
-        root = (f"{self.profile.api_proto}://{self.profile.api_host}:"
-                f"{self.profile.api_port}")
         result: Dict[str, Any] = {'ok': False, 'versions': [], 'controllers': [],
                                   'profile_version': str(self.profile.api_version),
                                   'error': None}
         try:
-            spec = requests.get(f"{root}/openapi/v3", headers=self.headers(), timeout=10)
+            spec = requests.get(f"{self.endpoint.root()}/openapi/v3", headers=self.headers(),
+                                **self.endpoint.request_kwargs())
             result['versions'] = served_versions(read_json(spec, self.profile.api_version))
             if result['profile_version'] not in result['versions']:
                 return result
-            ping = requests.get(f"{self.base}/ping", headers=self.headers(), timeout=10)
+            ping = requests.get(f"{self.base}/ping", headers=self.headers(),
+                                **self.endpoint.request_kwargs())
             pings = read_json(ping, self.profile.api_version).get('pings') or []
             result['controllers'] = [(p.get('hostname'), p.get('pinged') or p.get('responding'))
                                      for p in pings]
             result['ok'] = bool(pings) and result['profile_version'] in result['versions']
         except Exception as e:   # report, don't crash, a connection test
-            result['error'] = str(e)
+            result['error'] = explain(e)
         return result
 
     def job_state(self, jobid) -> Optional[str]:
-        response = requests.get(f"{self.base}/job/{jobid}", headers=self.headers())
+        response = requests.get(f"{self.base}/job/{jobid}", headers=self.headers(),
+                                **self.endpoint.request_kwargs())
         return parse_job_state(read_json(response, self.profile.api_version))
 
     def cancel(self, jobid) -> None:
-        requests.delete(f"{self.base}/job/{jobid}", headers=self.headers())
+        requests.delete(f"{self.base}/job/{jobid}", headers=self.headers(),
+                        **self.endpoint.request_kwargs())

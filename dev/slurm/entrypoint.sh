@@ -1,4 +1,6 @@
 #!/bin/bash
+# SPDX-FileCopyrightText: 2022-2026 Chris Demone
+# SPDX-License-Identifier: AGPL-3.0-only
 # Start munge, slurmctld, slurmd and slurmrestd in one container (or on one
 # Linux host). Keys are created on first start and kept in /etc/slurm.
 #
@@ -42,6 +44,11 @@ id slurm >/dev/null 2>&1 || useradd --system --no-create-home slurm
 id slurmrest >/dev/null 2>&1 || useradd --system --no-create-home slurmrest
 id "$USER_NAME" >/dev/null 2>&1 || useradd --create-home --uid 1000 --shell /bin/bash "$USER_NAME" 2>/dev/null \
   || useradd --create-home --shell /bin/bash "$USER_NAME"
+# the home volume is created by Docker as root: give it to the user, and make
+# ~/catena, the work_dir for running catena from outside the container
+USER_HOME="$(getent passwd "$USER_NAME" | cut -d: -f6)"
+chown "$USER_NAME:$USER_NAME" "$USER_HOME"
+runuser -u "$USER_NAME" -- mkdir -p "$USER_HOME/catena"
 
 # --- keys ---------------------------------------------------------------------
 mkdir -p /etc/slurm /var/spool/slurmctld /var/spool/slurmd /var/log/slurm /run/munge

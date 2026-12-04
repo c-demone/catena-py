@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2022-2026 Chris Demone
+# SPDX-License-Identifier: Apache-2.0
 #*******************************************************
 #* Copyright (c) 2020 by Artelys                       *
 #* All Rights Reserved                                 *

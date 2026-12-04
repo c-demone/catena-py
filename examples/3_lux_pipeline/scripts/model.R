@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2022-2026 Chris Demone
+# SPDX-License-Identifier: Apache-2.0
 # No SDK: read the input with arrow and write Parquet into $LUX_OUT_FIT.
 # catena's job driver seals the output (writes _lux.json) after this exits.
 library(arrow)
