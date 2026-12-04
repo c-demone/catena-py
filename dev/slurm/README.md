@@ -74,6 +74,7 @@ Edit `compose.yml`:
 | `SLURM_CPUS` | `2` | CPUs Slurm offers to jobs (keep ≤ `cpus`) |
 | `SLURM_MEMORY_MB` | `1536` | memory Slurm offers to jobs (keep ~500 MB below `mem_limit`) |
 | `CATENA_SETUP` | `1` | install catena from `/data` on start; `0` for a bare Slurm box |
+| `SLURM_ACCOUNTING` | `1` | run slurmdbd + MariaDB (job history, CPU time); `0` saves about 150 MB |
 
 Then `docker compose up -d` again.
 

@@ -23,7 +23,8 @@ SlurmdLogFile=/var/log/slurm/slurmd.log
 # containers have no usable cgroup hierarchy for Slurm: track processes simply
 ProctrackType=proctrack/linuxproc
 TaskPlugin=task/none
-JobAcctGatherType=jobacct_gather/none
+JobAcctGatherType=@ACCT_GATHER@
+@ACCOUNTING@
 
 SchedulerType=sched/backfill
 SelectType=select/cons_tres

@@ -83,6 +83,7 @@ nav:
       - Lux – Data Between Tasks: 'lux.md'
       - Clusters & Credentials: 'clusters.md'
       - Remote Execution: 'remote.md'
+      - Job Monitor: 'monitor.md'
       - Command Line: 'cli.md'
     - Examples:
       - 1 · Submit a Job with SlurmJob: 'examples/example1.md'
@@ -109,6 +110,7 @@ nav:
       - Roadmap: 'roadmap.md'
       - Changelog: 'changelog.md'
       - License: 'license.md'
+      - Change Record v0.4.0: 'changes/v0.4.0.md'
       - Change Record v0.3.0: 'changes/v0.3.0.md'
       - Change Record v0.2.0: 'changes/v0.2.0.md'
       - Change Record v0.1.0: 'changes/v0.1.0.md'

@@ -8,12 +8,15 @@
 #   SLURM_MEMORY_MB   memory Slurm may hand out (default: 1536)
 #   SLURM_REST_PORT   slurmrestd port (default: 6820)
 #   CATENA_USER       account jobs run as (default: catena, uid 1000)
+#   SLURM_ACCOUNTING  1 (default): run slurmdbd with MariaDB, so sacct and the
+#                     REST accounting endpoints work; 0: no database (~150 MB less)
 set -euo pipefail
 
 CPUS="${SLURM_CPUS:-2}"
 MEMORY_MB="${SLURM_MEMORY_MB:-1536}"
 PORT="${SLURM_REST_PORT:-6820}"
 USER_NAME="${CATENA_USER:-catena}"
+ACCOUNTING="${SLURM_ACCOUNTING:-1}"
 HOST="$(hostname -s)"
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
@@ -64,7 +67,17 @@ fi
 chown slurm:slurm /etc/slurm/jwt_hs256.key && chmod 600 /etc/slurm/jwt_hs256.key
 
 # --- config -------------------------------------------------------------------
+if [ "$ACCOUNTING" = "1" ]; then
+  ACCT_LINES="AccountingStorageType=accounting_storage/slurmdbd\nAccountingStorageHost=localhost\nJobAcctGatherFrequency=5"
+  ACCT_GATHER="jobacct_gather/linux"
+  REST_PLUGINS="openapi/slurmctld,openapi/slurmdbd"
+else
+  ACCT_LINES="# no accounting database (SLURM_ACCOUNTING=0)"
+  ACCT_GATHER="jobacct_gather/none"
+  REST_PLUGINS="openapi/slurmctld"
+fi
 sed -e "s/@HOST@/${HOST}/g" -e "s/@CPUS@/${CPUS}/" -e "s/@MEMORY_MB@/${MEMORY_MB}/" \
+    -e "s|@ACCT_GATHER@|${ACCT_GATHER}|" -e "s|@ACCOUNTING@|${ACCT_LINES}|" \
   "$HERE/slurm.conf.template" > /etc/slurm/slurm.conf
 cp "$HERE/cgroup.conf" /etc/slurm/cgroup.conf
 chown -R slurm:slurm /var/spool/slurmctld /var/log/slurm
@@ -72,12 +85,34 @@ chown -R slurm:slurm /var/spool/slurmctld /var/log/slurm
 # --- daemons ------------------------------------------------------------------
 log "starting munged"
 runuser -u munge -- /usr/sbin/munged --force
+if [ "$ACCOUNTING" = "1" ]; then
+  log "starting MariaDB and slurmdbd"
+  mkdir -p /run/mysqld && chown mysql:mysql /run/mysqld
+  # small footprint: the accounting database is tiny
+  printf '[mysqld]\ninnodb_buffer_pool_size=32M\nperformance_schema=OFF\n' \
+    > /etc/mysql/mariadb.conf.d/99-catena.cnf
+  [ -d /var/lib/mysql/mysql ] || mariadb-install-db --user=mysql >/dev/null
+  runuser -u mysql -- /usr/sbin/mariadbd --skip-networking=0 --bind-address=127.0.0.1 \
+    >/var/log/slurm/mariadb.log 2>&1 &
+  for _ in $(seq 1 30); do mariadb -e 'select 1' >/dev/null 2>&1 && break; sleep 1; done
+  mariadb -e "CREATE DATABASE IF NOT EXISTS slurm_acct_db;
+    CREATE USER IF NOT EXISTS 'slurm'@'localhost' IDENTIFIED BY 'catena-dev-only';
+    GRANT ALL ON slurm_acct_db.* TO 'slurm'@'localhost';"
+  sed '/^#/d' "$HERE/slurmdbd.conf.template" > /etc/slurm/slurmdbd.conf
+  chown slurm:slurm /etc/slurm/slurmdbd.conf && chmod 600 /etc/slurm/slurmdbd.conf
+  /usr/sbin/slurmdbd
+  for _ in $(seq 1 30); do sacctmgr -n list cluster >/dev/null 2>&1 && break; sleep 1; done
+  sacctmgr -i add cluster catena-dev >/dev/null 2>&1 || true
+  sacctmgr -i add account default Cluster=catena-dev >/dev/null 2>&1 || true
+  sacctmgr -i add user "$USER_NAME" Account=default >/dev/null 2>&1 || true
+  sacctmgr -i add user root Account=default >/dev/null 2>&1 || true
+fi
 log "starting slurmctld"
 /usr/sbin/slurmctld
 log "starting slurmd (${CPUS} CPUs, ${MEMORY_MB} MB)"
 /usr/sbin/slurmd
 log "starting slurmrestd on port ${PORT}"
-SLURM_JWT=daemon runuser -u slurmrest -- /usr/sbin/slurmrestd -a rest_auth/jwt -s openapi/slurmctld "0.0.0.0:${PORT}" \
+SLURM_JWT=daemon runuser -u slurmrest -- /usr/sbin/slurmrestd -a rest_auth/jwt -s "$REST_PLUGINS" "0.0.0.0:${PORT}" \
   >/var/log/slurm/slurmrestd.log 2>&1 &
 
 for _ in $(seq 1 30); do
@@ -95,5 +130,6 @@ log "ready: jobs run as '${USER_NAME}'; token with: scontrol token username=${US
 
 # keep the container in the foreground unless told not to
 if [ "${1:-}" != "--no-wait" ]; then
-  exec tail -F /var/log/slurm/slurmctld.log /var/log/slurm/slurmd.log /var/log/slurm/slurmrestd.log
+  exec tail -F /var/log/slurm/slurmctld.log /var/log/slurm/slurmd.log /var/log/slurm/slurmrestd.log \
+    $( [ "$ACCOUNTING" = "1" ] && echo /var/log/slurm/slurmdbd.log )
 fi

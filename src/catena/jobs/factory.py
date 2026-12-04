@@ -114,11 +114,13 @@ class Jobs:
     its children build their --dependency string.
     """
 
-    def __init__(self, jobs: Optional[List[Any]] = None):
+    def __init__(self, jobs: Optional[List[Any]] = None, on_change=None):
         # never use a mutable default: every Jobs() would share one list
         self.jobs = list(jobs) if jobs is not None else []
         self.submitted = False
         self.dag: Optional[TaskDAG] = None
+        # called as on_change(job, new_state) when poll() sees a new state
+        self.on_change = on_change
 
     def append(self, item: Any):
         self.jobs.append(item)
@@ -193,9 +195,12 @@ class Jobs:
             if any(results.get(p.name) in SlurmJob.FINAL_STATES - {'COMPLETED'}
                    for p in parents):
                 job.cancel()
-                results[job.name] = 'SKIPPED'
-                continue
-            results[job.name] = job.state()
+                new = 'SKIPPED'
+            else:
+                new = job.state()
+            if new != results.get(job.name) and self.on_change is not None:
+                self.on_change(job, new)
+            results[job.name] = new
         return results
 
     def done(self, results: Dict[str, str]) -> bool:
@@ -437,7 +442,7 @@ class Manifest:
             "remote": self.remote,
             "work_dir": self.work_dir,
             "log_dir": getattr(self, 'log_dir', None),
-            "submitted": time.strftime("%Y-%m-%dT%H:%M:%S%z"),
+            "submitted": time.time(),
             "jobs": [
                 {
                     "name": job.name,
@@ -445,15 +450,25 @@ class Manifest:
                     "depends_on": {t: [p.name for p in ps] for t, ps in job.depmap.items() if ps},
                     "inputs": job.inputs or {},
                     "outputs": list((job.outputs or {}).keys()),
+                    "stdout": getattr(job.request.job, 'standard_out', None),
+                    "stderr": getattr(job.request.job, 'standard_error', None),
                 }
                 for job in self.jobs
             ],
         }
 
-    def save_run(self, runs_dir: Optional[Path] = None) -> Path:
-        """Write ~/.catena/runs/<run_id>.json (used by `catena status`)."""
-        runs_dir = Path(runs_dir or RUNS_DIR)
-        runs_dir.mkdir(parents=True, exist_ok=True)
-        path = runs_dir / f"{self.run_id}.json"
-        path.write_text(json.dumps(self.run_record(), indent=2))
-        return path
+    def save_run(self, store=None):
+        """Record the submitted run in the run store (used by status, show, events, logs)."""
+        from ..store import open_store
+        store = store or open_store()
+        store.add_run(self.run_record())
+        self.store = store
+        # library users who call jobs.wait() still get every state change recorded
+        self.jobs.on_change = lambda job, state: store.record_state(self.run_id, job.name, state)
+        return store
+
+    @property
+    def run(self):
+        """The submitted run as a catena.runs.Run (events, details, logs, timeline)."""
+        from ..runs import Run
+        return Run.load(self.run_id, store=getattr(self, 'store', None))

@@ -119,7 +119,7 @@ $ catena run pipeline.yml --cluster hpc --wait
 
 `--cluster` overrides the manifest's `cluster_profile`, so one manifest runs on
 the login node (`auth: scontrol`) and from your laptop (a remote profile) alike.
-`catena status <run> --watch` works the same from your machine.
+`catena status <run> --watch` and `catena show <run>` work the same from your machine. To read logs and the job driver's events from there too, give the profile an `ssh_files: you@login-node` target (an `ssh_tunnel` counts); see [Job monitor](monitor.md#remote-runs).
 
 ### Where things go
 

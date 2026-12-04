@@ -1,6 +1,6 @@
 [tool.poetry]
 name = "catena"
-version = "0.3.0"
+version = "0.4.0"
 description = "Language agnostic, HPC driven DAG scheduler for Slurm, with Lux data hand-off between tasks"
 authors = ["c-demone <c.demone@hotmail.com>"]
 license = "AGPL-3.0-only"  # src/lux and the job driver: Apache-2.0 (see LICENSING.md)

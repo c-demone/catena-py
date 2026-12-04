@@ -55,10 +55,13 @@ def test_pipeline_runs_in_order_and_passes_data(fake_cluster, tmp_path):
     deps = [r['job'].get('dependency') for r in fake_cluster.requests]
     assert deps == [None, 'afterok:100', 'afterany:101']
 
-    record = json.loads((tmp_path / 'runs' / 'run1.json').read_text())
-    assert [j['jobid'] for j in record['jobs']] == [100, 101, 102]
+    record = manifest.run.record
+    assert [j['jobid'] for j in record['jobs']] == ['100', '101', '102']
     assert record['jobs'][1]['depends_on'] == {'afterok': ['clean']}
     assert record['profile'].startswith('test@')
+    # jobs.wait() recorded every state change in the store
+    changes = [e for e in manifest.run.events() if e['kind'] == 'state_changed']
+    assert {e['job'] for e in changes} == {'clean', 'report', 'audit'}
 
 
 def test_failed_parent_skips_children(fake_cluster, tmp_path):

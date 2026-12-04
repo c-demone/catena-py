@@ -1,0 +1,433 @@
+{
+ "jobs": [
+  {
+   "account": "default",
+   "comment": {
+    "administrator": "",
+    "job": "",
+    "system": ""
+   },
+   "allocation_nodes": 1,
+   "array": {
+    "job_id": 0,
+    "limits": {
+     "max": {
+      "running": {
+       "tasks": 0
+      }
+     }
+    },
+    "task_id": {
+     "set": false,
+     "infinite": false,
+     "number": 0
+    },
+    "task": ""
+   },
+   "association": {
+    "account": "",
+    "cluster": "catena-dev",
+    "partition": "",
+    "user": "",
+    "id": 4
+   },
+   "block": "",
+   "cluster": "catena-dev",
+   "constraints": "",
+   "container": "",
+   "derived_exit_code": {
+    "status": [
+     "SUCCESS"
+    ],
+    "return_code": {
+     "set": true,
+     "infinite": false,
+     "number": 0
+    },
+    "signal": {
+     "id": {
+      "set": false,
+      "infinite": false,
+      "number": 0
+     },
+     "name": ""
+    }
+   },
+   "time": {
+    "elapsed": 9,
+    "eligible": 1796347594,
+    "end": 1796347603,
+    "planned": {
+     "set": true,
+     "infinite": false,
+     "number": 0
+    },
+    "start": 1796347594,
+    "submission": 1796347594,
+    "suspended": 0,
+    "system": {
+     "seconds": 0,
+     "microseconds": 0
+    },
+    "limit": {
+     "set": true,
+     "infinite": false,
+     "number": 2
+    },
+    "total": {
+     "seconds": 0,
+     "microseconds": 0
+    },
+    "user": {
+     "seconds": 0,
+     "microseconds": 0
+    }
+   },
+   "exit_code": {
+    "status": [
+     "SUCCESS"
+    ],
+    "return_code": {
+     "set": true,
+     "infinite": false,
+     "number": 0
+    },
+    "signal": {
+     "id": {
+      "set": false,
+      "infinite": false,
+      "number": 0
+     },
+     "name": ""
+    }
+   },
+   "extra": "",
+   "failed_node": "",
+   "flags": [
+    "STARTED_ON_SCHEDULE",
+    "START_RECEIVED"
+   ],
+   "group": "catena",
+   "het": {
+    "job_id": 0,
+    "job_offset": {
+     "set": false,
+     "infinite": false,
+     "number": 0
+    }
+   },
+   "job_id": 4,
+   "name": "mem",
+   "licenses": "",
+   "mcs": {
+    "label": ""
+   },
+   "nodes": "slurm",
+   "partition": "debug",
+   "hold": false,
+   "priority": {
+    "set": true,
+    "infinite": false,
+    "number": 1
+   },
+   "qos": "normal",
+   "qosreq": "",
+   "required": {
+    "CPUs": 1,
+    "memory_per_cpu": {
+     "set": false,
+     "infinite": false,
+     "number": 0
+    },
+    "memory_per_node": {
+     "set": true,
+     "infinite": false,
+     "number": 512
+    }
+   },
+   "kill_request_user": "",
+   "restart_cnt": 0,
+   "reservation": {
+    "id": 0,
+    "name": "",
+    "requested": ""
+   },
+   "segment_size": 0,
+   "stdin_expanded": "",
+   "stdout_expanded": "/home/catena/lux/mem2/_catena/logs/mem-4.out",
+   "stderr_expanded": "/home/catena/lux/mem2/_catena/logs/mem-4.err",
+   "stdout": "/home/catena/lux/mem2/_catena/logs/mem-%j.out",
+   "stderr": "/home/catena/lux/mem2/_catena/logs/mem-%j.err",
+   "stdin": "",
+   "state": {
+    "current": [
+     "COMPLETED"
+    ],
+    "reason": "None"
+   },
+   "steps": [
+    {
+     "time": {
+      "elapsed": 9,
+      "end": {
+       "set": true,
+       "infinite": false,
+       "number": 1796347603
+      },
+      "start": {
+       "set": true,
+       "infinite": false,
+       "number": 1796347594
+      },
+      "suspended": 0,
+      "system": {
+       "seconds": 0,
+       "microseconds": 63508
+      },
+      "limit": {
+       "set": false,
+       "infinite": true,
+       "number": 0
+      },
+      "total": {
+       "seconds": 0,
+       "microseconds": 348710
+      },
+      "user": {
+       "seconds": 0,
+       "microseconds": 285202
+      }
+     },
+     "exit_code": {
+      "status": [
+       "SUCCESS"
+      ],
+      "return_code": {
+       "set": true,
+       "infinite": false,
+       "number": 0
+      },
+      "signal": {
+       "id": {
+        "set": false,
+        "infinite": false,
+        "number": 0
+       },
+       "name": ""
+      }
+     },
+     "nodes": {
+      "count": 1,
+      "range": "slurm",
+      "list": [
+       "slurm"
+      ]
+     },
+     "tasks": {
+      "count": 1
+     },
+     "pid": "",
+     "CPU": {
+      "requested_frequency": {
+       "min": {
+        "set": true,
+        "infinite": false,
+        "number": 0
+       },
+       "max": {
+        "set": true,
+        "infinite": false,
+        "number": 0
+       }
+      },
+      "governor": "0"
+     },
+     "kill_request_user": "",
+     "state": [
+      "COMPLETED"
+     ],
+     "statistics": {
+      "CPU": {
+       "actual_frequency": 0
+      },
+      "energy": {
+       "consumed": {
+        "set": true,
+        "infinite": false,
+        "number": 0
+       }
+      }
+     },
+     "step": {
+      "id": "4.batch",
+      "name": "batch",
+      "stderr": "",
+      "stdin": "",
+      "stdout": "",
+      "stderr_expanded": "",
+      "stdin_expanded": "",
+      "stdout_expanded": ""
+     },
+     "task": {
+      "distribution": "Unknown"
+     },
+     "tres": {
+      "requested": {
+       "max": [],
+       "min": [],
+       "average": [
+        {
+         "type": "energy",
+         "name": "",
+         "id": 3,
+         "count": 0
+        }
+       ],
+       "total": [
+        {
+         "type": "energy",
+         "name": "",
+         "id": 3,
+         "count": 0
+        }
+       ]
+      },
+      "consumed": {
+       "max": [],
+       "min": [],
+       "average": [
+        {
+         "type": "energy",
+         "name": "",
+         "id": 3,
+         "count": 0
+        }
+       ],
+       "total": [
+        {
+         "type": "energy",
+         "name": "",
+         "id": 3,
+         "count": 0
+        }
+       ]
+      },
+      "allocated": [
+       {
+        "type": "cpu",
+        "name": "",
+        "id": 1,
+        "count": 1
+       },
+       {
+        "type": "mem",
+        "name": "",
+        "id": 2,
+        "count": 512
+       },
+       {
+        "type": "node",
+        "name": "",
+        "id": 4,
+        "count": 1
+       }
+      ]
+     }
+    }
+   ],
+   "submit_line": "",
+   "tres": {
+    "allocated": [
+     {
+      "type": "cpu",
+      "name": "",
+      "id": 1,
+      "count": 1
+     },
+     {
+      "type": "mem",
+      "name": "",
+      "id": 2,
+      "count": 512
+     },
+     {
+      "type": "energy",
+      "name": "",
+      "id": 3,
+      "count": -2
+     },
+     {
+      "type": "node",
+      "name": "",
+      "id": 4,
+      "count": 1
+     },
+     {
+      "type": "billing",
+      "name": "",
+      "id": 5,
+      "count": 1
+     }
+    ],
+    "requested": [
+     {
+      "type": "cpu",
+      "name": "",
+      "id": 1,
+      "count": 1
+     },
+     {
+      "type": "mem",
+      "name": "",
+      "id": 2,
+      "count": 512
+     },
+     {
+      "type": "node",
+      "name": "",
+      "id": 4,
+      "count": 1
+     },
+     {
+      "type": "billing",
+      "name": "",
+      "id": 5,
+      "count": 1
+     }
+    ]
+   },
+   "used_gres": "",
+   "user": "catena",
+   "wckey": {
+    "wckey": "",
+    "flags": []
+   },
+   "working_directory": "/tmp/memjob"
+  }
+ ],
+ "meta": {
+  "plugin": {
+   "type": "openapi/slurmdbd",
+   "name": "Slurm OpenAPI slurmdbd",
+   "data_parser": "data_parser/v0.0.44",
+   "accounting_storage": "accounting_storage/slurmdbd"
+  },
+  "client": {
+   "source": "localhost:6820(fd:9)",
+   "user": "nobody",
+   "group": ""
+  },
+  "command": [],
+  "slurm": {
+   "version": {
+    "major": "25",
+    "micro": "2",
+    "minor": "11"
+   },
+   "release": "25.11.2",
+   "cluster": "catena-dev"
+  }
+ },
+ "errors": [],
+ "warnings": []
+}

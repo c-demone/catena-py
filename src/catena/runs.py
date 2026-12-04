@@ -1,0 +1,292 @@
+# SPDX-FileCopyrightText: 2022-2026 Chris Demone
+# SPDX-License-Identifier: AGPL-3.0-only
+"""
+Runs as the job monitor sees them: states, events, job details, resource
+use and logs, all from the run store, refreshed from the cluster on demand.
+
+    run = Run.load('latest')
+    run.refresh()                     # poll the cluster, record what changed
+    run.events()                      # full history
+    run.timeline()                    # one row per job: queued, ran, exit, usage
+    run.job('clean').details()        # JobDetails
+    run.job('clean').logs()           # stdout text ('err' for stderr)
+"""
+from __future__ import annotations
+
+import json
+import time
+from typing import Any, Dict, Iterator, List, Optional
+
+from loguru import logger
+
+from .executors import FINAL_STATES, JobDetails, Usage, executor_for, expand_log_path
+from .store import RunStore, open_store
+
+
+class RunNotFound(LookupError):
+    pass
+
+
+class RunJob:
+
+    def __init__(self, run: 'Run', row: Dict[str, Any]):
+        self.run = run
+        self.row = row
+
+    @property
+    def name(self) -> str:
+        return self.row['name']
+
+    @property
+    def jobid(self):
+        return self.row.get('jobid')
+
+    @property
+    def state(self) -> Optional[str]:
+        return self.row.get('state')
+
+    @property
+    def depends_on(self) -> Dict[str, List[str]]:
+        return self.row.get('depends_on') or {}
+
+    def stored_details(self) -> Optional[JobDetails]:
+        data = self.row.get('details')
+        return JobDetails.from_dict(data) if data else None
+
+    def details(self, refresh: bool = True) -> Optional[JobDetails]:
+        """Stored details of a finished job, else what the cluster says now."""
+        stored = self.stored_details()
+        if stored is not None or not refresh or self.jobid is None:
+            return stored
+        try:
+            return self.run.executor.details(self.jobid)
+        except Exception as e:                     # monitor, don't crash
+            logger.debug(f"details of {self.name}: {e}")
+            return None
+
+    def log_path(self, stream: str = 'out') -> Optional[str]:
+        d = self.details(refresh=False) or self.details()
+        path = getattr(d, 'stdout' if stream == 'out' else 'stderr', None) if d else None
+        if not path:
+            template = self.row.get('stdout' if stream == 'out' else 'stderr')
+            path = expand_log_path(template, self.jobid, self.name)
+        return path
+
+    def logs(self, stream: str = 'out') -> Optional[str]:
+        path = self.log_path(stream)
+        if not path:
+            return None
+        return self.run.files.read(path)
+
+    def follow(self, stream: str = 'out', poll: float = 2.0) -> Iterator[str]:
+        """Log text as it arrives, until the job has finished."""
+        path = self.log_path(stream)
+
+        def finished():
+            self.run.refresh()
+            return self.run.job(self.name).state in FINAL_STATES
+        return self.run.files.follow(path, poll=poll, stop=finished)
+
+
+class Run:
+
+    def __init__(self, record: Dict[str, Any], store: RunStore):
+        self.record = record
+        self.store = store
+        self._executor = None
+        self._files = None
+
+    # ---------- loading ----------
+
+    @classmethod
+    def load(cls, run: str, store: Optional[RunStore] = None) -> 'Run':
+        """A run by id, unambiguous id prefix, or 'latest'."""
+        store = store or open_store()
+        run_id = store.find_run(run)
+        record = store.get_run(run_id) if run_id else None
+        if record is None:
+            raise RunNotFound(f"no recorded run {run!r} (store: {store.path})")
+        return cls(record, store)
+
+    def reload(self) -> 'Run':
+        self.record = self.store.get_run(self.run_id)
+        return self
+
+    @property
+    def run_id(self) -> str:
+        return self.record['run_id']
+
+    @property
+    def status(self) -> str:
+        return self.record.get('status') or 'RUNNING'
+
+    @property
+    def jobs(self) -> List[RunJob]:
+        return [RunJob(self, row) for row in self.record['jobs']]
+
+    def job(self, name: str) -> RunJob:
+        for j in self.jobs:
+            if j.name == name:
+                return j
+        raise KeyError(f"run {self.run_id} has no job {name!r} "
+                       f"(jobs: {', '.join(j.name for j in self.jobs)})")
+
+    @property
+    def executor(self):
+        if self._executor is None:
+            self._executor = executor_for(self.record['profile'])
+        return self._executor
+
+    @property
+    def files(self):
+        if self._files is None:
+            from .lib.files import files_for
+            from .lib.slurmrest import load_profile
+            profile = self.record['profile']
+            self._files = files_for(profile.split('@')[0], load_profile(profile),
+                                    bool(self.record.get('remote')))
+        return self._files
+
+    # ---------- refreshing ----------
+
+    @property
+    def done(self) -> bool:
+        return all(j.state in FINAL_STATES for j in self.jobs if j.jobid is not None)
+
+    def refresh(self, events: bool = True) -> Dict[str, Optional[str]]:
+        """
+        Poll the cluster once and record what changed: states, details of jobs
+        that just finished, resource use once accounting has it, and the job
+        driver's events. Children of a failed afterok parent are cancelled and
+        marked SKIPPED (Slurm would leave them pending forever).
+        """
+        states = {j.name: j.state for j in self.jobs}
+        for job in self.jobs:
+            if job.jobid is None:
+                continue
+            if job.state not in FINAL_STATES:
+                parents = job.depends_on.get('afterok', [])
+                if any(states.get(p) in FINAL_STATES - {'COMPLETED'} for p in parents):
+                    try:
+                        self.executor.cancel(job.jobid)
+                    except Exception as e:
+                        logger.debug(f"cancel {job.name}: {e}")
+                    new = 'SKIPPED'
+                else:
+                    new = self.executor.state(job.jobid)
+                if self.store.record_state(self.run_id, job.name, new):
+                    logger.debug(f"{job.name}: {job.state} → {new}")
+                states[job.name] = new
+            if states[job.name] in FINAL_STATES:
+                self._capture(job, states[job.name])
+        self.reload()
+        if self.done and self.status in ('RUNNING', 'UNKNOWN'):
+            ok = all(j.state == 'COMPLETED' for j in self.jobs if j.jobid is not None)
+            self.store.finish_run(self.run_id, 'COMPLETED' if ok else 'FAILED')
+            self.reload()
+        if events:
+            self.sync_driver_events()
+        return {j.name: j.state for j in self.jobs}
+
+    def _capture(self, job: RunJob, state: str) -> None:
+        """Keep a finished job's details and, when accounting has them, its usage."""
+        stored = job.stored_details()
+        if stored is not None and stored.usage is not None:
+            return
+        # accounting lags a few seconds behind; stop asking 5 minutes after the
+        # end (clusters without slurmdbd never answer)
+        if (stored is not None and stored.end_time
+                and time.time() - stored.end_time > 300):
+            return
+        if state == 'SKIPPED' and stored is None:
+            self.store.set_details(self.run_id, job.name,
+                                   JobDetails(job_id=job.jobid, name=job.name,
+                                              state='SKIPPED').to_dict())
+            return
+        try:
+            live = stored or self.executor.details(job.jobid)
+            acct = self.executor.accounting(job.jobid)
+        except Exception as e:
+            logger.debug(f"details of {job.name}: {e}")
+            return
+        merged = live or acct
+        if merged is None:
+            return
+        if acct is not None and live is not None:
+            merged.usage = acct.usage
+            merged.stdout = merged.stdout or acct.stdout
+            merged.stderr = merged.stderr or acct.stderr
+        if merged.state not in FINAL_STATES:
+            merged.state = state
+        self.store.set_details(self.run_id, job.name, merged.to_dict())
+        if stored is None:
+            self.store.add_event(self.run_id, job.name, 'details',
+                                 {'exit_code': merged.exit_code, 'nodes': merged.nodes,
+                                  'source': merged.source})
+
+    def wait(self, poll: float = 10.0, callback=None) -> Dict[str, Optional[str]]:
+        while True:
+            states = self.refresh()
+            if callback:
+                callback(self)
+            if self.done:
+                return states
+            time.sleep(poll)
+
+    # ---------- driver events ----------
+
+    @property
+    def events_folder(self) -> str:
+        return f"{self.record['lux_root'].rstrip('/')}/{self.run_id}/_catena/events"
+
+    def sync_driver_events(self) -> int:
+        """Read the job driver's events (one JSON line each) into the store."""
+        try:
+            paths = self.files.list(self.events_folder, '.jsonl')
+        except Exception as e:
+            logger.debug(f"driver events not readable: {e}")
+            return 0
+        added = 0
+        for path in paths:
+            job = path.rsplit('/', 1)[-1][:-len('.jsonl')]
+            try:
+                text = self.files.read(path) or ''
+            except Exception as e:
+                logger.debug(f"{path}: {e}")
+                continue
+            for line in text.splitlines():
+                try:
+                    event = json.loads(line)
+                except ValueError:
+                    continue
+                ts = float(event.pop('ts', 0) or 0)
+                kind = event.pop('kind', 'driver')
+                added += self.store.add_event(self.run_id, job, kind, event, ts=ts,
+                                              source='driver')
+        return added
+
+    # ---------- reading ----------
+
+    def events(self, job: Optional[str] = None) -> List[Dict[str, Any]]:
+        return self.store.events(self.run_id, job)
+
+    def timeline(self) -> List[Dict[str, Any]]:
+        """One row per job: times, waiting and running time, exit, node, usage."""
+        rows = []
+        for job in self.jobs:
+            d = job.stored_details()
+            u = d.usage if d and d.usage else Usage()
+            submit = d.submit_time if d else None
+            start = d.start_time if d else None
+            end = d.end_time if d else None
+            rows.append({
+                'job': job.name, 'jobid': job.jobid, 'state': job.state,
+                'nodes': d.nodes if d else None,
+                'submitted': submit, 'started': start, 'ended': end,
+                'queued_seconds': (start - submit) if start and submit else None,
+                'run_seconds': (end - start) if end and start else None,
+                'exit_code': d.exit_code if d else None,
+                'cpu_seconds': u.cpu_seconds, 'peak_memory_mb': u.peak_memory_mb,
+                'depends_on': job.depends_on,
+            })
+        return rows

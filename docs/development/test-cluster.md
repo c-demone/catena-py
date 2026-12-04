@@ -12,6 +12,7 @@ scripts and Lux data on a real scheduler before a release.
 | REST API | v0.0.40 (23.11) or v0.0.41–v0.0.44 (25.11), JWT auth; catena's profile uses the newest one served |
 | Size | container capped at 2 CPUs / 2 GB; Slurm offers 2 CPUs / 1.5 GB to jobs; ~60 MB idle, ~185 MB running the example; image ≈260 MB |
 | catena | installed from the repo (editable) into `/opt/catena`, profile `dev` |
+| Accounting | slurmdbd with MariaDB (`SLURM_ACCOUNTING=1`, the default), so `sacct` and the REST accounting endpoints work; `0` leaves the database out (about 150 MB less) |
 | Ports | slurmrestd on `127.0.0.1:6820` |
 
 ## Quick start
@@ -83,8 +84,11 @@ Choices worth knowing:
 - **One container, one node.** Enough to exercise submission, dependencies,
   states, job scripts and Lux; a second node would double the memory for no new
   coverage. Multi-node behaviour (job arrays across nodes) is for a later release.
-- **No slurmdbd.** Accounting isn't needed yet, so slurmrestd runs with
-  `-s openapi/slurmctld` (the default plugin set refuses to start without slurmdbd).
+- **Accounting on by default.** slurmdbd and a small MariaDB give catena's job
+  monitor real CPU time and job history. Peak memory stays empty in the container:
+  Slurm's memory sampling doesn't see the job's processes there (`sacct` shows no
+  MaxRSS either); on a real cluster it does. With `SLURM_ACCOUNTING=0` slurmrestd
+  runs with only `openapi/slurmctld`.
 - **Privileged.** `slurmd` manages processes and cgroups; `privileged: true` is the
   reliable way on Docker Desktop and Linux alike. It's a local test box only.
 - **cgroup v1 and v2.** Docker Desktop and recent Linux use cgroup v2, where

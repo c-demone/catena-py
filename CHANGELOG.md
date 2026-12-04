@@ -1,5 +1,25 @@
 # Changelog
 
+## 0.4.0 – 2026-12-04
+
+Run store and observability: the data behind the job monitor. Full change record: [v0.4.0 change record](https://c-demone.github.io/catena-py/changes/v0.4.0/).
+
+### Added
+- Run store: every run, job and event in SQLite (`~/.catena/catena.db`, or `$CATENA_HOME`); runs from v0.1–v0.3 (`~/.catena/runs/*.json`) are imported once
+- Events: `run_submitted`, `job_submitted`, every `state_changed`, `details`, `run_finished`, plus the job driver's own events from inside each job (`started`, `modules_loaded`, `script_exited` with exit code and duration, `output_sealed` with rows and bytes, `finished`)
+- Job details for every job (submit/start/end times, node, exit code, reason, partition, requested CPUs/memory/time, log paths), kept when the job finishes because slurmctld forgets finished jobs after `MinJobAge`
+- Resource use from Slurm accounting (CPU time, peak memory) where the cluster has slurmdbd; job states fall back to accounting once slurmctld has forgotten a job
+- `Executor` interface (`state`, `details`, `accounting`, `cancel`) with `SlurmExecutor` behind it
+- Python API: `catena.runs.Run` (`load`, `refresh`, `wait`, `events`, `timeline`, `job`), `RunJob.details()`, `RunJob.logs()`, `RunJob.follow()`; `Manifest.run`
+- CLI: `catena show RUN` (timeline, nodes, exit codes, CPU time, peak memory), `catena events RUN [--job] [--json]`, `catena logs RUN JOB [--err] [--follow]`; runs can be named by a unique prefix or `latest`
+- Logs and driver events of remote runs over ssh: profile key `ssh_files` (default: `ssh_tunnel`)
+- Test cluster: slurmdbd with MariaDB (`SLURM_ACCOUNTING=1`, the default); `run-example.sh` ends with `catena show`
+- Docs: *Guide → Job monitor*
+
+### Changed
+- `catena status` and `catena runs` read the run store; `Jobs.poll()` reports state changes through `Jobs.on_change`, which `Manifest` uses to record them
+- Every job of a manifest run goes through the job driver (to report its events)
+
 ## 0.3.0 – 2026-12-03
 
 Remote and multi-cluster: run catena from a laptop or desktop against any number of clusters. Full change record: [v0.3.0 change record](https://c-demone.github.io/catena-py/changes/v0.3.0/).

@@ -54,6 +54,9 @@ catena-py/
 │   │   ├── jobs/
 │   │   │   ├── slurm.py       # SlurmJob: build, submit, state, cancel
 │   │   │   └── factory.py     # Manifest, Jobs, TaskDAG, run records
+│   │   ├── executors/         # Executor interface; Slurm: state, details, accounting, cancel
+│   │   ├── runs.py            # Run / RunJob: refresh, events, timeline, details, logs
+│   │   ├── store.py           # SQLite run store (~/.catena/catena.db)
 │   │   ├── models/            # pydantic v1 models: manifests, sbatch options, config
 │   │   ├── lib/
 │   │   │   ├── lux.py         # catena's side of Lux: env vars + job driver
@@ -65,7 +68,7 @@ catena-py/
 │   │   │   └── yaml_loader.py # YAML + !include
 │   │   └── templates/         # jinja2 template for job scripts
 │   └── lux/                   # Lux v1 reference implementation (Python)
-├── tests/                     # pytest suite (see Testing)
+├── tests/                     # pytest suite (see Testing); tests/data: real slurmrestd answers
 ├── dev/slurm/                 # Docker test cluster (see Test cluster)
 ├── examples/                  # runnable examples used by the docs
 ├── docs/                      # this site (mkdocs)
