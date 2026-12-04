@@ -1,6 +1,6 @@
 # SPDX-FileCopyrightText: 2022-2026 Chris Demone
 # SPDX-License-Identifier: AGPL-3.0-only
-from pydantic import BaseModel, Extra, validator
+from pydantic import field_validator, ConfigDict, BaseModel, PrivateAttr, RootModel
 from typing import List, Optional, Dict, Union
 from rich import print
 from pathlib import Path
@@ -12,6 +12,7 @@ from ..lib.yaml_loader import Loader, safe_loader
 #class BaseCluster(ABC) -> SlurmCluster(BaseCluster, BaseModel)
 
 class SlurmCluster(BaseModel):
+    model_config = ConfigDict(coerce_numbers_to_str=True)
     api_host: str
     api_proto: Optional[str] = 'http'
     api_version: Optional[str] = '0.0.40'
@@ -36,7 +37,8 @@ class SlurmCluster(BaseModel):
     work_dir: Optional[str] = None
     log_dir: Optional[str] = None
 
-    @validator('auth')
+    @field_validator('auth')
+    @classmethod
     def known_auth(cls, v):
         if v not in ('scontrol', 'token'):
             raise ValueError(f"auth must be 'scontrol' or 'token', not '{v}'")
@@ -45,31 +47,29 @@ class SlurmCluster(BaseModel):
 
 class ClusterDefinition(BaseModel):
     backend: Optional[str] = 'slurm'
-
-    class Config:
-        extra = Extra.allow
-        arbitrary_types_allowed = True
+    model_config = ConfigDict(extra="allow", arbitrary_types_allowed=True,
+                              coerce_numbers_to_str=True)
+    _cluster: Optional[object] = PrivateAttr(default=None)
 
     def __init__(self, **kwargs):
 
         super().__init__(**kwargs)
 
-        cluster_args = {k: v  for k, v in kwargs.items() if k not in self.__fields__}
+        cluster_args = {k: v  for k, v in kwargs.items() if k not in type(self).model_fields}
         
         if self.backend == 'slurm':
             slurm_cluster = SlurmCluster(**cluster_args)
-            for attr, val in slurm_cluster.dict().items():
+            for attr, val in slurm_cluster.model_dump().items():
                 self.__dict__[attr] = val
 
             self._cluster = slurm_cluster
                 
 
-class Cluster(BaseModel):
+class Cluster(RootModel[Dict[str, ClusterDefinition]]):
     """
     Cluster definition with dynamic root entry which corresponds
     to cluster profile name or key that it can be called by
     """
-    __root__: Dict[str, ClusterDefinition]
 
 
 class CatenaConfig(ExtendedBaseModel):

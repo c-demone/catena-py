@@ -1,6 +1,6 @@
 # SPDX-FileCopyrightText: 2022-2026 Chris Demone
 # SPDX-License-Identifier: AGPL-3.0-only
-from pydantic import BaseModel, Field, validator
+from pydantic import field_validator, BaseModel, Field
 from typing import Optional, Union
 from pathlib import Path
 
@@ -175,11 +175,11 @@ class SlurmSubmit(ExtendedBaseModel):
     mail_type: Optional[str] = "NONE"
     mail_user: Optional[str] = None
     memory_binding: Optional[str] = "none"
-    memory_per_cpu: Optional[str] = 0
-    memory_per_gpu: Optional[str] = 0
-    memory_per_node: Optional[str] = 0
+    memory_per_cpu: Optional[str] = None  # never sent unless set
+    memory_per_gpu: Optional[str] = None  # never sent unless set
+    memory_per_node: Optional[str] = None  # never sent unless set
     cpus_per_task: Optional[int] = 0
-    minimum_cpus_per_node: Optional[str] = 0
+    minimum_cpus_per_node: Optional[str] = None  # never sent unless set
     minimum_nodes: Optional[str] = 'true'
     nice: Optional[str] = None
     no_kill: Optional[str] = 'off'
@@ -200,12 +200,13 @@ class SlurmSubmit(ExtendedBaseModel):
     tasks_per_socket: Optional[int] = 0
     threads_per_core: Optional[int] = 0
     time_limit: Optional[Union[int, str]]  = None
-    wait_all_nodes: Optional[str] = 0
+    wait_all_nodes: Optional[str] = None  # never sent unless set
     wckey: Optional[str] = None
     cores_per_socket: Optional[int] = None
     core_specifications: Optional[int] = None
     
-    @validator('standard_error', 'standard_out', 'standard_in')
+    @field_validator('standard_error', 'standard_out', 'standard_in')
+    @classmethod
     def expand_home_shortcut(cls, v):
         if v is not None:
             if str(v.startswith('~')):
@@ -216,7 +217,8 @@ class SlurmSubmit(ExtendedBaseModel):
         else:
             return v
     
-    @validator('standard_error', 'standard_out', 'standard_in')
+    @field_validator('standard_error', 'standard_out', 'standard_in')
+    @classmethod
     def check_abs_paths(cls, v):
         if v is not None:
             if not Path(v).is_absolute():
