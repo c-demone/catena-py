@@ -3,7 +3,7 @@
  "info": {
   "title": "catena",
   "description": "HTTP API of catena: pipelines, runs and the job monitor.",
-  "version": "0.4.0"
+  "version": "0.5.0"
  },
  "paths": {
   "/api/v1/health": {
@@ -88,6 +88,22 @@
        "type": "string",
        "title": "Name"
       }
+     },
+     {
+      "name": "config",
+      "in": "query",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "Config"
+      }
      }
     ],
     "responses": {
@@ -127,6 +143,22 @@
       "schema": {
        "type": "string",
        "title": "Name"
+      }
+     },
+     {
+      "name": "config",
+      "in": "query",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "Config"
       }
      }
     ],

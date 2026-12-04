@@ -7,6 +7,36 @@ job and every **event**: what catena did, every state change it saw, and what th
 job driver reported from inside each job. The CLI below, the Python API and later
 the UI all read the same store.
 
+## `catena monitor`
+
+The interactive terminal monitor: one run, live. Jobs with their states and a
+timeline; for the selected job its details, logs and events.
+
+```console
+$ pip install "catena[monitor] @ git+https://github.com/c-demone/catena-py@v0.5.0"
+$ catena monitor              # the latest run; or a run id / prefix
+```
+
+![catena monitor](images/monitor-dark.svg)
+
+| key | |
+| --- | --- |
+| ↑ ↓ | select a job |
+| `d` `l` `v` | details, logs, events |
+| `e` | switch the log between stdout and stderr |
+| `r` | refresh now (it also refreshes every `--poll` seconds, default 5) |
+| `c` | cancel the run (asks first) |
+| `t` | light or dark theme |
+| `q` | quit |
+
+Colours and glyphs follow the Catena Design System: ○ pending, ◐ running, ✓ completed,
+× failed, ⊘ cancelled, – skipped, each in its state colour; cyan for what's live,
+navy for structure. The light theme:
+
+![catena monitor, light](images/monitor-light.svg)
+
+## Commands
+
 ```console
 $ catena runs                    # recent runs, their status and progress
 $ catena show latest             # timeline, nodes, exit codes, CPU time, memory

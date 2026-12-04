@@ -1,5 +1,24 @@
 # Changelog
 
+## 0.5.0 – 2026-12-04
+
+`catena serve`, the HTTP API, and `catena monitor`, the terminal monitor. Full change record: [v0.5.0 change record](https://c-demone.github.io/catena-py/changes/v0.5.0/).
+
+### Added
+- `catena serve`: HTTP API (FastAPI, OpenAPI at `/api/v1/openapi.json`, Swagger UI at `/api/v1/docs`) for clusters (profiles, check, partitions), manifests (validate, plan, YAML ⇄ graph JSON), runs (submit, list, detail with live DAG and timeline, cancel) and the monitor (job details, events, logs, Lux outputs and table previews)
+- Live updates over server-sent events: job states, every run event, run summary, log text
+- Desktop mode: `127.0.0.1` with a bearer token, written with the address to `~/.catena/serve.json` (mode 600) for local clients; `--cors` for browser apps
+- Graph JSON (`catena.graph`, Apache-2.0): the editor's format, with dependency and data edges and node positions (kept under `ui:` in the YAML)
+- `@c-demone/catena-client` in `clients/typescript`: types generated from the OpenAPI schema and a typed fetch/EventSource client; CI fails when it's out of date
+- `catena monitor`: interactive terminal monitor (Textual) in the Catena Design System's colours and glyphs, dark and light: live job states and timeline, details and resource use, logs (stdout/stderr), events, cancel
+- code-server sessions on the cluster: `catena session start|list|connect|stop` and `/api/v1/sessions` (a Slurm job, password in the OS keychain, direct URL on the cluster network or an ssh tunnel from your machine)
+- Extras: `serve`, `monitor`, `all`
+- Docs: *Guide → HTTP API*; `catena monitor` in *Guide → Job monitor* with screenshots
+
+### Changed
+- pydantic v2 (numbers in YAML are still accepted where strings are expected, as before)
+- Unset sbatch defaults (`memory_per_node` and others) are `None` instead of `0`; they were never sent
+
 ## 0.4.0 – 2026-12-04
 
 Run store and observability: the data behind the job monitor. Full change record: [v0.4.0 change record](https://c-demone.github.io/catena-py/changes/v0.4.0/).

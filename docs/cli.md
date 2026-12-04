@@ -14,6 +14,9 @@ Installing catena adds a `catena` command (also available as `python -m catena`)
 | `catena show RUN` | timeline, nodes, exit codes, CPU time and peak memory ([job monitor](monitor.md)) |
 | `catena events RUN [--job J] [--json]` | everything that happened in a run |
 | `catena logs RUN JOB [--err] [-f]` | a job's stdout or stderr, optionally following it |
+| `catena monitor [RUN]` | interactive terminal monitor ([job monitor](monitor.md#catena-monitor)); needs `catena[monitor]` |
+| `catena serve [--port 8765]` | the HTTP API ([HTTP API](serve.md)); needs `catena[serve]` |
+| `catena session start\|list\|connect\|stop` | code-server on the cluster ([sessions](serve.md#code-server-sessions)) |
 | `catena lux inspect PATH` | print a Lux object's `_lux.json` |
 | `catena lux seal PATH` | seal a directory as a Lux object |
 | `catena check --cluster PROFILE` | test the connection: token, controller ping, and the REST API versions slurmrestd serves |

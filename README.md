@@ -31,7 +31,7 @@ catena submits scripts in any language (Python, R, Julia, MATLAB, bash, compiled
 ## Quickstart
 
 ```console
-$ pip install "catena[lux] @ git+https://github.com/c-demone/catena-py@v0.1.0"
+$ pip install "catena[all] @ git+https://github.com/c-demone/catena-py@v0.5.0"
 ```
 
 Describe your cluster in `~/.catena/conf.yml`:
@@ -97,7 +97,7 @@ print(manifest.jobs.wait())                  # {'clean': 'COMPLETED', 'model': '
 ## Development
 
 ```console
-$ pip install -e ".[lux]" pytest pandas   # or: poetry install --with dev -E lux
+$ pip install -e ".[all]" pytest pandas httpx   # or: poetry install --with dev -E all
 $ pytest -q
 ```
 

@@ -157,10 +157,10 @@ def create_app(token: Optional[str] = None, poll: float = 5.0,
         return out
 
     @app.get(f'{API}/clusters/{{name}}/check', tags=['clusters'], dependencies=secured)
-    def cluster_check(name: str):
+    def cluster_check(name: str, config: Optional[str] = None):
         from ..lib.slurmrest import SlurmREST
         try:
-            client = SlurmREST(name)
+            client = SlurmREST(f'{name}@{config}' if config else name)
             cred = client.credentials.credential()
         except Exception as e:
             return {'ok': False, 'error': str(e)}
@@ -170,10 +170,10 @@ def create_app(token: Optional[str] = None, poll: float = 5.0,
         return result
 
     @app.get(f'{API}/clusters/{{name}}/partitions', tags=['clusters'], dependencies=secured)
-    def partitions(name: str):
+    def partitions(name: str, config: Optional[str] = None):
         import requests
         from ..lib.slurmrest import SlurmREST, read_json
-        client = SlurmREST(name)
+        client = SlurmREST(f'{name}@{config}' if config else name)
         r = requests.get(f'{client.base}/partitions', headers=client.headers(),
                          **client.endpoint.request_kwargs())
         data = read_json(r, client.profile.api_version)

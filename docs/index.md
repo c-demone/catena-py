@@ -71,10 +71,12 @@ flowchart LR
 <div class="termy">
 
 ```console
-$ pip install "catena[lux] @ git+https://github.com/c-demone/catena-py@v0.1.0"
+$ pip install "catena[all] @ git+https://github.com/c-demone/catena-py@v0.5.0"
 ---> 100%
 ```
 </div>
+
+Extras: `lux` (data hand-off), `serve` (the HTTP API), `monitor` (the terminal monitor), `all` (everything).
 
 📍 Describe your cluster in `~/.catena/conf.yml` ([clusters and credentials](clusters.md), [schema](models/config.md)):
 

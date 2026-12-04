@@ -563,7 +563,9 @@ export interface operations {
     };
     cluster_check_api_v1_clusters__name__check_get: {
         parameters: {
-            query?: never;
+            query?: {
+                config?: string | null;
+            };
             header?: never;
             path: {
                 name: string;
@@ -594,7 +596,9 @@ export interface operations {
     };
     partitions_api_v1_clusters__name__partitions_get: {
         parameters: {
-            query?: never;
+            query?: {
+                config?: string | null;
+            };
             header?: never;
             path: {
                 name: string;

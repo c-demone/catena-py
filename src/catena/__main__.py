@@ -490,7 +490,7 @@ def cmd_serve(args) -> int:
         f'catena serve [bold]{__version__}[/bold] on [cyan]http://{args.host}:{args.port}[/cyan]\n'
         f'API docs [cyan]http://{args.host}:{args.port}/api/v1/docs[/cyan]\n'
         f'[dim]token and address for local clients in {found}[/dim]', border_style='cyan'))
-    uvicorn.run(app, host=args.host, port=args.port, log_level=args.log_level.lower())
+    uvicorn.run(app, host=args.host, port=args.port, log_level=(args.log_level or 'info').lower())
     return 0
 
 
