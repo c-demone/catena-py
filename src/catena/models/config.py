@@ -1,7 +1,7 @@
 # SPDX-FileCopyrightText: 2022-2026 Chris Demone
 # SPDX-License-Identifier: AGPL-3.0-only
 from pydantic import BaseModel, Extra, validator
-from typing import List, Optional, Dict
+from typing import List, Optional, Dict, Union
 from rich import print
 from pathlib import Path
 
@@ -24,6 +24,15 @@ class SlurmCluster(BaseModel):
     user: Optional[str] = None
     # lifespan in seconds of tokens catena asks scontrol for
     token_lifespan: Optional[int] = 7200
+    # connection (catena.lib.connection): TLS verification (true, false or a
+    # CA bundle path) and an optional ssh tunnel ('user@login-node')
+    tls_verify: Optional[Union[bool, str]] = True
+    ssh_tunnel: Optional[str] = None
+    # remote mode: a folder on the cluster. When set, catena assumes it does
+    # not share the cluster's filesystem: jobs start in work_dir, logs go to
+    # log_dir (default work_dir) and Lux data to <work_dir>/lux by default
+    work_dir: Optional[str] = None
+    log_dir: Optional[str] = None
 
     @validator('auth')
     def known_auth(cls, v):

@@ -23,14 +23,54 @@ from catena.lib import lux
 from catena.lib.slurmrest import parse_job_state, read_json
 from catena.lib.slurm_payload import submit_body
 from catena.lib.credentials import provider_for, local_user
+from catena.lib.connection import endpoint_for
 from catena.lib.scripts import JobScript
 
 # log sinks are configured by the application (see catena.lib.log.setup);
 # importing the library no longer creates ./logs in the working directory
 
-# initialize module command
-mod_init = pkg_resources.read_text(lib, 'modulecmd.py')
-exec(mod_init)
+
+CLUSTER_PREFIX = 'cluster:'
+
+# how to run a script that lives on the cluster, by extension
+CLUSTER_RUNNERS = {
+    '.py': ('Python', ['python3']),
+    '.r': ('R', ['Rscript']),
+    '.jl': ('Julia', ['julia']),
+    '.sh': ('Shell', ['bash']),
+    '.bash': ('Shell', ['bash']),
+    '.js': ('JavaScript', ['node']),
+    '.pl': ('Perl', ['perl']),
+}
+
+
+def cluster_script(path: str, args: Optional[List[str]] = None,
+                   command: Optional[str] = None):
+    """
+    A bash script that runs `path` in place on the cluster. Relative paths
+    resolve against the job's working directory; '~/' is the user's home there.
+    Returns (script, language).
+    """
+    import shlex
+    from pathlib import PurePosixPath
+    if not path:
+        raise ValueError("cluster: needs a path, e.g. cluster:/home/me/train.py")
+    quoted = ('"$HOME"/' + shlex.quote(path[2:])) if path.startswith('~/') else shlex.quote(path)
+    suffix = PurePosixPath(path).suffix.lower()
+    if command:
+        lang, runner = 'custom', shlex.split(command)
+    elif suffix == '.m':
+        name = PurePosixPath(path).stem
+        folder = str(PurePosixPath(path).parent)
+        lang, runner = 'MATLAB', None
+        line = f"cd {shlex.quote(folder)} && exec matlab -batch {shlex.quote(name)}"
+    else:
+        lang, runner = CLUSTER_RUNNERS.get(suffix, ('executable', []))
+    if runner is not None:
+        line = ' '.join(['exec'] + [shlex.quote(r) for r in runner] + [quoted]
+                        + [shlex.quote(str(a)) for a in (args or [])])
+    return f"#!/bin/bash\n# runs {path} on the cluster\n{line}\n", lang
+
 
 class SlurmJob:
     
@@ -114,6 +154,7 @@ class SlurmJob:
                  outputs: Optional[Dict[str, Any]] = None,
                  command: Optional[str] = None, 
                  jwt_lifespan: Optional[int] = 7200,
+                 remote: bool = False,
                  pyflake: Optional[bool] = True,
                  **kwargs
                 ):
@@ -136,15 +177,22 @@ class SlurmJob:
             if (cpath.is_file() and
                 'site-packages' not in sys.argv[0].split(os.path.sep)):
                 env.CONTEXT_ROOT = Path(cpath.resolve()).parent
-                if isinstance(self.job_script, str):
+                if (isinstance(self.job_script, str)
+                        and not self.job_script.startswith(CLUSTER_PREFIX)):
                     self.job_script = str(Path(env.CONTEXT_ROOT) / self.job_script)
 
         # where the job starts on the cluster: the manifest's folder by default
         self.working_directory: str = str(env.CONTEXT_ROOT or os.getcwd())
 
-        # check if path exists and read in - in remote job overload this 
-        # attribute and check if path is remote or local
-        if isinstance(self.job_script, str):
+        # 'cluster:/path' = a script that already lives on the cluster: run it
+        # in place. Anything else is read here and sent inline with the job.
+        if isinstance(self.job_script, str) and self.job_script.startswith(CLUSTER_PREFIX):
+            self.job_script_args = job_script_args
+            self.script, lang = cluster_script(self.job_script[len(CLUSTER_PREFIX):],
+                                               job_script_args, command)
+            self.code = SimpleNamespace(lang=lang, script=self.script)
+
+        elif isinstance(self.job_script, str):
             self.job_script_args: Optional[List[str]] = job_script_args
             with JobScript(self.job_script, 
                     job_script_args=self.job_script_args, command=command) as code:
@@ -159,8 +207,6 @@ class SlurmJob:
         else:
             raise ValueError(f"job '{self.name}' needs a job_script or a command")
 
-        # run inside a bash driver that seals Lux outputs afterwards
-        self.script = lux.wrap_script(self.script, self.name, self.outputs)
 
         #self.__context_tree = ContextTree
         # TODO: allow being passed a function
@@ -178,28 +224,29 @@ class SlurmJob:
 
         # build request url
         self.api_version = self.profile.api_version
-        self.protocol = self.profile.api_proto
         self.host = self.profile.api_host
-        self.port = self.profile.api_port
-        self.url = f"{self.protocol}://{self.host}:{self.port}/slurm/v{self.api_version}/job/submit"
+        self.endpoint = endpoint_for(self.profile_name, self.profile)
         
-        # module load mutates os.environ; snapshot it so each job's modules
-        # don't leak into the next job built in the same process
-        saved_environ = dict(os.environ)
-        try:
-            # unload any loaded versions of python that could conflict
-            module('unload', *['python', 'python3', 'anaconda', 'anaconda3'])
-
-            # load requested modules to environment
-            self.env_modules: Optional[list] = env_modules
-            if env_modules is not None:
-                module('load', *self.env_modules)
-
-            self.env_extra: Optional[Dict[str, Any]] = env_extra
+        # environment modules are loaded by the job driver on the compute node,
+        # where the module system lives (not here, which may be a laptop)
+        self.env_modules: Optional[list] = env_modules
+        self.env_extra: Optional[Dict[str, Any]] = env_extra
+        self.remote = remote
+        if remote:
+            # catena doesn't share the cluster's filesystem or environment: send
+            # a plain PATH and the job's own variables; the driver runs a login
+            # shell for the user's cluster environment and re-applies env_extra
+            # (':x' appends to the cluster's value)
+            self.environment = {'PATH': '/usr/local/bin:/usr/bin:/bin'}
+            self.environment.update({k: str(v) for k, v in (env_extra or {}).items()
+                                     if not str(v).startswith(':') and not str(v).endswith(':')})
+        else:
             self.__set_environment(**kwargs)
-        finally:
-            os.environ.clear()
-            os.environ.update(saved_environ)
+
+        # the bash driver: login shell (remote), modules, env, Lux sealing
+        self.script = lux.wrap_script(self.script, self.name, self.outputs,
+                                      modules=env_modules, login=remote,
+                                      exports=env_extra if remote else None)
 
         # build request
         self.request = SlurmModel(job=self.job_options(environment=self.environment, 
@@ -232,8 +279,7 @@ class SlurmJob:
         📇 Job Name: {self.name}
         📜 Job Script Language: {self.code.lang}
         🎟️  Auth: {self.credentials.describe()}
-        🖥️  API Host: {self.host}
-        🌐 URL: {self.url}
+        🌐 Cluster: {self.endpoint.describe()}
         🐍 Pyflake: {self.pyflake}
         🕹️  Modules: {self.env_modules}
         🎛️  Extra Env: {self.env_extra}
@@ -353,7 +399,8 @@ class SlurmJob:
 
         response = requests.post(self.url,
                                  data=json.dumps(self.payload()),
-                                 headers=self.request_header())
+                                 headers=self.request_header(),
+                                 **self.endpoint.request_kwargs())
         self.response = read_json(response, self.api_version)
         errors = [e for e in self.response.get('errors', []) if e]
         if not response.ok or errors or 'job_id' not in self.response:
@@ -386,8 +433,8 @@ class SlurmJob:
         """Cancel this job (used when a parent failed and it can never start)."""
         if self.jobid is None:
             return
-        url = f"{self.protocol}://{self.host}:{self.port}/slurm/v{self.api_version}/job/{self.jobid}"
-        requests.delete(url, headers=self.request_header())
+        requests.delete(self.job_url, headers=self.request_header(),
+                        **self.endpoint.request_kwargs())
         logger.warning(f"cancelled {self.name} ({self.jobid})")
 
     # states after which a job will never run again ('SKIPPED' is catena's own:
@@ -400,8 +447,8 @@ class SlurmJob:
         """Current Slurm state of this job, e.g. 'PENDING', 'RUNNING', 'COMPLETED'."""
         if self.jobid is None:
             return None
-        url = f"{self.protocol}://{self.host}:{self.port}/slurm/v{self.api_version}/job/{self.jobid}"
-        response = requests.get(url, headers=self.request_header())
+        response = requests.get(self.job_url, headers=self.request_header(),
+                                **self.endpoint.request_kwargs())
         data = read_json(response, self.api_version)
         state = parse_job_state(data)
         if not response.ok or state is None:
@@ -427,6 +474,15 @@ class SlurmJob:
                 raise TimeoutError(f"{self.name} still {state} after {timeout}s")
             time.sleep(poll_time)
 
+
+    @property
+    def url(self) -> str:
+        """job/submit URL (opens the profile's ssh tunnel on first use)."""
+        return f"{self.endpoint.base(self.api_version)}/job/submit"
+
+    @property
+    def job_url(self) -> str:
+        return f"{self.endpoint.base(self.api_version)}/job/{self.jobid}"
 
     def request_header(self):
         """Request header with the Slurm user name and JWT (renewed if needed)."""

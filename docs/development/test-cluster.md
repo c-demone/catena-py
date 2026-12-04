@@ -39,6 +39,10 @@ last job wrote:
 To work interactively: `docker compose exec -u catena slurm bash -l`. The repository
 is at `/data`; edits on the host are live.
 
+To use it as a **remote** cluster from your own machine (the way catena runs from a
+laptop), point a profile at `127.0.0.1:6820` with `work_dir: /home/catena/catena`:
+see [Remote execution](../remote.md#try-it-with-the-test-cluster).
+
 ## How it's put together
 
 ```mermaid

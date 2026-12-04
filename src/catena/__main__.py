@@ -58,7 +58,8 @@ def deps_text(parents: Dict[str, List[str]], singleton: bool = False) -> str:
 
 def cmd_plan(args) -> int:
     from .jobs import Manifest
-    manifest = Manifest(args.manifest, _submit=False, lux_root=args.lux_root)
+    manifest = Manifest(args.manifest, _submit=False, lux_root=args.lux_root,
+                        cluster=getattr(args, 'cluster', None))
     try:
         dag = manifest.plan()
     except (ValueError, FileNotFoundError) as e:
@@ -82,8 +83,10 @@ def cmd_plan(args) -> int:
             '\n'.join((job.outputs or {}).keys()) or '[dim]—[/dim]',
         )
     console.print(table)
+    where = (f' · cluster [bold]{manifest.cluster_profile}[/bold]'
+             + (' (remote)' if manifest.remote else ''))
     console.print(f'[green]✔[/green] {len(dag)} jobs, {dag.number_of_edges()} dependencies, '
-                  f'no cycles · lux root [cyan]{manifest.lux_root}[/cyan]')
+                  f'no cycles{where} · lux root [cyan]{manifest.lux_root}[/cyan]')
     return 0
 
 
@@ -127,12 +130,12 @@ def cmd_run(args) -> int:
         return cmd_plan(args)
 
     manifest = Manifest(args.manifest, _submit=False, run_id=args.run_id,
-                        lux_root=args.lux_root)
+                        lux_root=args.lux_root, cluster=args.cluster)
     try:
         manifest.open()
         with console.status('submitting jobs…'):
             manifest.submit()
-    except (ValueError, RuntimeError) as e:
+    except (ValueError, RuntimeError, FileNotFoundError) as e:
         console.print(f'[bold red]✖ {e}[/bold red]')
         return 1
     finally:
@@ -140,9 +143,12 @@ def cmd_run(args) -> int:
 
     record = manifest.run_record()
     title = f'catena run · {manifest.run_id}'
-    console.print(Panel.fit(f'run [bold]{manifest.run_id}[/bold] · data in '
-                            f'[cyan]{Path(manifest.lux_root) / manifest.run_id}[/cyan]',
-                            border_style='green'))
+    data = f"{manifest.lux_root.rstrip('/')}/{manifest.run_id}"
+    text = f'run [bold]{manifest.run_id}[/bold] · data in [cyan]{data}[/cyan]'
+    if manifest.remote:
+        text += (f' on {manifest.cluster_profile}\nlogs in [cyan]{manifest.log_dir}[/cyan] '
+                 f'[dim]({manifest.run_id}.<job>.<id>.out)[/dim]')
+    console.print(Panel.fit(text, border_style='green'))
     if not args.wait:
         console.print(jobs_table(record['jobs'], {}, title))
         console.print(f'[dim]follow with:[/dim] catena status {manifest.run_id} --watch')
@@ -236,6 +242,8 @@ def cmd_check(args) -> int:
     console.print(f'[green]✔[/green] credentials: {_describe_credential(cred)}')
     with console.status(f'checking {args.cluster}…'):
         r = client.check()
+    if not r['error']:
+        console.print(f'[green]✔[/green] connected to {client.endpoint.describe()}')
     if r['error']:
         console.print(f'[bold red]✖ {args.cluster}: {r["error"]}[/bold red]')
         return 1
@@ -328,6 +336,7 @@ def build_parser() -> argparse.ArgumentParser:
 
     p = sub.add_parser('plan', parents=[common], help='validate a manifest and show its DAG')
     p.add_argument('manifest')
+    p.add_argument('--cluster', default=None, help="cluster profile to use instead of the manifest's")
     p.add_argument('--lux-root', default=None)
     p.set_defaults(func=cmd_plan)
 
@@ -338,6 +347,8 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument('--run-id', default=None)
     p.add_argument('--lux-root', default=None)
     p.add_argument('--dry-run', action='store_true', help='same as `catena plan`')
+    p.add_argument('--cluster', default=None,
+                   help="cluster profile to use instead of the manifest's (name or name@config.yml)")
     p.set_defaults(func=cmd_run)
 
     p = sub.add_parser('status', parents=[common], help='show the state of a recorded run')

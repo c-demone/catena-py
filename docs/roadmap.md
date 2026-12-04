@@ -68,11 +68,12 @@ After 1.0: Kubernetes executor (v1.x), and the UI built on the v0.5.0 API.
 - [ ] `oidc` provider (sign-in inside the app; slurmrestd trusts the provider),
       with the desktop app; SSH only as an optional plugin
 - [x] Python 3.10 minimum; AGPL-3.0 + commercial license, Apache-2.0 for job-side code
-- [ ] Environment modules loaded by the job driver on the compute node
-- [ ] `job_script` local (sent inline) or on the cluster (`cluster:/path`, run in place)
-- [ ] Direct HTTPS to slurmrestd by default; optional SSH tunnel per profile
-- [ ] `catena run --cluster <profile>`; later a per-job `cluster:`
-- [ ] Tested from a laptop against the Docker test cluster
+- [x] Environment modules loaded by the job driver on the compute node
+- [x] `job_script` local (sent inline) or on the cluster (`cluster:/path`, run in place)
+- [x] Direct HTTPS to slurmrestd by default (`tls_verify` with a site CA); optional SSH tunnel per profile
+- [x] Remote profiles (`work_dir`): working directory, logs and Lux data on the cluster; login-shell job environment
+- [x] `catena run --cluster <profile>`; later a per-job `cluster:`
+- [x] Tested from outside the cluster against the Docker test cluster (direct and through an ssh tunnel)
 - [ ] Test cluster: newer Slurm (API v0.0.41+) alongside 23.11
 
 ## v0.4.0 — Run store and observability

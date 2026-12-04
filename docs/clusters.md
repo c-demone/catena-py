@@ -30,6 +30,10 @@ clusters:
 | `auth` | `scontrol` | how catena gets a token: `scontrol` or `token` (below) |
 | `user` | the token's user | Slurm user name sent with the token |
 | `token_lifespan` | `7200` | seconds, for tokens catena asks `scontrol` for |
+| `tls_verify` | `true` | `true`, `false`, or a path to your site's CA bundle (`.pem`) |
+| `ssh_tunnel` | — | `user@login-node`: reach slurmrestd through an ssh tunnel ([remote execution](remote.md)) |
+| `work_dir` | — | a folder on the cluster; setting it makes this a **remote** profile ([remote execution](remote.md)) |
+| `log_dir` | `work_dir` | where job logs go for a remote profile (must exist) |
 
 Pick a profile with `cluster_profile:` in a manifest, or `--cluster` on the command
 line. `name@/path/to/conf.yml` uses a profile from another config file.
@@ -84,25 +88,7 @@ claim) unless the profile sets `user`.
     live. Signing in through your organisation (OIDC) instead of pasting tokens is
     planned.
 
-## Try it with the test cluster
+## Running from outside the cluster
 
-The [test cluster](development/test-cluster.md) publishes slurmrestd on
-`127.0.0.1:6820`, so you can use catena from your own machine:
-
-```yaml
-# ~/.catena/conf.yml on your laptop
-clusters:
-  dev-remote:
-    api_host: 127.0.0.1
-    api_version: '0.0.40'
-    auth: token
-```
-
-```console
-$ docker compose exec slurm scontrol token username=catena lifespan=86400 | catena login dev-remote --stdin
-$ catena check --cluster dev-remote
-```
-
-Jobs submitted from outside the cluster run in the job's `current_directory`. Set it
-(and `standard_out` / `standard_error`) to paths that exist on the cluster until
-v0.3.0 handles this for you.
+A profile with `auth: token` and a `work_dir` lets catena run anywhere and submit to
+the cluster: see [Remote execution](remote.md) for the setup on both sides.

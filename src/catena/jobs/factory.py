@@ -222,7 +222,8 @@ class Manifest:
     """
 
     def __init__(self, manifest: str, _submit: Optional[bool] = True,
-                 run_id: Optional[str] = None, lux_root: Optional[str] = None):
+                 run_id: Optional[str] = None, lux_root: Optional[str] = None,
+                 cluster: Optional[str] = None):
         self.jobs = Jobs()
         self.manifest = manifest
         self.submitted = False
@@ -233,6 +234,10 @@ class Manifest:
         self.cluster_profile: Optional[str] = None
         self.catena_config: Optional[str] = None
         self.profile_ref: Optional[str] = None
+        self.cluster_override: Optional[str] = cluster   # 'name' or 'name@conf.yml'
+        self.remote = False
+        self.work_dir: Optional[str] = None
+        self.log_dir: Optional[str] = None
         self._context_set = False
 
         # add custom yaml constructor for manifest
@@ -303,7 +308,12 @@ class Manifest:
         parsed = JobManifest(**data)
         self.cluster_profile = parsed.cluster_profile
         self.catena_config = data.get('catena_config')
-        self.lux_root = str(Path(self.lux_root or parsed.lux_root or lux.default_root()).expanduser())
+        if self.cluster_override:
+            name, _, path = self.cluster_override.partition('@')
+            self.cluster_profile = name
+            self.catena_config = path or self.catena_config
+        self.lux_root = self._resolve_lux_root(self.lux_root or parsed.lux_root,
+                                               self._profile(required=False))
         self.definitions = parsed.expand_jobs()
         return TaskDAG(self.definitions)
 
@@ -314,14 +324,41 @@ class Manifest:
         finally:
             self.__exit__(None, None, None)
 
+    def _profile(self, required: bool = True):
+        """The run's cluster profile (None if it can't be read and isn't required)."""
+        try:
+            return CatenaConfig.read(self.catena_config).get_profile(self.cluster_profile)
+        except Exception:
+            if required:
+                raise
+            return None
+
+    def _resolve_lux_root(self, given: Optional[str], profile) -> str:
+        """
+        Where Lux data lives. On the cluster's filesystem (the usual case) a
+        local path. With a remote profile (`work_dir` set) a path on the
+        cluster: the manifest's lux_root or <work_dir>/lux.
+        """
+        work_dir = getattr(profile, 'work_dir', None) if profile is not None else None
+        self.remote = bool(work_dir)
+        self.work_dir = work_dir
+        self.log_dir = (getattr(profile, 'log_dir', None) or work_dir) if work_dir else None
+        if not self.remote:
+            return str(Path(given or lux.default_root()).expanduser())
+        root = given or f"{work_dir.rstrip('/')}/lux"
+        for label, path in (('work_dir', work_dir), ('lux_root', root)):
+            if not str(path).startswith('/'):
+                raise ValueError(f"{label} must be an absolute path on the cluster "
+                                 f"for a remote profile, not '{path}'")
+        return root
+
     def lux_env(self, jobdef) -> Dict[str, str]:
         return lux.task_env(self.lux_root, self.run_id, jobdef.name,
                             jobdef.inputs, jobdef.outputs)
 
     def build_jobs(self):
         """Create a SlurmJob per definition (needs the catena config and scontrol)."""
-        conf = CatenaConfig.read(self.catena_config)
-        cp = conf.get_profile(self.cluster_profile)
+        cp = self._profile()
         profile = (self.cluster_profile if self.catena_config is None
                    else f"{self.cluster_profile}@{self.catena_config}")
         self.profile_ref = profile
@@ -339,13 +376,22 @@ class Manifest:
             opts = jobdef.job.dict(exclude_unset=True, exclude_none=True) if jobdef.job else {}
             opts.pop('name', None)
 
-            # stdout/stderr go to the run folder unless the manifest says otherwise,
-            # so logs sit next to the run's data and every job can write them
-            log_dir = Path(self.lux_root) / self.run_id / '_catena' / 'logs'
-            if 'standard_out' not in opts or 'standard_error' not in opts:
-                log_dir.mkdir(parents=True, exist_ok=True)
-            opts.setdefault('standard_out', str(log_dir / f"{jobdef.name}-%j.out"))
-            opts.setdefault('standard_error', str(log_dir / f"{jobdef.name}-%j.err"))
+            if self.remote:
+                # catena can't create folders on the cluster, and Slurm fails a
+                # job whose log folder is missing: logs go straight into
+                # log_dir (default work_dir), which must exist
+                log_dir = self.log_dir.rstrip('/')
+                opts.setdefault('current_directory', cp.work_dir)
+                opts.setdefault('standard_out', f"{log_dir}/{self.run_id}.{jobdef.name}.%j.out")
+                opts.setdefault('standard_error', f"{log_dir}/{self.run_id}.{jobdef.name}.%j.err")
+            else:
+                # stdout/stderr go to the run folder unless the manifest says
+                # otherwise, so logs sit next to the run's data
+                log_dir = Path(self.lux_root) / self.run_id / '_catena' / 'logs'
+                if 'standard_out' not in opts or 'standard_error' not in opts:
+                    log_dir.mkdir(parents=True, exist_ok=True)
+                opts.setdefault('standard_out', str(log_dir / f"{jobdef.name}-%j.out"))
+                opts.setdefault('standard_error', str(log_dir / f"{jobdef.name}-%j.err"))
 
             job = SlurmJob(name=jobdef.name,
                            profile=profile,
@@ -357,6 +403,7 @@ class Manifest:
                            dependencies=jobdef.dependencies,
                            inputs=jobdef.inputs,
                            outputs=jobdef.outputs,
+                           remote=self.remote,
                            **opts)
             self.jobs.append(job)
 
@@ -387,6 +434,9 @@ class Manifest:
             "cluster_profile": self.cluster_profile,
             "profile": self.profile_ref or self.cluster_profile,
             "lux_root": self.lux_root,
+            "remote": self.remote,
+            "work_dir": self.work_dir,
+            "log_dir": getattr(self, 'log_dir', None),
             "submitted": time.strftime("%Y-%m-%dT%H:%M:%S%z"),
             "jobs": [
                 {

@@ -18,7 +18,7 @@ from typing import Dict
 import pytest
 
 import catena.lib.env as catena_env
-from catena.lib import credentials
+from catena.lib import credentials, connection
 from catena.jobs.slurm import SlurmJob
 
 
@@ -93,6 +93,7 @@ class FakeSlurm:
 def clean_state(monkeypatch):
     """Reset module-level state that leaks between tests."""
     credentials.reset()
+    connection.reset()
     for key in [k for k in os.environ if k.startswith('CATENA_TOKEN_')] + ['SLURM_JWT']:
         monkeypatch.delenv(key, raising=False)
     SlurmJob._state = {}

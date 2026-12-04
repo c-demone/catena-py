@@ -3,7 +3,6 @@
 # Run inside the container as the 'catena' user:  catena run pipeline.yml --wait
 version: 1.0
 cluster_profile: dev
-lux_root: ~/lux
 
 job_options:
   - tiny: &tiny
