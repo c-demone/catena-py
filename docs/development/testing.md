@@ -21,6 +21,8 @@ The suite needs the `lux` extra (pyarrow, polars) and pandas, which the [setup](
 | `test_slurmjob.py` | `SlurmJob`: request bodies per API version, command-only jobs, environment allowlist, module isolation, dependency strings, errors, monitoring, shebangs, no token in logs |
 | `test_pipeline.py` | end to end: manifest → jobs → fake Slurm → Lux data on disk → run record; default log paths |
 | `test_monitor.py` | run store, executors (parsing real Slurm 23.11 and 25.11 answers from `tests/data`), `Run` refresh/details/usage/events/logs, driver events, ssh file access, `show`/`events`/`logs`/`runs` |
+| `test_serve.py` | `catena serve` with FastAPI's test client: auth, OpenAPI paths, manifests, run lifecycle, outputs and preview, server-sent events to the end, cancel, code-server sessions; graph round trip of the example |
+| `test_monitor_tui.py` | `catena monitor` run headless (Textual pilot): rows, glyphs and state colours in both themes, keys, failed runs, background refresh |
 | `test_cli.py` | every CLI command and its exit codes, including `catena check` against a mocked slurmrestd |
 
 ## The fake cluster

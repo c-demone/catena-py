@@ -1,6 +1,6 @@
 # SPDX-FileCopyrightText: 2022-2026 Chris Demone
 # SPDX-License-Identifier: AGPL-3.0-only
-from pydantic import BaseModel, validator
+from pydantic import field_validator, BaseModel, ConfigDict, RootModel
 from typing import (List, Optional, 
                     Dict, Any, Literal, Union)
 from collections import namedtuple
@@ -70,17 +70,18 @@ class JobOptions(SlurmSubmit):
             `job_script` being called as: `python -m <job_script>`. Generally,
             the default should give the right result.
     """
-    name: Optional[str]
+    name: Optional[str] = None
     env_modules: Optional[List[str]] = None
     env_extra: Optional[Dict[str, Any]] = None
-    job_script: Optional[str]
+    job_script: Optional[str] = None
     job_script_args: Optional[List[str]] = None
-    command: Optional[str]
-    dependencies: Optional[Dict[DependencyType, Union[str, List[str]]]]
+    command: Optional[str] = None
+    dependencies: Optional[Dict[DependencyType, Union[str, List[str]]]] = None
     inputs: Optional[Dict[str, str]] = None
     outputs: Optional[Dict[str, Optional[LuxOutput]]] = None
 
-    @validator('job_script')
+    @field_validator('job_script')
+    @classmethod
     def expand_home_shortcut(cls, v):
         if v is not None:
             if v.startswith('~'):
@@ -90,6 +91,11 @@ class JobOptions(SlurmSubmit):
                 return v
         else:
             return v
+
+
+# options that catena handles itself; the rest are sbatch options
+EXT_OPTS = ['env_modules', 'job_script', 'env_extra', 'job_script_args',
+            'command', 'dependencies', 'inputs', 'outputs']
 
 
 class JobDefinition(JobOptions):
@@ -106,12 +112,13 @@ class JobDefinition(JobOptions):
             over global
 
     """
-    job: Optional[JobOptions]
+    job: Optional[JobOptions] = None
 
 
 
-class Job(BaseModel):
-    __root__: Dict[str, JobDefinition]
+class Job(RootModel[Dict[str, JobDefinition]]):
+    model_config = ConfigDict(coerce_numbers_to_str=True)
+    pass
 
 
 class JobManifest(ExtendedBaseModel):
@@ -135,30 +142,8 @@ class JobManifest(ExtendedBaseModel):
     catena_config: Optional[str] = str(Path().home() / '.catena/conf.yml')
     version: Optional[str] = "1.0"
     lux_root: Optional[str] = None
-    job_options: Optional[List[JobOptions]]
-    jobs: Optional[List[Job]]
-    
-    class Config:
-        """
-        `JobManifest` model `Config` sub-class: can be accessed internally
-        as `self.Config` or `JobManifest.Config`. The config class of a Pydantic model is also
-        passed as a kwarg to validators and acts as a useful means of 
-        storing external variables that are accesible to field 
-        validators.
-
-        Attributes:
-            ext_opts: extra job options that are separate from SLURM job options.
-                This difference is abstracted to the user, but is managed
-                internally.
-        """
-        ext_opts: list = ['env_modules', 
-                          'job_script',
-                          'env_extra',
-                          'job_script_args',
-                          'command',
-                          'dependencies',
-                          'inputs',
-                          'outputs']
+    job_options: Optional[List[JobOptions]] = None
+    jobs: Optional[List[Job]] = None
 
 
     def expand_jobs(self) -> List[JobDefinition]:
@@ -171,14 +156,14 @@ class JobManifest(ExtendedBaseModel):
         """
         definitions = []
         for jobblock in self.jobs or []:
-            for jobname, jobdef in jobblock.__root__.items():
+            for jobname, jobdef in jobblock.root.items():
                 merged: Dict[str, Any] = {}
                 if jobdef.job is not None:
-                    merged.update(jobdef.job.dict(exclude_unset=True))
-                merged.update(jobdef.dict(exclude_unset=True, exclude={'job'}))
+                    merged.update(jobdef.job.model_dump(exclude_unset=True))
+                merged.update(jobdef.model_dump(exclude_unset=True, exclude={'job'}))
                 merged['name'] = jobname
 
-                ext = {k: merged.pop(k) for k in self.Config.ext_opts if k in merged}
+                ext = {k: merged.pop(k) for k in EXT_OPTS if k in merged}
                 definitions.append(JobDefinition(name=jobname, **ext,
                                                  job=JobOptions(**merged)))
         return definitions

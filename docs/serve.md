@@ -1,0 +1,161 @@
+# HTTP API (`catena serve`)
+---
+
+`catena serve` is catena's backend as an HTTP API. catena-app, the VS Code extension
+and your own tools use it; the CLI and `catena monitor` read the same run store
+directly. It covers clusters, manifests, runs, the job monitor, live updates and
+code-server sessions.
+
+```console
+$ pip install "catena[serve] @ git+https://github.com/c-demone/catena-py@v0.5.0"
+$ catena serve
+╭──────────────────────────────────────────────────────────────╮
+│ catena serve 0.5.0 on http://127.0.0.1:8765                  │
+│ API docs http://127.0.0.1:8765/api/v1/docs                   │
+│ token and address for local clients in ~/.catena/serve.json  │
+╰──────────────────────────────────────────────────────────────╯
+```
+
+The interactive API reference (Swagger UI) is at `/api/v1/docs`, and the OpenAPI
+schema at `/api/v1/openapi.json`.
+
+## Access
+
+By default `catena serve` listens on `127.0.0.1` only and requires a **bearer token**,
+new each start unless you pass `--token`. It writes the address and token to
+`~/.catena/serve.json` (readable by you only), which is how catena-app and the VS Code
+extension find a running server.
+
+```console
+$ TOKEN=$(python -c 'import json,os;print(json.load(open(os.path.expanduser("~/.catena/serve.json")))["token"])')
+$ curl -H "Authorization: Bearer $TOKEN" http://127.0.0.1:8765/api/v1/runs
+```
+
+Browsers' `EventSource` can't send headers, so `?token=` works too. `--cors ORIGIN`
+allows a web page from that origin to call the API. Serving on a network address
+needs a token; the multi-user server with sign-in is the enterprise edition (v0.6.0).
+
+## Endpoints
+
+All under `/api/v1`.
+
+| | Endpoint | |
+| --- | --- | --- |
+| **Server** | `GET /health` | version; no token needed |
+| **Clusters** | `GET /clusters` | profiles from `~/.catena/conf.yml` (no secrets) |
+| | `GET /clusters/{name}/check` | credentials, controller, API versions (`catena check`) |
+| | `GET /clusters/{name}/partitions` | partitions, nodes, state, time limit |
+| **Manifests** | `POST /manifests/validate` | `{ok, jobs, dependencies}` or `{ok: false, error}` |
+| | `POST /manifests/plan` | graph JSON, run order, cluster, lux root |
+| | `POST /manifests/to-graph` | YAML → [graph JSON](#graph-json) |
+| | `POST /manifests/to-yaml` | graph JSON → YAML |
+| **Runs** | `GET /runs` | recent runs with status and counts |
+| | `POST /runs` | submit; returns the run summary |
+| | `GET /runs/{id}` | summary, DAG with live states, timeline (`?refresh=false` for stored data only) |
+| | `POST /runs/{id}/cancel` | cancel every unfinished job |
+| **Monitor** | `GET /runs/{id}/timeline` | one row per job: times, node, exit, CPU, peak memory |
+| | `GET /runs/{id}/events` | `?job=`, `?after=<event id>` for new ones only |
+| | `GET /runs/{id}/jobs/{job}` | details, dependencies, inputs, outputs, log paths |
+| | `GET /runs/{id}/jobs/{job}/logs` | text; `?stream=err`, `?offset=` for new text only |
+| | `GET /runs/{id}/outputs` | every Lux output: sealed, kind, rows, schema |
+| | `GET /runs/{id}/outputs/{job}/{output}/preview` | first rows of a table (`?rows=`) |
+| **Live** | `GET /runs/{id}/stream` | server-sent events while the run is live |
+| | `GET /runs/{id}/jobs/{job}/logs/stream` | log text as it's written |
+| **Sessions** | `GET /sessions`, `POST /sessions` | [code-server on the cluster](#code-server-sessions) |
+| | `GET /sessions/{id}`, `POST /sessions/{id}/connect`, `DELETE /sessions/{id}` | state, URL, stop |
+
+A manifest is given as `{"path": "/path/to/pipeline.yml"}` (a file on the machine
+running `catena serve`) or `{"yaml": "...", "base_dir": "/folder/with/scripts"}`.
+`cluster` uses another profile, like `--cluster` on the command line.
+
+## Live updates
+
+`GET /runs/{id}/stream` polls the cluster (every `--poll` seconds, default 5) and
+sends server-sent events until every job has finished:
+
+| event | data |
+| --- | --- |
+| `state` | `{"job": "clean", "state": "RUNNING"}`: a job changed state |
+| `event` | any new run event, the job driver's included ([event list](monitor.md#catena-events)) |
+| `run` | the run summary with counts per state |
+| `warning` | `{"message": ...}`: the cluster couldn't be reached this time |
+| `end` | `{"status": "COMPLETED"}`: the stream ends |
+
+```js
+const src = new EventSource(`${url}/api/v1/runs/${id}/stream?token=${token}`);
+src.addEventListener("state", (e) => console.log(JSON.parse(e.data)));
+src.addEventListener("end", () => src.close());
+```
+
+## Graph JSON
+
+The format the visual editor works in, converted to and from manifest YAML by
+`/manifests/to-graph` and `/manifests/to-yaml` (and `catena.graph` in Python).
+Published under Apache-2.0 so any tool can read and write it.
+
+```json
+{
+  "version": 1,
+  "manifest": {"version": 1.0, "cluster_profile": "dev"},
+  "nodes": [
+    {"id": "clean", "data": {"job_script": "scripts/clean.py", "outputs": {"rates": {"kind": "table"}}},
+     "position": {"x": 0, "y": 0}},
+    {"id": "stats", "data": {"job_script": "scripts/stats.py"}}
+  ],
+  "edges": [
+    {"id": "clean.rates->stats.rates", "source": "clean", "sourceHandle": "rates",
+     "target": "stats", "targetHandle": "rates", "kind": "data"}
+  ]
+}
+```
+
+Dependency edges (`afterok`, `afterany`, …) come from `dependencies`, data edges
+(`kind: data`, output → input) from `inputs`. A data edge implies `afterok`, as in a
+manifest. Node positions are kept in the YAML under a top-level `ui:` key, which
+catena ignores when running. YAML anchors are written out expanded.
+
+## TypeScript client
+
+`clients/typescript` in the repository is `@c-demone/catena-client`: types generated
+from the OpenAPI schema plus a small typed client.
+
+```ts
+import { Catena } from "@c-demone/catena-client";
+
+const catena = new Catena({ url: "http://127.0.0.1:8765", token });
+const { run, dag, timeline } = await catena.run("latest");
+const stop = catena.watch(run.run_id, {
+  state: ({ job, state }) => console.log(job, state),
+  end: ({ status }) => console.log("run", status),
+});
+```
+
+## code-server sessions
+
+For working next to the data on the cluster: catena starts
+[code-server](https://github.com/coder/code-server) as a Slurm job and tells you how to
+reach it. (The default workflow is code-server on your own machine, with catena and
+Lux handling the cluster; see the roadmap.)
+
+```console
+$ catena session start hpc --folder /home/chris/project --hours 4 --cpus 4 --memory 16G
+✔ session 3600079f submitted as Slurm job 5 (port 20005) · password DfjbyQs7…
+$ catena session list
+$ catena session connect 3600079f
+✔ open http://127.0.0.1:53817 · password DfjbyQs7…
+$ catena session stop 3600079f
+```
+
+- **On the cluster:** `code-server` must be on `PATH` in a login shell, or loaded with
+  `--module code-server/4.x`. Ask your admins, or install it for your account
+  (`curl -fsSL https://code-server.dev/install.sh | sh -s -- --method standalone`).
+- **Port:** 20000 + (Slurm job id % 20000), so catena knows it without reading anything
+  from the node.
+- **Password:** random per session, shown when it starts and kept in the OS keychain.
+  It reaches the job through its environment.
+- **Reaching it:** from the cluster's network (`catena serve` or the CLI on a login
+  node) the URL is `http://<node>:<port>`. From your machine (a remote profile)
+  `connect` opens an ssh tunnel through `ssh_files` / `ssh_tunnel`; compute nodes must
+  be reachable from that login node.
+
+The same operations are under `/api/v1/sessions`.

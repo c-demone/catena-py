@@ -1,0 +1,258 @@
+// SPDX-FileCopyrightText: 2022-2026 Chris Demone
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * TypeScript client for `catena serve`.
+ *
+ *   const catena = new Catena({ url: "http://127.0.0.1:8765", token });
+ *   const { run, dag, timeline } = await catena.run("latest");
+ *   const stop = catena.watch(run.run_id, {
+ *     state: (s) => console.log(s.job, s.state),
+ *     end: (e) => console.log("run", e.status),
+ *   });
+ *
+ * Request bodies come from the generated OpenAPI types (schema.d.ts); the
+ * response shapes the monitor uses are typed here.
+ */
+import type { components } from "./schema";
+
+export type ManifestIn = components["schemas"]["ManifestIn"];
+export type RunIn = components["schemas"]["RunIn"];
+export type SessionIn = components["schemas"]["SessionIn"];
+
+export type JobState =
+  | "PENDING" | "CONFIGURING" | "RUNNING" | "COMPLETING" | "COMPLETED"
+  | "FAILED" | "TIMEOUT" | "OUT_OF_MEMORY" | "NODE_FAIL" | "CANCELLED"
+  | "SKIPPED" | "PREEMPTED" | string;
+
+export type EdgeKind = "afterok" | "afterany" | "afternotok" | "after" | "aftercorr" | "singleton" | "data";
+
+export interface GraphNode<D = Record<string, unknown>> {
+  id: string;
+  data: D;
+  position?: { x: number; y: number };
+}
+
+export interface GraphEdge {
+  id: string;
+  source: string;
+  target: string;
+  kind: EdgeKind;
+  sourceHandle?: string;   // data edges: output name
+  targetHandle?: string;   // data edges: input name
+}
+
+/** Manifest as the editor works with it (YAML <-> graph, see catena.graph). */
+export interface Graph {
+  version: 1;
+  manifest: Record<string, unknown>;
+  nodes: GraphNode[];
+  edges: GraphEdge[];
+}
+
+export interface RunSummary {
+  run_id: string;
+  manifest: string | null;
+  profile: string;
+  cluster_profile: string | null;
+  lux_root: string;
+  remote: boolean;
+  work_dir: string | null;
+  log_dir: string | null;
+  submitted: number;          // epoch seconds
+  finished: number | null;
+  status: "RUNNING" | "COMPLETED" | "FAILED" | "CANCELLED" | "UNKNOWN";
+  counts: Record<string, number>;
+  refresh_error?: string;
+}
+
+export interface DagNodeData {
+  state: JobState | null;
+  jobid: string | null;
+  outputs: string[];
+  exit_code: number | null;
+  reason: string | null;
+}
+
+export interface TimelineRow {
+  job: string;
+  jobid: string | null;
+  state: JobState | null;
+  nodes: string | null;
+  submitted: number | null;
+  started: number | null;
+  ended: number | null;
+  queued_seconds: number | null;
+  run_seconds: number | null;
+  exit_code: number | null;
+  cpu_seconds: number | null;
+  peak_memory_mb: number | null;
+  depends_on: Record<string, string[]>;
+}
+
+export interface RunDetail {
+  run: RunSummary;
+  dag: { nodes: GraphNode<DagNodeData>[]; edges: GraphEdge[] };
+  timeline: TimelineRow[];
+}
+
+export interface RunEvent {
+  id: number;
+  run_id: string;
+  job: string | null;
+  ts: number;
+  kind: string;               // state_changed, started, output_sealed, ...
+  source: "catena" | "driver";
+  data: Record<string, unknown>;
+}
+
+export interface JobDetails {
+  job_id: number | string;
+  name: string | null;
+  state: JobState | null;
+  reason: string | null;
+  partition: string | null;
+  nodes: string | null;
+  submit_time: number | null;
+  start_time: number | null;
+  end_time: number | null;
+  exit_code: number | null;
+  signal: string | null;
+  cpus: number | null;
+  memory_mb: number | null;
+  time_limit_minutes: number | null;
+  stdout: string | null;
+  stderr: string | null;
+  working_directory: string | null;
+  user: string | null;
+  account: string | null;
+  usage: { cpu_seconds: number | null; peak_memory_mb: number | null; elapsed_seconds: number | null } | null;
+  source: "scheduler" | "accounting";
+}
+
+export interface JobInfo {
+  name: string;
+  jobid: string | null;
+  state: JobState | null;
+  depends_on: Record<string, string[]>;
+  inputs: Record<string, string>;
+  outputs: string[];
+  details: JobDetails | null;
+  log_paths: { out: string | null; err: string | null };
+}
+
+export interface OutputInfo {
+  job: string;
+  output: string;
+  path: string;
+  sealed: boolean;
+  manifest?: { kind: "table" | "blob"; format?: string; rows?: number; files?: unknown[]; [k: string]: unknown };
+  error?: string;
+}
+
+export interface Session {
+  id: string;
+  cluster: string;
+  job_id: string;
+  port: number;
+  folder: string | null;
+  created: number;
+  state: JobState;
+  node: string | null;
+  url: string | null;
+  tunnel: string | null;
+  password?: string;
+}
+
+export interface WatchHandlers {
+  state?: (e: { job: string; state: JobState | null }) => void;
+  event?: (e: RunEvent) => void;
+  run?: (r: RunSummary) => void;
+  warning?: (w: { message: string }) => void;
+  end?: (e: { status: string }) => void;
+}
+
+export class CatenaError extends Error {
+  constructor(public status: number, message: string) { super(message); }
+}
+
+export class Catena {
+  readonly url: string;
+  private token?: string;
+
+  constructor(opts: { url: string; token?: string }) {
+    this.url = opts.url.replace(/\/$/, "") + "/api/v1";
+    this.token = opts.token;
+  }
+
+  private async req<T>(method: string, path: string, body?: unknown, text = false): Promise<T> {
+    const res = await fetch(this.url + path, {
+      method,
+      headers: {
+        ...(body !== undefined ? { "Content-Type": "application/json" } : {}),
+        ...(this.token ? { Authorization: `Bearer ${this.token}` } : {}),
+      },
+      body: body !== undefined ? JSON.stringify(body) : undefined,
+    });
+    if (!res.ok) {
+      let detail = res.statusText;
+      try { detail = (await res.json()).detail ?? detail; } catch { /* not json */ }
+      throw new CatenaError(res.status, String(detail));
+    }
+    return (text ? await res.text() : await res.json()) as T;
+  }
+
+  // server and clusters
+  health() { return this.req<{ ok: boolean; version: string }>("GET", "/health"); }
+  clusters() { return this.req<Array<Record<string, unknown>>>("GET", "/clusters"); }
+  checkCluster(name: string) { return this.req<Record<string, unknown>>("GET", `/clusters/${encodeURIComponent(name)}/check`); }
+
+  // manifests
+  validate(m: ManifestIn) { return this.req<{ ok: boolean; error?: string; jobs?: number }>("POST", "/manifests/validate", m); }
+  plan(m: ManifestIn) { return this.req<{ graph: Graph; order: string[]; cluster_profile: string; remote: boolean; lux_root: string }>("POST", "/manifests/plan", m); }
+  toGraph(m: ManifestIn) { return this.req<Graph>("POST", "/manifests/to-graph", m); }
+  toYaml(graph: Graph) { return this.req<string>("POST", "/manifests/to-yaml", { graph }, true); }
+
+  // runs and the monitor
+  runs(limit = 20) { return this.req<RunSummary[]>("GET", `/runs?limit=${limit}`); }
+  submit(r: RunIn) { return this.req<RunSummary>("POST", "/runs", r); }
+  run(id: string, refresh = true) { return this.req<RunDetail>("GET", `/runs/${id}?refresh=${refresh}`); }
+  cancel(id: string) { return this.req<{ cancelled: string[] }>("POST", `/runs/${id}/cancel`); }
+  timeline(id: string) { return this.req<TimelineRow[]>("GET", `/runs/${id}/timeline`); }
+  events(id: string, opts: { job?: string; after?: number } = {}) {
+    const q = new URLSearchParams();
+    if (opts.job) q.set("job", opts.job);
+    if (opts.after) q.set("after", String(opts.after));
+    return this.req<RunEvent[]>("GET", `/runs/${id}/events?${q}`);
+  }
+  job(id: string, job: string) { return this.req<JobInfo>("GET", `/runs/${id}/jobs/${job}`); }
+  logs(id: string, job: string, stream: "out" | "err" = "out", offset = 0) {
+    return this.req<string>("GET", `/runs/${id}/jobs/${job}/logs?stream=${stream}&offset=${offset}`, undefined, true);
+  }
+  outputs(id: string) { return this.req<OutputInfo[]>("GET", `/runs/${id}/outputs`); }
+  preview(id: string, job: string, output: string, rows = 20) {
+    return this.req<{ kind: string; schema?: { name: string; type: string }[]; rows: Record<string, unknown>[] | null; total_rows?: number }>(
+      "GET", `/runs/${id}/outputs/${job}/${output}/preview?rows=${rows}`);
+  }
+
+  // live updates (server-sent events); returns a function that stops watching
+  private sse(path: string, handlers: Record<string, ((data: any) => void) | undefined>): () => void {
+    const sep = path.includes("?") ? "&" : "?";
+    const src = new EventSource(this.url + path + (this.token ? `${sep}token=${encodeURIComponent(this.token)}` : ""));
+    for (const [name, fn] of Object.entries(handlers)) {
+      if (fn) src.addEventListener(name, (e) => fn(JSON.parse((e as MessageEvent).data)));
+    }
+    src.addEventListener("end", () => src.close());
+    return () => src.close();
+  }
+  watch(id: string, h: WatchHandlers) { return this.sse(`/runs/${id}/stream`, h as any); }
+  followLogs(id: string, job: string, onText: (text: string) => void, stream: "out" | "err" = "out") {
+    return this.sse(`/runs/${id}/jobs/${job}/logs/stream?stream=${stream}`, { log: (d) => onText(d.text) });
+  }
+
+  // code-server sessions on the cluster
+  sessions() { return this.req<Session[]>("GET", "/sessions"); }
+  startSession(s: SessionIn) { return this.req<Session>("POST", "/sessions", s); }
+  session(id: string) { return this.req<Session>("GET", `/sessions/${id}`); }
+  connectSession(id: string) { return this.req<{ url: string; password: string | null }>("POST", `/sessions/${id}/connect`); }
+  stopSession(id: string) { return this.req<Session>("DELETE", `/sessions/${id}`); }
+}

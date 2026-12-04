@@ -56,6 +56,10 @@ catena-py/
 │   │   │   └── factory.py     # Manifest, Jobs, TaskDAG, run records
 │   │   ├── executors/         # Executor interface; Slurm: state, details, accounting, cancel
 │   │   ├── runs.py            # Run / RunJob: refresh, events, timeline, details, logs
+│   │   ├── server/            # catena serve: FastAPI app, request schemas, sessions router
+│   │   ├── tui/               # catena monitor (Textual) and the design-system tokens
+│   │   ├── graph.py           # manifest YAML <-> graph JSON (Apache-2.0)
+│   │   ├── sessions.py        # code-server sessions on the cluster
 │   │   ├── store.py           # SQLite run store (~/.catena/catena.db)
 │   │   ├── models/            # pydantic v1 models: manifests, sbatch options, config
 │   │   ├── lib/
@@ -70,6 +74,8 @@ catena-py/
 │   └── lux/                   # Lux v1 reference implementation (Python)
 ├── tests/                     # pytest suite (see Testing); tests/data: real slurmrestd answers
 ├── dev/slurm/                 # Docker test cluster (see Test cluster)
+├── clients/typescript/        # @c-demone/catena-client (generated types + client)
+├── scripts/gen_ts_client.sh   # regenerate the TypeScript types from the API
 ├── examples/                  # runnable examples used by the docs
 ├── docs/                      # this site (mkdocs)
 ├── static/                    # logo, icon, Electron loading screen

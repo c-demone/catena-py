@@ -1,0 +1,22 @@
+{
+  "name": "@c-demone/catena-client",
+  "version": "0.5.0",
+  "description": "TypeScript client for catena serve, the HTTP API of catena",
+  "license": "Apache-2.0",
+  "type": "module",
+  "main": "dist/index.js",
+  "types": "dist/index.d.ts",
+  "files": ["dist", "src", "openapi.json"],
+  "scripts": {
+    "build": "tsc -p .",
+    "typecheck": "tsc -p . --noEmit"
+  },
+  "devDependencies": {
+    "typescript": "^5.9.0"
+  },
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/c-demone/catena-py",
+    "directory": "clients/typescript"
+  }
+}

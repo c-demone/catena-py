@@ -1,10 +1,13 @@
 # SPDX-FileCopyrightText: 2022-2026 Chris Demone
 # SPDX-License-Identifier: AGPL-3.0-only
-from pydantic import BaseModel
+from pydantic import BaseModel, ConfigDict
 from typing import Any, no_type_check
 
 
 class ExtendedBaseModel(BaseModel):
+    # YAML gives numbers where strings are expected (version: 1.0, api_port: 6820);
+    # pydantic v1 accepted them, so keep doing so
+    model_config = ConfigDict(coerce_numbers_to_str=True)
 
     @no_type_check
     def __setitem__(self, name: str, value: Any):
@@ -29,7 +32,7 @@ class ExtendedBaseModel(BaseModel):
         # do not compare against unrelated types
         if not isinstance(other, type(self)):
             return NotImplemented
-        return self.dict() == other.dict()
+        return self.model_dump() == other.model_dump()
 
 
     def setdefault(self, keyname: str, value: Any):
@@ -41,11 +44,11 @@ class ExtendedBaseModel(BaseModel):
             keyname: name of attribute to set default value for
             value: value to set if attribute has not been set to a non-default value already
         """
-        if keyname not in self.__fields_set__:
+        if keyname not in self.model_fields_set:
             self[keyname] = value
             return value
         else:
-            return self.dict().get(keyname)
+            return self.model_dump().get(keyname)
 
 
     def pop(self, keyname: str, value: Any=None):
@@ -59,7 +62,7 @@ class ExtendedBaseModel(BaseModel):
             value: value to return if `keyname` attribute has not been set to a non-default value
         
         """
-        _val = self.dict().pop(keyname, value)
+        _val = self.model_dump().pop(keyname, value)
         delattr(self, keyname)
 
         if _val is None:
@@ -75,7 +78,7 @@ class ExtendedBaseModel(BaseModel):
             keyname: name of attribute for which to return the corresponding value
             value: value to return if `keyname` attribute has not been set to a non-default value
         """
-        if keyname not in self.__fields_set__:
+        if keyname not in self.model_fields_set:
             return value
         else:
-            return self.dict().get(keyname)
+            return self.model_dump().get(keyname)

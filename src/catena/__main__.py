@@ -10,6 +10,9 @@ catena command line interface.
     catena show   RUN                      timeline, details, resource use
     catena events RUN [--job J]            everything that happened
     catena logs   RUN JOB [--err] [-f]     a job's output
+    catena monitor [RUN]                   interactive terminal monitor
+    catena serve  [--port 8765]            the HTTP API for catena-app and other tools
+    catena session start|list|connect|stop code-server on the cluster
     catena lux inspect PATH                show a Lux object's manifest
     catena check --cluster PROFILE         test a cluster connection and API version
     catena login PROFILE                   store a Slurm token in the OS keychain
@@ -453,6 +456,82 @@ def cmd_logout(args) -> int:
     return 0
 
 
+def cmd_monitor(args) -> int:
+    try:
+        from .tui import run_monitor
+    except ImportError:
+        console.print('[bold red]✖ catena monitor needs the monitor extra:[/bold red] '
+                      'pip install "catena[monitor]"')
+        return 1
+    from .runs import RunNotFound
+    try:
+        return run_monitor(args.run, poll=args.poll)
+    except RunNotFound as e:
+        console.print(f'[bold red]✖ {e}[/bold red]')
+        return 1
+
+
+def cmd_serve(args) -> int:
+    try:
+        import uvicorn
+        from .server.app import create_app, write_discovery
+    except ImportError:
+        console.print('[bold red]✖ catena serve needs the serve extra:[/bold red] '
+                      'pip install "catena[serve]"')
+        return 1
+    import secrets
+    token = None if args.no_auth else (args.token or secrets.token_urlsafe(24))
+    if args.host not in ('127.0.0.1', 'localhost') and token is None:
+        console.print('[bold red]✖ refusing to serve on a network address without a token[/bold red]')
+        return 1
+    app = create_app(token=token, poll=args.poll, cors_origins=args.cors or None)
+    found = write_discovery(args.host, args.port, token)
+    console.print(Panel.fit(
+        f'catena serve [bold]{__version__}[/bold] on [cyan]http://{args.host}:{args.port}[/cyan]\n'
+        f'API docs [cyan]http://{args.host}:{args.port}/api/v1/docs[/cyan]\n'
+        f'[dim]token and address for local clients in {found}[/dim]', border_style='cyan'))
+    uvicorn.run(app, host=args.host, port=args.port, log_level=(args.log_level or 'info').lower())
+    return 0
+
+
+def cmd_session(args) -> int:
+    from . import sessions
+    try:
+        if args.action == 'start':
+            s = sessions.start_session(args.cluster, folder=args.folder, partition=args.partition,
+                                       cpus=args.cpus, memory=args.memory, hours=args.hours,
+                                       modules=args.module or None, account=args.account)
+            console.print(f"[green]✔[/green] session [bold]{s['id']}[/bold] submitted as Slurm job "
+                          f"{s['job_id']} (port {s['port']}) · password [bold]{s['password']}[/bold]\n"
+                          f"[dim]when it's running:[/dim] catena session connect {s['id']}")
+        elif args.action == 'list':
+            table = Table(box=box.SIMPLE_HEAVY, title='code-server sessions', title_justify='left')
+            for col in ('id', 'cluster', 'slurm id', 'state', 'node', 'port', 'folder'):
+                table.add_column(col)
+            for s in sessions.list_sessions():
+                table.add_row(s['id'], s['cluster'], s['job_id'], styled(s['state']),
+                              s.get('node') or '—', str(s['port']), s['folder'] or '~')
+            console.print(table)
+        elif args.action == 'connect':
+            url = sessions.connect(args.id)
+            console.print(f"[green]✔[/green] open [cyan]{url}[/cyan] · password "
+                          f"[bold]{sessions.password_for(args.id) or '(see catena session start)'}[/bold]")
+            if url.startswith('http://127.0.0.1'):
+                console.print('[dim]ssh tunnel open; Ctrl-C closes it[/dim]')
+                try:
+                    while True:
+                        time.sleep(3600)
+                except KeyboardInterrupt:
+                    pass
+        elif args.action == 'stop':
+            sessions.stop_session(args.id)
+            console.print(f'[green]✔[/green] stopped session {args.id}')
+    except (LookupError, RuntimeError, ValueError) as e:
+        console.print(f'[bold red]✖ {str(e).strip(chr(34))}[/bold red]')
+        return 1
+    return 0
+
+
 def cmd_version(args) -> int:
     console.print(f'catena [bold]{__version__}[/bold]')
     return 0
@@ -515,6 +594,38 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument('--follow', '-f', action='store_true', help='keep printing until the job ends')
     p.add_argument('--poll', type=float, default=2.0)
     p.set_defaults(func=cmd_logs)
+
+    p = sub.add_parser('monitor', parents=[common], help='interactive terminal monitor of a run')
+    p.add_argument('run', nargs='?', default='latest', help="run id, prefix or 'latest' (default)")
+    p.add_argument('--poll', type=float, default=5.0, help='seconds between cluster polls')
+    p.set_defaults(func=cmd_monitor)
+
+    p = sub.add_parser('serve', parents=[common], help='run the HTTP API (catena-app, VS Code, other tools)')
+    p.add_argument('--host', default='127.0.0.1')
+    p.add_argument('--port', type=int, default=8765)
+    p.add_argument('--token', default=None, help='bearer token (default: a new random one)')
+    p.add_argument('--no-auth', action='store_true', help='no token (local testing only)')
+    p.add_argument('--poll', type=float, default=5.0, help='seconds between cluster polls for live updates')
+    p.add_argument('--cors', action='append', help='allowed browser origin (repeatable)')
+    p.set_defaults(func=cmd_serve)
+
+    p = sub.add_parser('session', parents=[common], help='code-server sessions on the cluster')
+    ssub = p.add_subparsers(dest='action', required=True)
+    q = ssub.add_parser('start', parents=[common], help='start code-server as a Slurm job')
+    q.add_argument('cluster')
+    q.add_argument('--folder', default=None)
+    q.add_argument('--partition', default=None)
+    q.add_argument('--account', default=None)
+    q.add_argument('--cpus', type=int, default=2)
+    q.add_argument('--memory', default='4G')
+    q.add_argument('--hours', type=float, default=4)
+    q.add_argument('--module', action='append', help='module to load (repeatable)')
+    ssub.add_parser('list', parents=[common], help='sessions and their state')
+    for name, help_ in (('connect', 'URL to open (an ssh tunnel for remote profiles)'),
+                        ('stop', 'cancel the session')):
+        q = ssub.add_parser(name, parents=[common], help=help_)
+        q.add_argument('id')
+    p.set_defaults(func=cmd_session)
 
     p = sub.add_parser('lux', parents=[common], help='inspect or seal Lux data objects')
     p.add_argument('action', choices=['inspect', 'seal'])

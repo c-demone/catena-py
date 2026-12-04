@@ -266,7 +266,7 @@ class SlurmJob:
     
     def __str__(self):
         
-        job_sum = self.request.job.dict()
+        job_sum = self.request.job.model_dump()
         job_sum = {k:v for k,v in job_sum.items() if 'environment' not in k}
         job_sum = {k:v for k,v in job_sum.items() if 'name' not in k}
         job_string = ''
@@ -422,7 +422,7 @@ class SlurmJob:
         lists), the script goes inside the job and the environment becomes a
         list of 'KEY=VALUE' strings; see catena.lib.slurm_payload.
         """
-        body = self.request.dict(exclude_unset=True)
+        body = self.request.model_dump(exclude_unset=True)
         version = tuple(int(x) for x in str(self.api_version).split('.'))
         if version >= (0, 0, 39):
             job = body['job']

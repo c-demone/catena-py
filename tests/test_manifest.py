@@ -41,7 +41,7 @@ jobs:
     assert a.env_modules == ['python/3.11']           # catena option from the anchor
     assert a.job.cpus_per_task == 8                    # local wins
     assert a.job.partition == 'short'                  # inherited sbatch option
-    assert a.job.dict(exclude_unset=True).get('env_modules') is None  # kept out of sbatch
+    assert a.job.model_dump(exclude_unset=True).get('env_modules') is None  # kept out of sbatch
 
 
 def test_include_constructor(tmp_path):

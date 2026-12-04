@@ -32,7 +32,7 @@ jobs:
       - name: Install
         run: |
           python -m pip install --upgrade pip
-          pip install -e ".[lux]" pytest pandas
+          pip install -e ".[all]" pytest pandas httpx
       - name: Test
         run: pytest -q
 
@@ -53,6 +53,27 @@ jobs:
           python -m venv /tmp/wheel-env
           /tmp/wheel-env/bin/pip install dist/*.whl
           /tmp/wheel-env/bin/catena version
+
+  # The TypeScript client: generated types match the API, and it type-checks.
+  typescript:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Regenerate the types from the API
+        run: |
+          pip install -e ".[serve]"
+          scripts/gen_ts_client.sh
+          git diff --exit-code -- clients/typescript || {
+            echo "::error::clients/typescript is out of date: run scripts/gen_ts_client.sh"; exit 1; }
+      - name: Type-check
+        working-directory: clients/typescript
+        run: npm ci && npx tsc -p . --noEmit
 
   # Starts dev/slurm and runs the example pipeline in it, then again from
   # outside with a remote profile: on Slurm 23.11 (API v0.0.40) and 25.11

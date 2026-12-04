@@ -378,7 +378,7 @@ class Manifest:
             env_extra.update(self.lux_env(jobdef))
 
             # only what the manifest set: model defaults would send invalid values
-            opts = jobdef.job.dict(exclude_unset=True, exclude_none=True) if jobdef.job else {}
+            opts = jobdef.job.model_dump(exclude_unset=True, exclude_none=True) if jobdef.job else {}
             opts.pop('name', None)
 
             if self.remote:

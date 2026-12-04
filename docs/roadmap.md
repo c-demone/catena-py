@@ -1,7 +1,7 @@
 # catena — Roadmap
 
-> **Current status:** v0.4.0 released
-> **Next up:** v0.5.0 — `catena serve`, the HTTP API
+> **Current status:** v0.5.0 complete, in review (branch `v0.5.0`)
+> **Next up:** v0.6.0 — enterprise server; or the apps (VS Code extension, catena-app), which can start now
 > **Goal:** v1.0.0 — a stable backend that the catena UI and other tools build on
 > **Last updated:** 2026-12-03 (apps, code-server, development workflow)
 
@@ -22,8 +22,8 @@ The UI (`catena-app`) and Lux (Rust) are separate projects with their own roadma
 | **v0.2.0** | Docker test cluster (2 CPUs / 2 GB), real slurmrestd run, request fixes, `catena check`, CI/CD and release workflow | ✅ Released |
 | **v0.3.0** | Remote and multi-cluster: credential providers, modules on the compute node, scripts local or on the cluster | ✅ Released |
 | **v0.4.0** | Run store and observability: event history, job details, accounting, logs, in-job events | ✅ Released |
-| **v0.5.0** | `catena serve`: HTTP API with everything the job monitor needs, live updates; `catena monitor` terminal UI | ⏭ Next |
-| **v0.6.0** | Enterprise server (commercial edition): the multi-user `catena serve` behind the web app: OIDC/SSO sign-in, per-user credentials, Postgres, container image | Planned |
+| **v0.5.0** | `catena serve`: HTTP API with everything the job monitor needs, live updates; `catena monitor` terminal UI | ✅ Done, in review |
+| **v0.6.0** | Enterprise server (commercial edition): the multi-user `catena serve` behind the web app: OIDC/SSO sign-in, per-user credentials, Postgres, container image | ⏭ Next |
 | **v0.7.0** | Day-to-day operations: cancel a run, retry from the failed step, run one node with stored upstream outputs, local executor, timeouts and retries, Slurm job arrays | Planned |
 | **v0.8.0** | Switch to the Rust Lux (required for 1.0): code snapshots staged on the cluster, output samples fetched to your machine | Waits for Lux core |
 | **v0.9.0** | Release candidate: real-cluster test run, security review, complete docs, PyPI | Planned |
@@ -100,22 +100,25 @@ cluster.
       `catena show RUN` (timeline and resource summary)
 - [x] Migrate existing `~/.catena/runs/*.json` records into the store
 
-## v0.5.0 — `catena serve` (HTTP API)
+## v0.5.0 — `catena serve` (HTTP API) ✅
 
-- [ ] Move to pydantic v2
-- [ ] FastAPI app; OpenAPI schema; generated TypeScript client for the UI
-- [ ] Manifests: validate, plan, convert YAML ⇄ the UI's graph JSON (round trip)
-- [ ] Runs: submit, list, detail, cancel
-- [ ] Monitor endpoints: DAG with live states, timeline (Gantt data), job detail,
+- [x] Move to pydantic v2
+- [x] FastAPI app; OpenAPI schema; generated TypeScript client for the UI
+      (`clients/typescript`, kept in sync by CI)
+- [x] Manifests: validate, plan, convert YAML ⇄ the UI's graph JSON (round trip)
+- [x] Runs: submit, list, detail, cancel
+- [x] Monitor endpoints: DAG with live states, timeline (Gantt data), job detail,
       events, logs (with follow), resource metrics, Lux outputs with schema and row
       preview, cluster and partition info
-- [ ] Live updates over server-sent events (state changes, log lines, events)
-- [ ] Desktop mode: local only, SQLite, credentials in the OS keychain
-- [ ] `catena monitor`: interactive terminal monitor (Textual) on the same data: runs,
-      live job states and timeline, job details and resource use, log and event panes
-- [ ] Code-server sessions on the cluster: start, stop and proxy a code-server Slurm job
-      (for working next to the data; the default is code-server on your own machine)
-- [ ] Tests against the fake cluster; API reference in the docs
+- [x] Live updates over server-sent events (state changes, log lines, events)
+- [x] Desktop mode: local only, token in `~/.catena/serve.json`, SQLite, credentials
+      in the OS keychain
+- [x] `catena monitor`: interactive terminal monitor (Textual) in the design-system
+      colours: live job states and timeline, job details and resource use, logs, events
+- [x] Code-server sessions on the cluster: start, stop and connect (direct on the
+      cluster network, or an ssh tunnel); an in-browser proxy through `catena serve`
+      moves to catena-app
+- [x] Tests against the fake cluster; API reference in the docs
 
 ## v0.6.0 — Enterprise server (commercial edition)
 
