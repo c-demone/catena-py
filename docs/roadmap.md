@@ -1,9 +1,9 @@
 # catena — Roadmap
 
-> **Current status:** v0.4.0 complete, in review (branch `v0.4.0`)
+> **Current status:** v0.4.0 released
 > **Next up:** v0.5.0 — `catena serve`, the HTTP API
 > **Goal:** v1.0.0 — a stable backend that the catena UI and other tools build on
-> **Last updated:** 2026-12-02 (v0.2.0 test cluster)
+> **Last updated:** 2026-12-03 (apps, code-server, development workflow)
 
 catena-py is the backend: everything the UI shows comes from here. A rule that runs
 through every release below: **all state, events, logs, metrics and data about a run
@@ -21,15 +21,17 @@ The UI (`catena-app`) and Lux (Rust) are separate projects with their own roadma
 | **v0.1.0** | DAG pipelines on Slurm, Lux hand-off (Python reference), rich CLI, 69 tests, docs and development guide | ✅ Released |
 | **v0.2.0** | Docker test cluster (2 CPUs / 2 GB), real slurmrestd run, request fixes, `catena check`, CI/CD and release workflow | ✅ Released |
 | **v0.3.0** | Remote and multi-cluster: credential providers, modules on the compute node, scripts local or on the cluster | ✅ Released |
-| **v0.4.0** | Run store and observability: event history, job details, accounting, logs, in-job events | ✅ Done, in review |
-| **v0.5.0** | `catena serve`: HTTP API with everything the job monitor needs, live updates | ⏭ Next |
-| **v0.6.0** | Enterprise web app (commercial edition): OIDC/SSO sign-in, multi-user, Postgres, container image | Planned |
-| **v0.7.0** | Day-to-day operations: cancel a run, retry from the failed step, timeouts and retries, Slurm job arrays | Planned |
-| **v0.8.0** | Switch to the Rust Lux (required for 1.0) | Waits for Lux core |
+| **v0.4.0** | Run store and observability: event history, job details, accounting, logs, in-job events | ✅ Released |
+| **v0.5.0** | `catena serve`: HTTP API with everything the job monitor needs, live updates; `catena monitor` terminal UI | ⏭ Next |
+| **v0.6.0** | Enterprise server (commercial edition): the multi-user `catena serve` behind the web app: OIDC/SSO sign-in, per-user credentials, Postgres, container image | Planned |
+| **v0.7.0** | Day-to-day operations: cancel a run, retry from the failed step, run one node with stored upstream outputs, local executor, timeouts and retries, Slurm job arrays | Planned |
+| **v0.8.0** | Switch to the Rust Lux (required for 1.0): code snapshots staged on the cluster, output samples fetched to your machine | Waits for Lux core |
 | **v0.9.0** | Release candidate: real-cluster test run, security review, complete docs, PyPI | Planned |
 | **v1.0.0** | Stable: API v1 frozen, on PyPI, docs deployed | Goal |
 
-After 1.0: Kubernetes executor (v1.x), and the UI built on the v0.5.0 API.
+The apps are separate projects that build on `catena serve` and can start as soon as
+v0.5.0 is out, without waiting for 1.0: the **catena VS Code extension** and
+**catena-app** (after the Rubix canvas package). After 1.0: the Kubernetes executor.
 
 ---
 
@@ -109,9 +111,16 @@ cluster.
       preview, cluster and partition info
 - [ ] Live updates over server-sent events (state changes, log lines, events)
 - [ ] Desktop mode: local only, SQLite, credentials in the OS keychain
+- [ ] `catena monitor`: interactive terminal monitor (Textual) on the same data: runs,
+      live job states and timeline, job details and resource use, log and event panes
+- [ ] Code-server sessions on the cluster: start, stop and proxy a code-server Slurm job
+      (for working next to the data; the default is code-server on your own machine)
 - [ ] Tests against the fake cluster; API reference in the docs
 
-## v0.6.0 — Enterprise web app (commercial edition)
+## v0.6.0 — Enterprise server (commercial edition)
+
+The multi-user `catena serve` that the hosted web app runs on. The web UI itself is
+catena-app's, served in the browser.
 
 - [ ] `oidc` provider end to end (Entra ID or Keycloak)
 - [ ] Users, per-user cluster credentials stored encrypted
@@ -122,6 +131,9 @@ cluster.
 
 - [ ] Cancel a whole run
 - [ ] Retry a run from its failed step, reusing completed outputs
+- [ ] Run one node (or a sub-graph) with its upstream outputs taken from an earlier run:
+      the inner loop when developing a DAG node
+- [ ] Local executor: run a node on your own machine against a sample of its inputs
 - [ ] Per-job timeouts and automatic retries
 - [ ] Slurm job arrays (for parameter sweeps), shown as one node with per-task states in the monitor
 - [ ] Container jobs on Slurm: `runtime.image` run through Apptainer (your own image; the driver wraps `apptainer exec`)
@@ -134,6 +146,8 @@ Required for 1.0: catena 1.0 ships with the Rust Lux, so 1.0 waits for Lux core 
 - [ ] Depend on the `lux` package; remove `src/lux`
 - [ ] Job driver calls the `lux` binary to seal outputs
 - [ ] Code delivery through Lux: the project folder is snapshotted into Lux per run (content-addressed) and staged before the job starts, so code no longer has to be on the cluster; each run records the code it ran
+- [ ] Fetch a sample (first rows, or a slice) of a Lux output to your machine, for the local
+      executor and previews
 - [ ] Conformance tests shared with the Lux repository
 
 ## v0.9.0 — Release candidate
@@ -151,14 +165,29 @@ Required for 1.0: catena 1.0 ships with the Rust Lux, so 1.0 waits for Lux core 
 
 ---
 
+## Apps (separate repositories, on the v0.5.0 API)
+
+Every client talks to the same backend: the CLI and `catena monitor` use the library or
+`catena serve`; the VS Code extension and catena-app talk to `catena serve`. catena-app
+starts its own local `catena serve`, the way Rubix starts `rubixd`; the enterprise web app
+is the same server hosted for many users (v0.6.0).
+
+- **catena VS Code extension**: DAG view of a manifest, each node linked to its script,
+  run node / run DAG, the run monitor, logs, a Lux browser. Works in code-server and in
+  desktop VS Code. Can start right after v0.5.0.
+- **catena-app** (desktop and web): the visual DAG editor on the shared Rubix canvas
+  package, the job monitor, a Lux file explorer, and **code-server built in**: write any
+  language with VS Code extensions (from Open VSX) next to the DAG; clicking a node opens
+  its code. Code-server runs on your machine by default; catena and Lux handle job
+  submission and moving code and data to the cluster. Starts when the canvas package is
+  ready.
+
 ## After 1.0
 
 - **Kubernetes executor** (v1.x): one Kubernetes Job per task, catena drives the DAG,
   Lux data through object storage; the same manifest runs on Slurm or AKS. Every job is a
   container: a startup container injects the static job driver, code and data arrive through
   `lux-csi`, images come from the user's CI (optional `build:` later)
-- **catena-app** (separate repo): the visual editor, job monitor and a Lux file explorer on the v0.5.0 API,
-  sharing its canvas with Rubix
 - **Rubix link**: deploy a cluster and open it in catena
 
 ## Decided
@@ -174,5 +203,10 @@ Required for 1.0: catena 1.0 ships with the Rust Lux, so 1.0 waits for Lux core 
 - Cluster profiles: admin-managed system config, overridable per user.
 - The shared UI package with Rubix is themeable; each app keeps its own look.
 - catena 1.0 ships with the Rust Lux.
+- `catena serve` is the one backend; the CLI, `catena monitor`, the VS Code extension and
+  catena-app are clients of it.
+- catena-app embeds code-server (Open VSX extensions), running locally by default; a
+  code-server session on the cluster is optional. Microsoft's Remote-SSH isn't available
+  in code-server; the open-source alternative is an escape hatch, not the main workflow.
 - Every piece of run data is available through catena-py, so the UI can be a full
   job monitor.
