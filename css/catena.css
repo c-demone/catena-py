@@ -1,0 +1,134 @@
+/* catena brand theme for Material for MkDocs
+   colours come from the logo: navy #213C5E, red #C00000, coral #FC3A31, cyan #18C3EF */
+
+:root {
+  --catena-navy: #213c5e;
+  --catena-navy-light: #3b6496;
+  --catena-red: #c00000;
+  --catena-coral: #fc3a31;
+  --catena-cyan: #18c3ef;
+}
+
+/* ---------- light ---------- */
+[data-md-color-scheme="default"] {
+  --md-primary-fg-color: var(--catena-navy);
+  --md-primary-fg-color--light: var(--catena-navy-light);
+  --md-primary-fg-color--dark: #172a44;
+  --md-accent-fg-color: #0a9fc7;
+  --md-accent-fg-color--transparent: rgba(24, 195, 239, .1);
+  --md-typeset-a-color: #0a7396;
+}
+
+/* ---------- dark (matches the Rubix/Catena app background) ---------- */
+[data-md-color-scheme="slate"] {
+  --md-hue: 215;
+  --md-default-bg-color: #0a0c10;
+  --md-default-bg-color--light: #10141b;
+  --md-code-bg-color: #11161e;
+  --md-footer-bg-color: #06080b;
+  --md-footer-bg-color--dark: #040507;
+  --md-primary-fg-color: #0f1622;
+  --md-primary-fg-color--light: var(--catena-navy-light);
+  --md-primary-fg-color--dark: #06080b;
+  --md-accent-fg-color: var(--catena-cyan);
+  --md-accent-fg-color--transparent: rgba(24, 195, 239, .12);
+  --md-typeset-a-color: #4fd3f5;
+}
+
+[data-md-color-scheme="slate"] .md-header,
+[data-md-color-scheme="slate"] .md-tabs {
+  background-color: #0f1622;
+  border-bottom: 1px solid #1e2530;
+}
+
+/* thin brand stripe under the header: the four strand colours */
+.md-header::after {
+  content: "";
+  position: absolute;
+  left: 0; right: 0; bottom: -3px;
+  height: 3px;
+  background: linear-gradient(90deg, var(--catena-coral) 0 25%, var(--catena-navy-light) 25% 50%,
+                                     var(--catena-red) 50% 75%, var(--catena-cyan) 75% 100%);
+}
+.md-header--shadow::after { bottom: -3px; }
+
+.md-header__button.md-logo img { height: 1.6rem; }
+
+/* ---------- typography ---------- */
+.md-typeset h1 { font-weight: 700; letter-spacing: -.01em; }
+.md-typeset h2 { font-weight: 600; border-bottom: 1px solid var(--md-default-fg-color--lightest); padding-bottom: .2em; }
+.md-typeset code { border-radius: 4px; }
+.md-typeset table:not([class]) { font-size: .72rem; }
+.md-typeset table:not([class]) th { background: var(--md-accent-fg-color--transparent); }
+
+/* ---------- home page hero ---------- */
+.catena-hero {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  padding: 1.5rem 0 1rem;
+}
+.catena-hero img.catena-hero__logo { width: min(380px, 80%); margin-bottom: .5rem; }
+.catena-hero__tagline {
+  font-size: 1.15rem;
+  font-weight: 500;
+  max-width: 34rem;
+  margin: .2rem 0 1.2rem;
+  color: var(--md-default-fg-color--light);
+}
+.catena-hero .md-button { margin: .25rem; }
+.md-typeset .md-button--primary {
+  background-color: var(--catena-navy);
+  border-color: var(--catena-navy);
+}
+[data-md-color-scheme="slate"] .md-typeset .md-button--primary {
+  background-color: var(--catena-cyan);
+  border-color: var(--catena-cyan);
+  color: #06080b;
+}
+.md-typeset .md-button--primary:hover { filter: brightness(1.1); }
+
+/* feature cards: give each a strand colour on the left */
+.md-typeset .grid.cards > ul > li,
+.md-typeset .grid.cards > ol > li { border-left: 3px solid var(--catena-cyan); }
+.md-typeset .grid.cards > ul > li:nth-child(4n+1) { border-left-color: var(--catena-coral); }
+.md-typeset .grid.cards > ul > li:nth-child(4n+2) { border-left-color: var(--catena-navy-light); }
+.md-typeset .grid.cards > ul > li:nth-child(4n+3) { border-left-color: var(--catena-red); }
+.catena-hero h1 {
+  position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0);
+}
+
+/* headings in the main text colour rather than Material's lighter grey */
+.md-typeset h1 { color: var(--md-default-fg-color); }
+
+/* secondary buttons readable on the dark background */
+[data-md-color-scheme="slate"] .md-typeset .md-button:not(.md-button--primary) {
+  color: var(--md-default-fg-color);
+  border-color: var(--md-default-fg-color--lighter);
+}
+[data-md-color-scheme="slate"] .md-typeset .md-button:not(.md-button--primary):hover {
+  color: var(--catena-cyan);
+  border-color: var(--catena-cyan);
+}
+
+/* feature cards two per row on wide screens */
+@media screen and (min-width: 45em) {
+  .md-typeset .grid.cards { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+
+/* keep commands in reference tables on one line */
+.md-typeset table:not([class]) td:first-child code { white-space: nowrap; }
+
+/* mermaid diagrams centred, in brand colours */
+.md-typeset .mermaid { text-align: center; margin: 1.5em 0; }
+:root {
+  --md-mermaid-node-bg-color: rgba(24, 195, 239, .08);
+  --md-mermaid-node-fg-color: var(--md-default-fg-color);
+  --md-mermaid-edge-color: var(--catena-navy-light);
+  --md-mermaid-label-bg-color: var(--md-default-bg-color);
+  --md-mermaid-label-fg-color: var(--md-default-fg-color);
+}
+.md-typeset .mermaid .node rect,
+.md-typeset .mermaid .node polygon,
+.md-typeset .mermaid .node path { stroke: var(--catena-cyan) !important; }
