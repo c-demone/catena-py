@@ -10,6 +10,7 @@ catena command line interface.
     catena show   RUN                      timeline, details, resource use
     catena events RUN [--job J]            everything that happened
     catena logs   RUN JOB [--err] [-f]     a job's output
+    catena monitor [RUN]                   interactive terminal monitor
     catena serve  [--port 8765]            the HTTP API for catena-app and other tools
     catena session start|list|connect|stop code-server on the cluster
     catena lux inspect PATH                show a Lux object's manifest
@@ -455,6 +456,21 @@ def cmd_logout(args) -> int:
     return 0
 
 
+def cmd_monitor(args) -> int:
+    try:
+        from .tui import run_monitor
+    except ImportError:
+        console.print('[bold red]✖ catena monitor needs the monitor extra:[/bold red] '
+                      'pip install "catena[monitor]"')
+        return 1
+    from .runs import RunNotFound
+    try:
+        return run_monitor(args.run, poll=args.poll)
+    except RunNotFound as e:
+        console.print(f'[bold red]✖ {e}[/bold red]')
+        return 1
+
+
 def cmd_serve(args) -> int:
     try:
         import uvicorn
@@ -578,6 +594,11 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument('--follow', '-f', action='store_true', help='keep printing until the job ends')
     p.add_argument('--poll', type=float, default=2.0)
     p.set_defaults(func=cmd_logs)
+
+    p = sub.add_parser('monitor', parents=[common], help='interactive terminal monitor of a run')
+    p.add_argument('run', nargs='?', default='latest', help="run id, prefix or 'latest' (default)")
+    p.add_argument('--poll', type=float, default=5.0, help='seconds between cluster polls')
+    p.set_defaults(func=cmd_monitor)
 
     p = sub.add_parser('serve', parents=[common], help='run the HTTP API (catena-app, VS Code, other tools)')
     p.add_argument('--host', default='127.0.0.1')
