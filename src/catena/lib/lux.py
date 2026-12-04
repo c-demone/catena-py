@@ -55,6 +55,16 @@ EVENT_FUNCTION = r"""catena_event() {
         >> "$dir/${LUX_TASK:-job}.jsonl" 2>/dev/null || true
 }"""
 
+# catena_event payloads (bash double-quoted JSON fragments)
+EV_STARTED = '"\\"host\\":\\"$(hostname)\\",\\"slurm_job_id\\":\\"${SLURM_JOB_ID:-}\\""'
+EV_EXIT = ('"\\"exit_code\\":$rc,\\"seconds\\":$(awk -v a="$catena_t0" -v b="$(date +%s.%N)" '
+           '\'BEGIN{printf "%.3f", b-a}\')"')
+EV_RC = '"\\"exit_code\\":$rc"'
+EV_MISSING = '"\\"output\\":\\"$1\\""'
+EV_SEALED = ('"\\"output\\":\\"$1\\",\\"rows\\":$(sed -n \'s/.*"rows": *\\([0-9]*\\).*/\\1/p\' '
+             '"$2/_lux.json" | head -1 | grep . || echo null),\\"bytes\\":$(du -sb "$2" '
+             '2>/dev/null | cut -f1 | grep . || echo null)"')
+
 
 def _jfield(key: str, value: str) -> str:
     """A bash-quoted '"key":"value"' fragment for catena_event."""
@@ -100,9 +110,11 @@ def wrap_script(script: str, task: str, outputs: Optional[Dict[str, dict]],
              f"# --- catena driver for task '{task}' ---"]
     ev = (lambda kind, fields='': f'catena_event {kind} {fields}'.rstrip()) if events \
         else (lambda kind, fields='': ':')
+    ev_exit, ev_finished = ev('script_exited', EV_EXIT), ev('finished', EV_RC)
+    ev_missing, ev_sealed = ev('output_missing', EV_MISSING), ev('output_sealed', EV_SEALED)
     if events:
         parts.append(EVENT_FUNCTION)
-        parts.append(ev('started', '"\\"host\\":\\"$(hostname)\\",\\"slurm_job_id\\":\\"${SLURM_JOB_ID:-}\\""'))
+        parts.append(ev('started', EV_STARTED))
 
     for key, value in (exports or {}).items():
         value = str(value)
@@ -131,7 +143,7 @@ chmod +x "$task_script"
 catena_t0="$(date +%s.%N)"
 "$task_script"
 rc=$?
-{ev('script_exited', '"\\"exit_code\\":$rc,\\"seconds\\":$(awk -v a="$catena_t0" -v b="$(date +%s.%N)" \'BEGIN{printf "%.3f", b-a}\')"')}""")
+{ev_exit}""")
 
     if not outputs:
         parts.append(ev('finished', '"\\"exit_code\\":$rc"'))
@@ -142,7 +154,7 @@ rc=$?
         f'lux_finish "{name}" "$LUX_OUT_{name.upper()}" || rc=3'
         for name in outputs
     )
-    parts.append(f"""[ $rc -ne 0 ] && {{ {ev('finished', '"\\"exit_code\\":$rc"')}; exit $rc; }}
+    parts.append(f"""[ $rc -ne 0 ] && {{ {ev_finished}; exit $rc; }}
 
 lux_seal() {{
     if command -v lux >/dev/null 2>&1; then lux seal "$1"; else python3 -m lux seal "$1"; fi
@@ -152,15 +164,15 @@ lux_finish() {{
     if [ ! -f "$2/_lux.json" ]; then
         if [ ! -d "$2" ]; then
             echo "catena: output '$1' was declared but never written ($2)" >&2
-            {ev('output_missing', '"\\"output\\":\\"$1\\""')}
+            {ev_missing}
             return 1
         fi
         lux_seal "$2" >/dev/null || {{ echo "catena: failed to seal output '$1'" >&2; return 1; }}
     fi
-    {ev('output_sealed', '"\\"output\\":\\"$1\\",\\"rows\\":$(sed -n \'s/.*"rows": *\\([0-9]*\\).*/\\1/p\' "$2/_lux.json" | head -1 | grep . || echo null),\\"bytes\\":$(du -sb "$2" 2>/dev/null | cut -f1 | grep . || echo null)"')}
+    {ev_sealed}
 }}
 
 {checks}
-{ev('finished', '"\\"exit_code\\":$rc"')}
+{ev_finished}
 exit $rc""")
     return "\n".join(parts) + "\n"
