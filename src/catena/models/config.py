@@ -28,6 +28,8 @@ class SlurmCluster(BaseModel):
     # CA bundle path) and an optional ssh tunnel ('user@login-node')
     tls_verify: Optional[Union[bool, str]] = True
     ssh_tunnel: Optional[str] = None
+    # reading logs and driver events of remote runs over ssh (default: ssh_tunnel)
+    ssh_files: Optional[str] = None
     # remote mode: a folder on the cluster. When set, catena assumes it does
     # not share the cluster's filesystem: jobs start in work_dir, logs go to
     # log_dir (default work_dir) and Lux data to <work_dir>/lux by default

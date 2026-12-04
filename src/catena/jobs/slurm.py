@@ -246,7 +246,9 @@ class SlurmJob:
         # the bash driver: login shell (remote), modules, env, Lux sealing
         self.script = lux.wrap_script(self.script, self.name, self.outputs,
                                       modules=env_modules, login=remote,
-                                      exports=env_extra if remote else None)
+                                      exports=env_extra if remote else None,
+                                      # jobs of a manifest run report events to the monitor
+                                      events='LUX_RUN' in (env_extra or {}))
 
         # build request
         self.request = SlurmModel(job=self.job_options(environment=self.environment, 

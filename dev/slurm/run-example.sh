@@ -16,3 +16,6 @@ latest="$(ls -td ~/lux/smoke-* | head -1)"
 echo
 echo "report written by the last job:"
 cat "$latest/report/report/report.txt"
+
+echo
+catena show "$(basename "$latest")"

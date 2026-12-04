@@ -34,6 +34,7 @@ clusters:
 | `ssh_tunnel` | — | `user@login-node`: reach slurmrestd through an ssh tunnel ([remote execution](remote.md)) |
 | `work_dir` | — | a folder on the cluster; setting it makes this a **remote** profile ([remote execution](remote.md)) |
 | `log_dir` | `work_dir` | where job logs go for a remote profile (must exist) |
+| `ssh_files` | `ssh_tunnel` | `user@login-node`: read logs and driver events of remote runs over ssh ([job monitor](monitor.md#remote-runs)) |
 
 Pick a profile with `cluster_profile:` in a manifest, or `--cluster` on the command
 line. `name@/path/to/conf.yml` uses a profile from another config file.

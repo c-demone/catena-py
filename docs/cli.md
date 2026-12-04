@@ -9,8 +9,11 @@ Installing catena adds a `catena` command (also available as `python -m catena`)
 | `catena run MANIFEST` | build and submit every job in dependency order |
 | `catena run MANIFEST --wait` | …then show a live table until every job finishes; exits 1 if any job did not complete |
 | `catena run MANIFEST --dry-run` | same as `plan` |
-| `catena status RUN_ID [--watch]` | current Slurm state of each job in a recorded run |
-| `catena runs [--limit N]` | recent runs from `~/.catena/runs/` |
+| `catena status RUN [--watch]` | current state of each job in a recorded run |
+| `catena runs [--limit N]` | recent runs, their status and progress |
+| `catena show RUN` | timeline, nodes, exit codes, CPU time and peak memory ([job monitor](monitor.md)) |
+| `catena events RUN [--job J] [--json]` | everything that happened in a run |
+| `catena logs RUN JOB [--err] [-f]` | a job's stdout or stderr, optionally following it |
 | `catena lux inspect PATH` | print a Lux object's `_lux.json` |
 | `catena lux seal PATH` | seal a directory as a Lux object |
 | `catena check --cluster PROFILE` | test the connection: token, controller ping, and the REST API versions slurmrestd serves |
@@ -54,3 +57,5 @@ $ catena check --cluster dev
 
 If the profile's `api_version` isn't one slurmrestd serves, `check` says so and lists
 the ones it does. Try it on the [test cluster](development/test-cluster.md).
+
+`RUN` is a run id, an unambiguous prefix of one, or `latest`.

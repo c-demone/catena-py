@@ -20,6 +20,7 @@ The suite needs the `lux` extra (pyarrow, polars) and pandas, which the [setup](
 | `test_slurm_payload.py` | conversion to the slurmrestd v0.0.39+ request body: memory and time units, `{set, number}` values, flags, renamed fields |
 | `test_slurmjob.py` | `SlurmJob`: request bodies per API version, command-only jobs, environment allowlist, module isolation, dependency strings, errors, monitoring, shebangs, no token in logs |
 | `test_pipeline.py` | end to end: manifest → jobs → fake Slurm → Lux data on disk → run record; default log paths |
+| `test_monitor.py` | run store, executors (parsing real Slurm 23.11 and 25.11 answers from `tests/data`), `Run` refresh/details/usage/events/logs, driver events, ssh file access, `show`/`events`/`logs`/`runs` |
 | `test_cli.py` | every CLI command and its exit codes, including `catena check` against a mocked slurmrestd |
 
 ## The fake cluster

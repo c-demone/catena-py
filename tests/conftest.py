@@ -29,6 +29,8 @@ class FakeResponse:
         self.ok = 200 <= status < 300
 
     def json(self):
+        if self._payload is None:
+            raise ValueError('not json')
         return self._payload
 
 
@@ -65,23 +67,60 @@ class FakeSlurm:
 
         jobid = self.next_id
         self.next_id += 1
-        record = {'name': job['name'], 'state': 'PENDING', 'body': body}
+        import time as _time
+        record = {'name': job['name'], 'state': 'PENDING', 'body': body,
+                  'submit': _time.time()}
         self.jobs[jobid] = record
 
         if self._deps_ok(job.get('dependency', '')):
             path = self.workdir / f"job-{jobid}.sh"
             path.write_text(script)
             path.chmod(path.stat().st_mode | stat.S_IEXEC)
+            record['start'] = _time.time()
             proc = subprocess.run([str(path)], env=environment, cwd=self.workdir,
                                   capture_output=True, text=True)
             record.update(state='COMPLETED' if proc.returncode == 0 else 'FAILED',
-                          returncode=proc.returncode, stdout=proc.stdout, stderr=proc.stderr)
+                          returncode=proc.returncode, stdout=proc.stdout, stderr=proc.stderr,
+                          end=_time.time())
+            # write the logs where the job asked, like slurmstepd does
+            for key, text in (('standard_output', proc.stdout), ('standard_error', proc.stderr)):
+                target = job.get(key)
+                if target and Path(target.replace('%j', str(jobid))).parent.is_dir():
+                    Path(target.replace('%j', str(jobid))).write_text(text)
         return FakeResponse({'job_id': jobid, 'errors': []})
+
+    accounting = True        # False: a cluster without slurmdbd
 
     def get(self, url, headers=None, **kw):
         jobid = int(url.rstrip('/').split('/')[-1])
-        return FakeResponse({'jobs': [{'job_id': jobid,
-                                       'job_state': [self.jobs[jobid]['state']]}]})
+        rec = self.jobs.get(jobid)
+        if rec is None:
+            return FakeResponse({'jobs': [], 'errors': [{'error': 'Invalid job id specified'}]})
+        n = lambda v: {'set': v is not None, 'infinite': False, 'number': int(v or 0)}
+        job = rec['body']['job']
+        if '/slurmdb/' in url:
+            if not self.accounting:
+                return FakeResponse(None, status=404)
+            return FakeResponse({'jobs': [{
+                'job_id': jobid, 'name': rec['name'], 'nodes': 'fake-node',
+                'state': {'current': [rec['state']], 'reason': 'None'},
+                'time': {'submission': int(rec['submit']), 'start': int(rec.get('start', 0)),
+                         'end': int(rec.get('end', 0)), 'elapsed': 1,
+                         'total': {'seconds': 0, 'microseconds': 0}},
+                'exit_code': {'return_code': n(rec.get('returncode')), 'status': ['SUCCESS']},
+                'steps': [{'time': {'total': {'seconds': 1, 'microseconds': 500000}},
+                           'tres': {'requested': {'max': [{'type': 'mem', 'count': 64 * 2**20}]}}}],
+                'stdout_expanded': (job.get('standard_output') or '').replace('%j', str(jobid)),
+            }]})
+        return FakeResponse({'jobs': [{
+            'job_id': jobid, 'name': rec['name'], 'job_state': [rec['state']],
+            'state_reason': 'None', 'partition': 'debug', 'nodes': 'fake-node',
+            'submit_time': n(rec['submit']), 'start_time': n(rec.get('start')),
+            'end_time': n(rec.get('end')),
+            'exit_code': {'return_code': n(rec.get('returncode')), 'signal': {'name': ''}},
+            'standard_output': job.get('standard_output'),
+            'standard_error': job.get('standard_error'),
+            'user_name': 'tester'}]})
 
     def delete(self, url, headers=None, **kw):
         jobid = int(url.rstrip('/').split('/')[-1])
@@ -90,10 +129,12 @@ class FakeSlurm:
 
 
 @pytest.fixture(autouse=True)
-def clean_state(monkeypatch):
+def clean_state(monkeypatch, tmp_path_factory):
     """Reset module-level state that leaks between tests."""
     credentials.reset()
     connection.reset()
+    # the run store goes to a temporary folder, never ~/.catena
+    monkeypatch.setenv('CATENA_HOME', str(tmp_path_factory.mktemp('catena-home')))
     for key in [k for k in os.environ if k.startswith('CATENA_TOKEN_')] + ['SLURM_JWT']:
         monkeypatch.delenv(key, raising=False)
     SlurmJob._state = {}
@@ -136,7 +177,6 @@ def fake_cluster(tmp_path, monkeypatch):
     monkeypatch.setattr(slurm_module.requests, 'post', fake.post)
     monkeypatch.setattr(slurm_module.requests, 'get', fake.get)
     monkeypatch.setattr(slurm_module.requests, 'delete', fake.delete)
-    monkeypatch.setattr('catena.jobs.factory.RUNS_DIR', tmp_path / 'runs')
 
     fake.config = config
     fake.tmp = tmp_path

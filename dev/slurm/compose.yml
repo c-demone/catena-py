@@ -30,6 +30,7 @@ services:
       SLURM_MEMORY_MB: "1536"
       SLURM_REST_PORT: "6820"
       CATENA_SETUP: "1"          # install catena from /data on start (set 0 to skip)
+      SLURM_ACCOUNTING: "${SLURM_ACCOUNTING:-1}"   # slurmdbd + MariaDB (0: none, ~150 MB less)
     volumes:
       - ../..:/data              # this repository
       - catena-home:/home/catena # runs, Lux data, ~/.catena

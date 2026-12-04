@@ -7,6 +7,9 @@ catena command line interface.
     catena run    MANIFEST [--wait]        submit in dependency order
     catena status RUN_ID [--watch]         states of a recorded run
     catena runs                            recent runs
+    catena show   RUN                      timeline, details, resource use
+    catena events RUN [--job J]            everything that happened
+    catena logs   RUN JOB [--err] [-f]     a job's output
     catena lux inspect PATH                show a Lux object's manifest
     catena check --cluster PROFILE         test a cluster connection and API version
     catena login PROFILE                   store a Slurm token in the OS keychain
@@ -154,64 +157,196 @@ def cmd_run(args) -> int:
         console.print(f'[dim]follow with:[/dim] catena status {manifest.run_id} --watch')
         return 0
 
-    jobs = manifest.jobs
+    run = manifest.run
 
     def poll(states):
-        jobs.poll(states)
-        return states, jobs.done(states)
+        states = run.refresh()
+        return states, run.done
 
-    return summarize(watch(record['jobs'], poll, title, args.poll))
+    states = summarize(watch(record['jobs'], poll, title, args.poll))
+    console.print(f'[dim]details:[/dim] catena show {manifest.run_id}')
+    return states
 
 
-def load_record(run: str) -> dict:
-    from .jobs.factory import RUNS_DIR
-    path = Path(run)
-    if not path.is_file():
-        path = RUNS_DIR / f'{run}.json'
-    if not path.is_file():
-        raise FileNotFoundError(f'no recorded run {run!r} (looked in {RUNS_DIR})')
-    return json.loads(path.read_text())
+def load_run(ref: str):
+    from .runs import Run
+    return Run.load(ref)
 
 
 def cmd_status(args) -> int:
-    from .jobs.slurm import SlurmJob
-    from .lib.slurmrest import SlurmREST
+    from .runs import RunNotFound
     try:
-        record = load_record(args.run)
-    except FileNotFoundError as e:
+        run = load_run(args.run)
+    except RunNotFound as e:
         console.print(f'[bold red]✖ {e}[/bold red]')
         return 1
-
-    client = SlurmREST(record['profile'])
-    rows = [r for r in record['jobs'] if r.get('jobid')]
-    title = f"catena status · {record['run_id']}"
+    rows = [j.row for j in run.jobs if j.jobid is not None]
+    title = f"catena status · {run.run_id}"
 
     def poll(states):
-        for r in rows:
-            if states.get(r['name']) not in SlurmJob.FINAL_STATES:
-                states[r['name']] = client.job_state(r['jobid'])
-        return states, all(states.get(r['name']) in SlurmJob.FINAL_STATES for r in rows)
+        try:
+            states = run.refresh()
+        except Exception as e:
+            console.print(f'[bold red]✖ {e}[/bold red]')
+            return states, True
+        return states, run.done
 
     if args.watch:
         return summarize(watch(rows, poll, title, args.poll))
     states, _ = poll({})
-    console.print(jobs_table(rows, states, title))
+    console.print(jobs_table([j.row for j in run.jobs if j.jobid is not None], states, title))
     return 0
 
 
+def _when(ts) -> str:
+    return time.strftime('%Y-%m-%d %H:%M:%S', time.localtime(ts)) if ts else '—'
+
+
+def _dur(seconds) -> str:
+    if seconds is None:
+        return '[dim]—[/dim]'
+    seconds = int(round(seconds))
+    if seconds < 60:
+        return f'{seconds}s'
+    if seconds < 3600:
+        return f'{seconds // 60}m{seconds % 60:02d}s'
+    return f'{seconds // 3600}h{(seconds % 3600) // 60:02d}m'
+
+
 def cmd_runs(args) -> int:
-    from .jobs.factory import RUNS_DIR
-    files = sorted(RUNS_DIR.glob('*.json'), key=lambda p: p.stat().st_mtime, reverse=True)
+    from .store import open_store
+    runs = open_store().list_runs(args.limit)
     table = Table(title='recent catena runs', box=box.SIMPLE_HEAVY, title_justify='left')
     table.add_column('run id', style='bold')
     table.add_column('submitted')
+    table.add_column('status')
     table.add_column('jobs', justify='right')
+    table.add_column('cluster')
     table.add_column('manifest')
-    for f in files[:args.limit]:
-        r = json.loads(f.read_text())
-        table.add_row(r['run_id'], r.get('submitted', ''), str(len(r.get('jobs', []))),
-                      r.get('manifest', ''))
-    console.print(table if files else '[dim]no runs recorded yet[/dim]')
+    for r in runs:
+        table.add_row(r['run_id'], _when(r['submitted']),
+                      styled(r['status']) if r['status'] != 'UNKNOWN' else '[dim]not checked[/dim]',
+                      f"{r['completed'] or 0}/{r['job_count']}",
+                      (r['cluster_profile'] or '') + (' (remote)' if r['remote'] else ''),
+                      r['manifest'] or '')
+    console.print(table if runs else '[dim]no runs recorded yet[/dim]')
+    return 0
+
+
+def _bar(start, end, t0, t1, width=30, style='cyan') -> str:
+    if not (start and t0 and t1 and t1 > t0):
+        return ''
+    end = end or time.time()
+    a = min(int((start - t0) / (t1 - t0) * width), width - 1)
+    b = max(a + 1, int((end - t0) / (t1 - t0) * width))
+    return ' ' * a + f'[{style}]' + '█' * min(b - a, width - a) + f'[/{style}]'
+
+
+def cmd_show(args) -> int:
+    from .runs import RunNotFound
+    try:
+        run = load_run(args.run)
+        if not args.no_refresh:
+            run.refresh()
+    except RunNotFound as e:
+        console.print(f'[bold red]✖ {e}[/bold red]')
+        return 1
+    except Exception as e:
+        console.print(f'[yellow]! could not refresh from the cluster: {e}[/yellow]')
+    rows = run.timeline()
+    r = run.record
+    starts = [x['submitted'] for x in rows if x['submitted']]
+    ends = [x['ended'] or time.time() for x in rows if x['started']]
+    t0, t1 = (min(starts), max(ends)) if starts and ends else (None, None)
+
+    console.print(Panel.fit(
+        f"run [bold]{run.run_id}[/bold] · {styled(run.status)} · cluster "
+        f"[bold]{r['cluster_profile']}[/bold]{' (remote)' if r['remote'] else ''}\n"
+        f"submitted {_when(r['submitted'])}"
+        + (f" · finished {_when(r['finished'])} · took {_dur(r['finished'] - r['submitted'])}"
+           if r.get('finished') else '')
+        + f"\nmanifest [dim]{r['manifest']}[/dim]\ndata [cyan]{r['lux_root'].rstrip('/')}/{run.run_id}[/cyan]",
+        border_style='green' if run.status == 'COMPLETED' else
+        'red' if run.status == 'FAILED' else 'cyan'))
+
+    table = Table(box=box.SIMPLE_HEAVY, title='timeline', title_justify='left')
+    for col, kw in [('job', {'style': 'bold'}), ('state', {}), ('node', {}),
+                    ('queued', {'justify': 'right'}), ('ran', {'justify': 'right'}),
+                    ('exit', {'justify': 'right'}), ('cpu', {'justify': 'right'}),
+                    ('peak mem', {'justify': 'right'}), ('', {})]:
+        table.add_column(col, **kw)
+    for x in rows:
+        style = STATE_STYLE.get(x['state'] or '', 'cyan').replace('bold ', '')
+        table.add_row(x['job'], styled(x['state']), x['nodes'] or '[dim]—[/dim]',
+                      _dur(x['queued_seconds']), _dur(x['run_seconds']),
+                      '[dim]—[/dim]' if x['exit_code'] is None else str(x['exit_code']),
+                      _dur(x['cpu_seconds']) if x['cpu_seconds'] is not None else '[dim]—[/dim]',
+                      f"{x['peak_memory_mb']:.0f} MB" if x['peak_memory_mb'] else '[dim]—[/dim]',
+                      _bar(x['started'], x['ended'], t0, t1, style=style))
+    console.print(table)
+    cpu = [x['cpu_seconds'] for x in rows if x['cpu_seconds'] is not None]
+    if cpu:
+        console.print(f'[dim]cpu time, all jobs:[/dim] {_dur(sum(cpu))}')
+    else:
+        console.print('[dim]resource use appears once Slurm accounting (slurmdbd) has the jobs[/dim]')
+    return 0
+
+
+def cmd_events(args) -> int:
+    from .runs import RunNotFound
+    try:
+        run = load_run(args.run)
+        if not args.no_refresh:
+            run.refresh()
+    except RunNotFound as e:
+        console.print(f'[bold red]✖ {e}[/bold red]')
+        return 1
+    except Exception as e:
+        console.print(f'[yellow]! could not refresh from the cluster: {e}[/yellow]')
+    events = run.events(args.job)
+    if args.json:
+        for e in events:
+            print(json.dumps(e))
+        return 0
+    table = Table(title=f'events · {run.run_id}', box=box.SIMPLE_HEAVY, title_justify='left')
+    table.add_column('time')
+    table.add_column('job', style='bold')
+    table.add_column('event')
+    table.add_column('from', style='dim')
+    table.add_column('details')
+    for e in events:
+        data = e['data'] or {}
+        if e['kind'] == 'state_changed':
+            text = f"{styled(data.get('from'))} → {styled(data.get('to'))}"
+        else:
+            text = ', '.join(f'{k}={v}' for k, v in data.items() if v not in (None, '', []))
+        table.add_row(time.strftime('%H:%M:%S', time.localtime(e['ts'])) +
+                      f".{int((e['ts'] % 1) * 1000):03d}",
+                      e['job'] or '[dim]run[/dim]', e['kind'], e['source'], text)
+    console.print(table)
+    return 0
+
+
+def cmd_logs(args) -> int:
+    from .runs import RunNotFound
+    from .lib.files import FileAccessError
+    stream = 'err' if args.err else 'out'
+    try:
+        run = load_run(args.run)
+        job = run.job(args.job)
+        if args.follow:
+            for chunk in job.follow(stream, poll=args.poll):
+                sys.stdout.write(chunk)
+                sys.stdout.flush()
+            return 0
+        text = job.logs(stream)
+    except (RunNotFound, KeyError, FileAccessError) as e:
+        console.print(f'[bold red]✖ {str(e).strip(chr(34))}[/bold red]')
+        return 1
+    if text is None:
+        console.print(f'[yellow]no {stream} log yet[/yellow] [dim]({job.log_path(stream)})[/dim]')
+        return 1
+    sys.stdout.write(text)
     return 0
 
 
@@ -352,7 +487,7 @@ def build_parser() -> argparse.ArgumentParser:
     p.set_defaults(func=cmd_run)
 
     p = sub.add_parser('status', parents=[common], help='show the state of a recorded run')
-    p.add_argument('run', help='run id or path to a run record')
+    p.add_argument('run', help="run id, a unique prefix of it, or 'latest'")
     p.add_argument('--watch', action='store_true')
     p.add_argument('--poll', type=int, default=10)
     p.set_defaults(func=cmd_status)
@@ -360,6 +495,26 @@ def build_parser() -> argparse.ArgumentParser:
     p = sub.add_parser('runs', parents=[common], help='list recent runs')
     p.add_argument('--limit', type=int, default=20)
     p.set_defaults(func=cmd_runs)
+
+    p = sub.add_parser('show', parents=[common], help='timeline, details and resource use of a run')
+    p.add_argument('run', help="run id, a unique prefix of it, or 'latest'")
+    p.add_argument('--no-refresh', action='store_true', help="don't ask the cluster, show what's stored")
+    p.set_defaults(func=cmd_show)
+
+    p = sub.add_parser('events', parents=[common], help='everything that happened in a run')
+    p.add_argument('run')
+    p.add_argument('--job', default=None, help='only this job')
+    p.add_argument('--json', action='store_true', help='one JSON object per line')
+    p.add_argument('--no-refresh', action='store_true')
+    p.set_defaults(func=cmd_events)
+
+    p = sub.add_parser('logs', parents=[common], help="a job's output")
+    p.add_argument('run')
+    p.add_argument('job')
+    p.add_argument('--err', action='store_true', help='stderr instead of stdout')
+    p.add_argument('--follow', '-f', action='store_true', help='keep printing until the job ends')
+    p.add_argument('--poll', type=float, default=2.0)
+    p.set_defaults(func=cmd_logs)
 
     p = sub.add_parser('lux', parents=[common], help='inspect or seal Lux data objects')
     p.add_argument('action', choices=['inspect', 'seal'])

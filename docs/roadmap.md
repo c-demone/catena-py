@@ -1,7 +1,7 @@
 # catena — Roadmap
 
-> **Current status:** v0.3.0 complete, in review (branch `v0.3.0`)
-> **Next up:** v0.4.0 — run store and observability
+> **Current status:** v0.4.0 complete, in review (branch `v0.4.0`)
+> **Next up:** v0.5.0 — `catena serve`, the HTTP API
 > **Goal:** v1.0.0 — a stable backend that the catena UI and other tools build on
 > **Last updated:** 2026-12-02 (v0.2.0 test cluster)
 
@@ -20,9 +20,9 @@ The UI (`catena-app`) and Lux (Rust) are separate projects with their own roadma
 | --- | --- | --- |
 | **v0.1.0** | DAG pipelines on Slurm, Lux hand-off (Python reference), rich CLI, 69 tests, docs and development guide | ✅ Released |
 | **v0.2.0** | Docker test cluster (2 CPUs / 2 GB), real slurmrestd run, request fixes, `catena check`, CI/CD and release workflow | ✅ Released |
-| **v0.3.0** | Remote and multi-cluster: credential providers, modules on the compute node, scripts local or on the cluster | ✅ Done, in review |
-| **v0.4.0** | Run store and observability: event history, job details, accounting, logs, in-job events | ⏭ Next |
-| **v0.5.0** | `catena serve`: HTTP API with everything the job monitor needs, live updates | Planned |
+| **v0.3.0** | Remote and multi-cluster: credential providers, modules on the compute node, scripts local or on the cluster | ✅ Released |
+| **v0.4.0** | Run store and observability: event history, job details, accounting, logs, in-job events | ✅ Done, in review |
+| **v0.5.0** | `catena serve`: HTTP API with everything the job monitor needs, live updates | ⏭ Next |
 | **v0.6.0** | Enterprise web app (commercial edition): OIDC/SSO sign-in, multi-user, Postgres, container image | Planned |
 | **v0.7.0** | Day-to-day operations: cancel a run, retry from the failed step, timeouts and retries, Slurm job arrays | Planned |
 | **v0.8.0** | Switch to the Rust Lux (required for 1.0) | Waits for Lux core |
@@ -76,25 +76,27 @@ After 1.0: Kubernetes executor (v1.x), and the UI built on the v0.5.0 API.
 - [x] Tested from outside the cluster against the Docker test cluster (direct and through an ssh tunnel)
 - [x] Test cluster: Slurm 25.11 (API v0.0.41–v0.0.44) alongside 23.11, both in CI
 
-## v0.4.0 — Run store and observability
+## v0.4.0 — Run store and observability ✅
 
 The data model behind the job monitor. Nothing is kept only in memory or only on the
 cluster.
 
-- [ ] `Executor` interface (submit, state, details, cancel, logs) with Slurm behind it
-- [ ] SQLite run store, event based: run submitted, job submitted, every state change
+- [x] `Executor` interface (state, details, accounting, cancel) with Slurm behind it; submission stays in `SlurmJob` until the Kubernetes executor needs it moved
+- [x] SQLite run store, event based: run submitted, job submitted, every state change
       with a timestamp, run finished
-- [ ] Job details from slurmrestd for every job: submit/start/end times, nodes,
+- [x] Job details from slurmrestd for every job: submit/start/end times, nodes,
       exit code, reason, partition, resources requested
-- [ ] Resource use from Slurm accounting (CPU time, peak memory) where slurmdbd exists
-- [ ] Job driver events, written to `<lux_root>/<run>/_catena/events.jsonl`: started,
+- [x] Resource use from Slurm accounting (CPU time, peak memory) where slurmdbd exists;
+      test cluster runs slurmdbd
+- [x] Job driver events, written to `<lux_root>/<run>/_catena/events/<job>.jsonl`: started,
       modules loaded, script exit code, each output sealed (rows, bytes)
-- [ ] stdout/stderr copied into the run folder by the driver, so logs are readable
-      remotely without cluster file access
-- [ ] Python API: `Run.events()`, `Job.details()`, `Job.logs()`, `Run.timeline()`
-- [ ] CLI: `catena events RUN`, `catena logs RUN JOB [--follow]`,
+- [x] Logs readable from anywhere: read where Slurm writes them, locally or over ssh
+      (`ssh_files`) for remote runs; no copies (slurmrestd can't serve files, so a copy
+      wouldn't be more reachable)
+- [x] Python API: `Run.events()`, `Job.details()`, `Job.logs()`, `Run.timeline()`
+- [x] CLI: `catena events RUN`, `catena logs RUN JOB [--follow]`,
       `catena show RUN` (timeline and resource summary)
-- [ ] Migrate existing `~/.catena/runs/*.json` records into the store
+- [x] Migrate existing `~/.catena/runs/*.json` records into the store
 
 ## v0.5.0 — `catena serve` (HTTP API)
 
