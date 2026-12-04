@@ -66,7 +66,7 @@ flowchart LR
 
 ## Quickstart
 
-📍 Install catena (Python ≥ 3.9). The `lux` extra adds pyarrow and polars for the Lux SDK.
+📍 Install catena (Python ≥ 3.10). The `lux` extra adds pyarrow and polars for the Lux SDK.
 
 <div class="termy">
 

@@ -12,7 +12,7 @@ Everything needed to work on catena itself: setting up, the layout of the code, 
 
 ## <a name="setup"></a>Setup
 
-Requires Python ≥ 3.9 and git. Nothing here needs a Slurm cluster.
+Requires Python ≥ 3.10 and git. Nothing here needs a Slurm cluster.
 
 === "pip"
 
