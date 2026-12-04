@@ -144,3 +144,8 @@ def test_shebang_per_language(tmp_path, filename, shebang):
 def test_token_is_not_logged(make_job, capfd):
     make_job()
     assert 'test-token' not in capfd.readouterr().err
+
+
+def test_manifest_working_directory_wins(make_job):
+    body = make_job(current_directory='/scratch/run').payload()
+    assert body['job']['current_working_directory'] == '/scratch/run'

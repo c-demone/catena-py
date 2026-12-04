@@ -1,6 +1,6 @@
 # catena — Roadmap
 
-> **Current status:** v0.1.0 released (tagged, docs deployed); v0.2.0 complete, in review (branch `v0.2.0`)
+> **Current status:** v0.2.0 released; v0.3.0 in progress (branch `v0.3.0`)
 > **Next up:** v0.3.0 — remote and multi-cluster
 > **Goal:** v1.0.0 — a stable backend that the catena UI and other tools build on
 > **Last updated:** 2026-12-02 (v0.2.0 test cluster)
@@ -19,8 +19,8 @@ The UI (`catena-app`) and Lux (Rust) are separate projects with their own roadma
 | Version | What we accomplish | Status |
 | --- | --- | --- |
 | **v0.1.0** | DAG pipelines on Slurm, Lux hand-off (Python reference), rich CLI, 69 tests, docs and development guide | ✅ Released |
-| **v0.2.0** | Docker test cluster (2 CPUs / 2 GB), real slurmrestd run, request fixes, `catena check`, CI/CD and release workflow | ✅ Done, in review |
-| **v0.3.0** | Remote and multi-cluster: credential providers, modules on the compute node, scripts local or on the cluster | ⏭ Next |
+| **v0.2.0** | Docker test cluster (2 CPUs / 2 GB), real slurmrestd run, request fixes, `catena check`, CI/CD and release workflow | ✅ Released |
+| **v0.3.0** | Remote and multi-cluster: credential providers, modules on the compute node, scripts local or on the cluster | 🚧 In progress |
 | **v0.4.0** | Run store and observability: event history, job details, accounting, logs, in-job events | Planned |
 | **v0.5.0** | `catena serve`: HTTP API with everything the job monitor needs, live updates | Planned |
 | **v0.6.0** | Enterprise web app (commercial edition): OIDC/SSO sign-in, multi-user, Postgres, container image | Planned |
@@ -62,10 +62,12 @@ After 1.0: Kubernetes executor (v1.x), and the UI built on the v0.5.0 API.
 
 ## v0.3.0 — Remote and multi-cluster
 
-- [ ] Pluggable credential providers per cluster profile:
-      `scontrol` (on-cluster), `token` (pre-issued, kept in the OS keychain),
-      `oidc` (sign-in inside the app; slurmrestd trusts the provider);
-      SSH only as an optional plugin
+- [x] Pluggable credential providers per cluster profile: `scontrol`
+      (on-cluster) and `token` (pre-issued, kept in the OS keychain;
+      `catena login` / `logout`)
+- [ ] `oidc` provider (sign-in inside the app; slurmrestd trusts the provider),
+      with the desktop app; SSH only as an optional plugin
+- [x] Python 3.10 minimum; AGPL-3.0 + commercial license, Apache-2.0 for job-side code
 - [ ] Environment modules loaded by the job driver on the compute node
 - [ ] `job_script` local (sent inline) or on the cluster (`cluster:/path`, run in place)
 - [ ] Direct HTTPS to slurmrestd by default; optional SSH tunnel per profile

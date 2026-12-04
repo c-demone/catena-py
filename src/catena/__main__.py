@@ -9,6 +9,8 @@ catena command line interface.
     catena runs                            recent runs
     catena lux inspect PATH                show a Lux object's manifest
     catena check --cluster PROFILE         test a cluster connection and API version
+    catena login PROFILE                   store a Slurm token in the OS keychain
+    catena logout PROFILE                  remove it
     catena version
 """
 import argparse
@@ -225,6 +227,13 @@ def cmd_check(args) -> int:
     except Exception as e:
         console.print(f'[bold red]✖ {e}[/bold red]')
         return 1
+    from .lib.credentials import CredentialError
+    try:
+        cred = client.credentials.credential()
+    except CredentialError as e:
+        console.print(f'[bold red]✖ {e}[/bold red]')
+        return 1
+    console.print(f'[green]✔[/green] credentials: {_describe_credential(cred)}')
     with console.status(f'checking {args.cluster}…'):
         r = client.check()
     if r['error']:
@@ -240,6 +249,65 @@ def cmd_check(args) -> int:
     console.print(f'[bold red]✖ API v{r["profile_version"]} is not served.[/bold red] '
                   f'Set api_version to one of: {served}')
     return 1
+
+
+def _describe_credential(cred) -> str:
+    text = f'{cred.source}, Slurm user {cred.user}'
+    if cred.expires_at:
+        left = cred.expires_at - time.time()
+        when = time.strftime('%Y-%m-%d %H:%M', time.localtime(cred.expires_at))
+        if left < 3600:
+            text += f', expires {when} [yellow](in {max(int(left // 60), 0)} min)[/yellow]'
+        elif left < 86400:
+            text += f', expires {when} [yellow](in {int(left // 3600)} h)[/yellow]'
+        else:
+            text += f', expires {when}'
+    return text
+
+
+def cmd_login(args) -> int:
+    import getpass
+    from .lib import credentials as creds
+    from .lib.slurmrest import load_profile
+    name = args.profile.split('@')[0]
+    try:
+        profile = load_profile(args.profile)
+    except Exception as e:
+        console.print(f'[bold red]✖ {e}[/bold red]')
+        return 1
+    if args.stdin:
+        token = sys.stdin.readline().strip()
+    else:
+        console.print(f'Paste a Slurm token for [bold]{name}[/bold] '
+                      f'[dim](on the cluster: scontrol token lifespan=604800)[/dim]')
+        token = getpass.getpass('token: ').strip()
+    token = token.split('=', 1)[-1]      # accept the whole SLURM_JWT=... line
+    try:
+        claims = creds.jwt_claims(token)
+        if claims.get('exp') and claims['exp'] <= time.time():
+            raise creds.CredentialError('that token has already expired')
+        creds.keychain_set(name, token)
+    except creds.CredentialError as e:
+        console.print(f'[bold red]✖ {e}[/bold red]')
+        return 1
+    cred = creds.Credential(user=getattr(profile, 'user', None) or claims.get('sun') or '?',
+                            token=token, expires_at=claims.get('exp'), source='keychain')
+    console.print(f'[green]✔[/green] saved for {name}: {_describe_credential(cred)}')
+    if (getattr(profile, 'auth', None) or 'scontrol') != 'token':
+        console.print(f'[yellow]![/yellow] profile {name} uses auth: '
+                      f'{getattr(profile, "auth", "scontrol")}; set [bold]auth: token[/bold] '
+                      f'in its config to use this token')
+    return 0
+
+
+def cmd_logout(args) -> int:
+    from .lib import credentials as creds
+    name = args.profile.split('@')[0]
+    if creds.keychain_delete(name):
+        console.print(f'[green]✔[/green] removed the token for {name}')
+        return 0
+    console.print(f'no stored token for {name}')
+    return 0
 
 
 def cmd_version(args) -> int:
@@ -290,6 +358,15 @@ def build_parser() -> argparse.ArgumentParser:
     p = sub.add_parser('check', parents=[common], help='test the connection to a cluster')
     p.add_argument('--cluster', required=True, help='cluster profile name (name@config.yml also works)')
     p.set_defaults(func=cmd_check)
+
+    p = sub.add_parser('login', parents=[common], help='store a Slurm token for a cluster profile in the OS keychain')
+    p.add_argument('profile', help='cluster profile name (name@config.yml also works)')
+    p.add_argument('--stdin', action='store_true', help='read the token from standard input')
+    p.set_defaults(func=cmd_login)
+
+    p = sub.add_parser('logout', parents=[common], help='remove the stored token of a cluster profile')
+    p.add_argument('profile')
+    p.set_defaults(func=cmd_logout)
 
     p = sub.add_parser('version', parents=[common], help='print the catena version')
     p.set_defaults(func=cmd_version)

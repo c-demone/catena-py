@@ -3,7 +3,6 @@
 from types import SimpleNamespace
 import os
 import sys
-import pwd
 from typing import Optional, Dict, List, Callable, Any, Union
 import requests
 import importlib.resources as pkg_resources
@@ -23,6 +22,7 @@ from catena.lib import env, _read_code, ContextTree
 from catena.lib import lux
 from catena.lib.slurmrest import parse_job_state, read_json
 from catena.lib.slurm_payload import submit_body
+from catena.lib.credentials import provider_for, local_user
 from catena.lib.scripts import JobScript
 
 # log sinks are configured by the application (see catena.lib.log.setup);
@@ -79,10 +79,12 @@ class SlurmJob:
             `job_script` being called as: `python -m <job_script>`. Generally,
             the default should give the right result.
         
-        jwt_lifespan: amount of time in seconds for which the SLURM JWT token
-            should be valid. The token is used to authenticate a given user
-            when receiving requests, and expects that the user checking out 
-            the token exists within the SLURM user database.
+        user: Slurm user name to send with the token. Default: the cluster
+            profile's `user`, else the user inside the token, else the local user.
+
+        jwt_lifespan: lifespan in seconds of tokens from `scontrol token`
+            (profiles with `auth: scontrol`; the profile's `token_lifespan`
+            wins when set). Credentials come from catena.lib.credentials.
         
         pyflake: if the defined `job_script` is a .py script, it will be flaked 
             for un-used imports before stored internally.
@@ -97,13 +99,12 @@ class SlurmJob:
                 'MODULEPATH', 'LOADEDMODULES', '_LMFILES_', 'LMOD_CMD',
                 'PYTHONPATH', 'R_LIBS_USER', 'JULIA_DEPOT_PATH')
 
-    _token_info = {}
     _state = {}
 
     def __init__(self,
                  name:str, 
                  profile: str,
-                 user: Optional[str] = pwd.getpwuid(os.getuid()).pw_name,
+                 user: Optional[str] = None,
                  env_modules: Optional[list] = None,
                  env_extra: Optional[Dict[str, Any]] = None,
                  job_script: Optional[Union[Callable[..., Any], str]] = None,
@@ -120,7 +121,7 @@ class SlurmJob:
         
         self.name: str = name
         self.profile: Union[str, SlurmCluster] = profile
-        self.user: Optional[str] =user
+        self.profile_name: str = profile.split('@')[0] if isinstance(profile, str) else getattr(profile, 'name', 'default')
         self.pyflake: Optional[bool] = pyflake
         self.job_script: Optional[Union[Callable[..., Any], str]] = job_script
         self.command: Optional[str]  = command
@@ -168,10 +169,13 @@ class SlurmJob:
         #        self.script = code.script
 
         
-        self.__lifespan: Optional[int] = jwt_lifespan
-        self.token = self.generate_token()
-        
-        
+        # credentials come from the profile's provider (scontrol or token),
+        # shared by every job of the profile; an explicit user wins
+        if jwt_lifespan and getattr(self.profile, 'token_lifespan', None) in (None, 7200):
+            self.profile.__dict__['token_lifespan'] = jwt_lifespan
+        self.credentials = provider_for(self.profile_name, self.profile)
+        self._user = user
+
         # build request url
         self.api_version = self.profile.api_version
         self.protocol = self.profile.api_proto
@@ -198,7 +202,6 @@ class SlurmJob:
             os.environ.update(saved_environ)
 
         # build request
-        self.slurm_header = self.request_header()
         self.request = SlurmModel(job=self.job_options(environment=self.environment, 
                                             name=self.name, **kwargs),
                                 script=self.script)
@@ -228,7 +231,7 @@ class SlurmJob:
         🤖 User: {self.user}
         📇 Job Name: {self.name}
         📜 Job Script Language: {self.code.lang}
-        🎟️  JWT Token: {self.token}
+        🎟️  Auth: {self.credentials.describe()}
         🖥️  API Host: {self.host}
         🌐 URL: {self.url}
         🐍 Pyflake: {self.pyflake}
@@ -311,37 +314,9 @@ class SlurmJob:
         return self.__profile
 
     @property
-    def jwt_lifespan(self):
-        """
-        Ensures that shared token accross multiple jobs
-        will have the same value for jwt_ifespan as that of the first
-        job submitted (i.e the token should expire at the same time)
-        """
-        if self._token_info.get('jwt_lifespan') is not None:
-            return self._token_info.get('jwt_lifespan')
-        else:
-            self._token_info.setdefault('jwt_lifespan', self.__lifespan)
-            return self.__lifespan
-
-    @property
-    def jwt_token_expired(self):
-        if self._token_info.get('jwt_start_time') is not None:
-            return time.time() - self._token_info.get('jwt_start_time') >= self.jwt_lifespan
-        else:
-            return False
-
-    
-    @property
-    def jwt_start_time(self):
-        return self._token_info.get('jwt_start_time')
-    
-
-    @property
-    def jwt_elapsed_time(self):
-        if self._token_info.get('jwt_start_time') is None:
-            return None
-        else:
-            return time.time() - self.jwt_start_time
+    def user(self) -> str:
+        """Slurm user the job runs as: explicit, the profile's, the token's, or local."""
+        return self._user or self.credentials.credential().user
 
     @property
     def depstr(self):
@@ -402,7 +377,8 @@ class SlurmJob:
         version = tuple(int(x) for x in str(self.api_version).split('.'))
         if version >= (0, 0, 39):
             job = body['job']
-            job.setdefault('current_working_directory', self.working_directory)
+            if not (job.get('current_directory') or job.get('current_working_directory')):
+                job['current_working_directory'] = self.working_directory
             return submit_body(job, body.pop('script'))
         return body
 
@@ -424,8 +400,6 @@ class SlurmJob:
         """Current Slurm state of this job, e.g. 'PENDING', 'RUNNING', 'COMPLETED'."""
         if self.jobid is None:
             return None
-        if self.jwt_token_expired:
-            self.token = self.generate_token()
         url = f"{self.protocol}://{self.host}:{self.port}/slurm/v{self.api_version}/job/{self.jobid}"
         response = requests.get(url, headers=self.request_header())
         data = read_json(response, self.api_version)
@@ -454,37 +428,9 @@ class SlurmJob:
             time.sleep(poll_time)
 
 
-    def generate_token(self, encoding='utf-8'):
-        """
-        Generate SLURM JWT token for authenticating request
-        """
-
-        if self._token_info.get('jwt_token') is None:
-            # generate jwt token        
-            process = subprocess.Popen(['scontrol', 'token', f'lifespan={self.__lifespan}'], stdout=PIPE, stderr=PIPE)
-            raw, err = process.communicate()
-        
-            # start token expiry timer
-            self._token_info.setdefault('jwt_start_time', time.time())
-            
-            # set job token attribute
-            jwt_token = raw.decode(encoding).rstrip().split('=')[-1]
-            logger.debug(f"generated a Slurm JWT valid for {self.jwt_lifespan}s")
-            self._token_info.setdefault('jwt_token', jwt_token)
-        
-        if self.jwt_token_expired:
-            self._token_info = {}
-            self.generate_token(encoding=encoding)
-
-        return self._token_info.get('jwt_token')
-
-    
     def request_header(self):
-        """
-        Generate request header with username and JWT token
-        """
-        return {
-                'Content-Type': 'application/json',
-                'X-SLURM-USER-NAME': self.user, 
-                'X-SLURM-USER-TOKEN': self.token
-               }
+        """Request header with the Slurm user name and JWT (renewed if needed)."""
+        headers = self.credentials.headers()
+        if self._user:
+            headers['X-SLURM-USER-NAME'] = self._user
+        return headers

@@ -18,6 +18,7 @@ from typing import Dict
 import pytest
 
 import catena.lib.env as catena_env
+from catena.lib import credentials
 from catena.jobs.slurm import SlurmJob
 
 
@@ -39,6 +40,7 @@ class FakeSlurm:
         self.next_id = 100
         self.jobs: Dict[int, dict] = {}
         self.requests = []
+        self.headers = []
 
     def _deps_ok(self, dep: str) -> bool:
         if not dep:
@@ -54,6 +56,7 @@ class FakeSlurm:
         import json
         body = json.loads(data)
         self.requests.append(body)
+        self.headers.append(headers)
         job = body['job']
         script = job.get('script', body.get('script'))
         environment = job.get('environment') or {}
@@ -89,7 +92,9 @@ class FakeSlurm:
 @pytest.fixture(autouse=True)
 def clean_state(monkeypatch):
     """Reset module-level state that leaks between tests."""
-    SlurmJob._token_info = {}
+    credentials.reset()
+    for key in [k for k in os.environ if k.startswith('CATENA_TOKEN_')] + ['SLURM_JWT']:
+        monkeypatch.delenv(key, raising=False)
     SlurmJob._state = {}
     for key in [k for k in os.environ if k.startswith('LUX_')]:
         monkeypatch.delenv(key)
@@ -142,3 +147,44 @@ def write_manifest(tmp_path: Path, config: Path, body: str, name='pipeline.yml')
     path.write_text(f"version: 1.0\ncluster_profile: test\ncatena_config: {config}\n"
                     f"lux_root: {tmp_path / 'lux'}\n{body}")
     return path
+
+
+class MemoryKeyring:
+    """In-memory stand-in for the OS keychain (keyring backend)."""
+    priority = 1
+
+    def __init__(self):
+        self.store = {}
+
+    def get_password(self, service, user):
+        return self.store.get((service, user))
+
+    def set_password(self, service, user, password):
+        self.store[(service, user)] = password
+
+    def delete_password(self, service, user):
+        if (service, user) not in self.store:
+            import keyring.errors
+            raise keyring.errors.PasswordDeleteError(user)
+        del self.store[(service, user)]
+
+
+@pytest.fixture
+def keychain(monkeypatch):
+    import keyring
+    ring = MemoryKeyring()
+    monkeypatch.setattr(keyring, 'get_password', ring.get_password)
+    monkeypatch.setattr(keyring, 'set_password', ring.set_password)
+    monkeypatch.setattr(keyring, 'delete_password', ring.delete_password)
+    return ring
+
+
+def make_jwt(user='alice', exp_in=3600, **extra):
+    """An unsigned JWT shaped like Slurm's (claims: sun, exp, iat)."""
+    import base64, json, time
+    enc = lambda d: base64.urlsafe_b64encode(json.dumps(d).encode()).rstrip(b'=').decode()
+    claims = {'sun': user, 'iat': int(time.time())}
+    if exp_in is not None:
+        claims['exp'] = int(time.time()) + exp_in
+    claims.update(extra)
+    return f"{enc({'alg': 'HS256', 'typ': 'JWT'})}.{enc(claims)}.signature"

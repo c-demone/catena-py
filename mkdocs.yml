@@ -81,6 +81,7 @@ nav:
       - Job Manifests: 'manifests.md'
       - Pipelines (DAGs): 'pipelines.md'
       - Lux – Data Between Tasks: 'lux.md'
+      - Clusters & Credentials: 'clusters.md'
       - Command Line: 'cli.md'
     - Examples:
       - 1 · Submit a Job with SlurmJob: 'examples/example1.md'

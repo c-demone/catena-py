@@ -76,7 +76,7 @@ $ pip install "catena[lux] @ git+https://github.com/c-demone/catena-py@v0.1.0"
 ```
 </div>
 
-📍 Describe your cluster in `~/.catena/conf.yml` ([schema](models/config.md)):
+📍 Describe your cluster in `~/.catena/conf.yml` ([clusters and credentials](clusters.md), [schema](models/config.md)):
 
 ```yaml
 version: 1.0

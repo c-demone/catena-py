@@ -2,6 +2,17 @@
 
 ## 0.3.0 – unreleased
 
+### Added
+- Credential providers per cluster profile (`auth:`): `scontrol` (on the cluster, renewed automatically, one token shared by all jobs) and `token` (a pre-issued JWT from `$CATENA_TOKEN_<PROFILE>`, the OS keychain or `$SLURM_JWT`), so catena runs from a laptop or desktop
+- `catena login PROFILE` / `catena logout PROFILE`: keep a token in the macOS Keychain, Windows Credential Manager or Secret Service; `catena check` shows where the token came from and when it expires
+- Profile keys `auth`, `user`, `token_lifespan`; job options `account`, `comment`, `current_directory`
+- Docs: *Guide → Clusters & credentials*
+
+### Fixed
+- `current_directory` in a manifest was silently dropped (the field was missing from the job options model), so jobs always started in the manifest's local folder
+- A missing config file or cluster profile raises a clear error instead of exiting or failing later
+- The JWT was printed by `str(SlurmJob)`; it now shows the auth method
+
 ### Changed
 - License: AGPL-3.0-only with a commercial option; the `lux` package, the job driver and the examples are Apache-2.0 so code that runs in jobs is never affected ([LICENSING.md](https://github.com/c-demone/catena-py/blob/main/LICENSING.md)). v0.1.0 and v0.2.0 stay available under MIT
 - Python 3.10 or newer (3.9 is end of life); CI runs 3.10, 3.12 and 3.13

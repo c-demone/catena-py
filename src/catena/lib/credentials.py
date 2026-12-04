@@ -1,0 +1,244 @@
+# SPDX-FileCopyrightText: 2022-2026 Chris Demone
+# SPDX-License-Identifier: AGPL-3.0-only
+"""
+Credential providers: how catena gets the Slurm JWT for a cluster profile.
+
+Each cluster profile names one provider with `auth:` (default `scontrol`):
+
+  scontrol  catena runs where `scontrol` works (a login node, the test
+            cluster) and asks Slurm for a fresh token. Renewed before it expires.
+  token     a pre-issued JWT, for catena running anywhere else (a laptop, the
+            desktop app). Looked up, in order:
+              1. $CATENA_TOKEN_<PROFILE>   (profile upper-cased, '-' -> '_')
+              2. the OS keychain (macOS Keychain, Windows Credential Manager,
+                 Secret Service on Linux), stored by `catena login <profile>`
+              3. $SLURM_JWT                (what `scontrol token` prints)
+
+Providers are shared per profile, so every job of a run uses one token and
+`scontrol` runs once rather than once per job. The token is never logged.
+"""
+from __future__ import annotations
+
+import base64
+import getpass
+import json
+import os
+import subprocess
+import time
+from dataclasses import dataclass
+from typing import Callable, Dict, Optional, Tuple
+
+from loguru import logger
+
+KEYCHAIN_SERVICE = 'catena'
+RENEW_MARGIN = 60          # seconds before expiry a token counts as expired
+
+
+class CredentialError(RuntimeError):
+    """No usable credential for a cluster profile."""
+
+
+@dataclass(frozen=True)
+class Credential:
+    user: str                       # the Slurm user name sent with the token
+    token: str
+    expires_at: Optional[float]     # epoch seconds, None if unknown
+    source: str                     # where it came from, for messages
+
+    def expired(self, now: Optional[float] = None) -> bool:
+        if self.expires_at is None:
+            return False
+        return (now or time.time()) >= self.expires_at - RENEW_MARGIN
+
+    def headers(self) -> Dict[str, str]:
+        return {'Content-Type': 'application/json',
+                'X-SLURM-USER-NAME': self.user,
+                'X-SLURM-USER-TOKEN': self.token}
+
+
+def jwt_claims(token: str) -> dict:
+    """The claims of a JWT, without verifying it (slurmrestd does that)."""
+    try:
+        payload = token.split('.')[1]
+        payload += '=' * (-len(payload) % 4)
+        return json.loads(base64.urlsafe_b64decode(payload))
+    except (IndexError, ValueError):
+        raise CredentialError("that doesn't look like a Slurm JWT "
+                              "(expected three dot-separated parts)") from None
+
+
+def local_user() -> str:
+    """The user running catena (works on Windows too, unlike pwd)."""
+    return getpass.getuser()
+
+
+def env_name(profile: str) -> str:
+    return 'CATENA_TOKEN_' + profile.upper().replace('-', '_').replace('.', '_')
+
+
+# ---------- providers ----------
+
+class CredentialProvider:
+    """Gives a Credential for one cluster profile, renewing it if it can."""
+    kind = 'base'
+
+    def __init__(self, profile: str, user: Optional[str] = None):
+        self.profile = profile
+        self.user = user
+        self._cred: Optional[Credential] = None
+
+    def credential(self) -> Credential:
+        if self._cred is None or self._cred.expired():
+            self._cred = self._fetch()
+        return self._cred
+
+    def headers(self) -> Dict[str, str]:
+        return self.credential().headers()
+
+    def describe(self) -> str:
+        return self.kind
+
+    def _fetch(self) -> Credential:     # pragma: no cover - abstract
+        raise NotImplementedError
+
+
+class ScontrolProvider(CredentialProvider):
+    """`scontrol token lifespan=N`, renewed shortly before it expires."""
+    kind = 'scontrol'
+
+    def __init__(self, profile: str, user: Optional[str] = None, lifespan: int = 7200):
+        super().__init__(profile, user)
+        self.lifespan = int(lifespan)
+
+    def _fetch(self) -> Credential:
+        try:
+            out = subprocess.run(['scontrol', 'token', f'lifespan={self.lifespan}'],
+                                 capture_output=True, text=True, check=True)
+        except FileNotFoundError:
+            raise CredentialError(
+                f"profile '{self.profile}' uses auth: scontrol, but scontrol isn't "
+                f"installed here. Off the cluster, use auth: token and "
+                f"`catena login {self.profile}`.") from None
+        except subprocess.CalledProcessError as e:
+            raise CredentialError(f"scontrol token failed: {e.stderr.strip() or e}") from None
+        token = out.stdout.strip().split('=', 1)[-1]
+        logger.debug(f"new Slurm JWT from scontrol, valid {self.lifespan}s")
+        return Credential(user=self.user or local_user(), token=token,
+                          expires_at=time.time() + self.lifespan, source='scontrol')
+
+    def describe(self) -> str:
+        return f'scontrol (tokens valid {self.lifespan}s)'
+
+
+class TokenProvider(CredentialProvider):
+    """A pre-issued JWT from the environment or the OS keychain."""
+    kind = 'token'
+
+    def _lookup(self) -> Tuple[Optional[str], str]:
+        name = env_name(self.profile)
+        if os.environ.get(name):
+            return os.environ[name], f'${name}'
+        token = keychain_get(self.profile)
+        if token:
+            return token, 'keychain'
+        if os.environ.get('SLURM_JWT'):
+            return os.environ['SLURM_JWT'], '$SLURM_JWT'
+        return None, ''
+
+    def _fetch(self) -> Credential:
+        token, source = self._lookup()
+        if not token:
+            raise CredentialError(
+                f"no token for profile '{self.profile}'. Run `catena login "
+                f"{self.profile}`, or set {env_name(self.profile)}.")
+        claims = jwt_claims(token)
+        exp = claims.get('exp')
+        cred = Credential(user=self.user or claims.get('sun') or local_user(),
+                          token=token, expires_at=float(exp) if exp else None,
+                          source=source)
+        if cred.expires_at is not None and time.time() >= cred.expires_at:
+            raise CredentialError(
+                f"the token for '{self.profile}' ({source}) expired at "
+                f"{time.strftime('%Y-%m-%d %H:%M', time.localtime(cred.expires_at))}. "
+                f"Get a new one and run `catena login {self.profile}`.")
+        return cred
+
+    def credential(self) -> Credential:
+        # a stored token can't renew itself: use it until it really expires
+        if self._cred is None or (self._cred.expires_at is not None
+                                  and time.time() >= self._cred.expires_at):
+            self._cred = self._fetch()
+        return self._cred
+
+    def describe(self) -> str:
+        return 'token'
+
+
+PROVIDERS: Dict[str, Callable[..., CredentialProvider]] = {
+    'scontrol': ScontrolProvider,
+    'token': TokenProvider,
+}
+
+_shared: Dict[Tuple, CredentialProvider] = {}
+
+
+def provider_for(profile_name: str, profile) -> CredentialProvider:
+    """The shared provider for a loaded cluster profile."""
+    kind = getattr(profile, 'auth', None) or 'scontrol'
+    user = getattr(profile, 'user', None)
+    lifespan = getattr(profile, 'token_lifespan', None) or 7200
+    key = (profile_name, kind, user, lifespan)
+    if key not in _shared:
+        if kind not in PROVIDERS:
+            raise CredentialError(f"profile '{profile_name}': unknown auth '{kind}' "
+                                  f"(use one of: {', '.join(PROVIDERS)})")
+        kwargs = {'lifespan': lifespan} if kind == 'scontrol' else {}
+        _shared[key] = PROVIDERS[kind](profile_name, user=user, **kwargs)
+    return _shared[key]
+
+
+def reset() -> None:
+    """Forget cached providers and tokens (tests, `catena login`)."""
+    _shared.clear()
+
+
+# ---------- OS keychain ----------
+
+def _keyring():
+    try:
+        import keyring
+        return keyring
+    except ImportError:                                       # pragma: no cover
+        raise CredentialError("the keyring package is missing: pip install keyring") from None
+
+
+def keychain_get(profile: str) -> Optional[str]:
+    try:
+        return _keyring().get_password(KEYCHAIN_SERVICE, profile)
+    except CredentialError:
+        raise
+    except Exception as e:      # no keychain backend (headless Linux, CI)
+        logger.debug(f"keychain unavailable: {e}")
+        return None
+
+
+def keychain_set(profile: str, token: str) -> None:
+    try:
+        _keyring().set_password(KEYCHAIN_SERVICE, profile, token)
+    except CredentialError:
+        raise
+    except Exception as e:
+        raise CredentialError(
+            f"couldn't save to the OS keychain ({e}). Set {env_name(profile)} "
+            f"instead.") from None
+    reset()
+
+
+def keychain_delete(profile: str) -> bool:
+    try:
+        _keyring().delete_password(KEYCHAIN_SERVICE, profile)
+        return True
+    except Exception:
+        return False
+    finally:
+        reset()

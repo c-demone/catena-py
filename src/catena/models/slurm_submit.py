@@ -152,6 +152,10 @@ class SlurmSubmit(ExtendedBaseModel):
             **defaults to None**
     """
     name: str
+    account: Optional[str] = None
+    comment: Optional[str] = None
+    # where the job starts on the cluster (default: the manifest's folder)
+    current_directory: Optional[str] = None
     delay_boot: Optional[int] = 0   # leave set to 0
     dependency: Optional[str] = None   
     distribution: Optional[str] = 'arbitrary'

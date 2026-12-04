@@ -14,6 +14,8 @@ Installing catena adds a `catena` command (also available as `python -m catena`)
 | `catena lux inspect PATH` | print a Lux object's `_lux.json` |
 | `catena lux seal PATH` | seal a directory as a Lux object |
 | `catena check --cluster PROFILE` | test the connection: token, controller ping, and the REST API versions slurmrestd serves |
+| `catena login PROFILE [--stdin]` | store a Slurm token for a profile with `auth: token` in the OS keychain ([how](clusters.md)) |
+| `catena logout PROFILE` | remove that token |
 | `catena version` | print the version |
 
 Common options:
@@ -43,6 +45,7 @@ When using catena as a library, call `catena.lib.log.setup()` once to get the sa
 
 ```console
 $ catena check --cluster dev
+✔ credentials: scontrol, Slurm user catena, expires 2026-12-03 21:02 (in 1 h)
 ✔ controller slurm: UP
 ✔ API v0.0.40 is served (available: 0.0.40)
 ```
