@@ -56,7 +56,8 @@ EVENT_FUNCTION = r"""catena_event() {
 }"""
 
 # catena_event payloads (bash double-quoted JSON fragments)
-EV_STARTED = '"\\"host\\":\\"$(hostname)\\",\\"slurm_job_id\\":\\"${SLURM_JOB_ID:-}\\""'
+EV_STARTED = ('"\\"host\\":\\"$(hostname)\\",\\"slurm_job_id\\":\\"${SLURM_JOB_ID:-}\\",'
+              '\\"cpus\\":${SLURM_CPUS_ON_NODE:-null},\\"mem_mb\\":${SLURM_MEM_PER_NODE:-null}"')
 EV_EXIT = ('"\\"exit_code\\":$rc,\\"seconds\\":$(awk -v a="$catena_t0" -v b="$(date +%s.%N)" '
            '\'BEGIN{printf "%.3f", b-a}\')"')
 EV_RC = '"\\"exit_code\\":$rc"'
@@ -64,6 +65,60 @@ EV_MISSING = '"\\"output\\":\\"$1\\""'
 EV_SEALED = ('"\\"output\\":\\"$1\\",\\"rows\\":$(sed -n \'s/.*"rows": *\\([0-9]*\\).*/\\1/p\' '
              '"$2/_lux.json" | head -1 | grep . || echo null),\\"bytes\\":$(du -sb "$2" '
              '2>/dev/null | cut -f1 | grep . || echo null)"')
+
+
+# Resource sampler: every $CATENA_SAMPLE_SECONDS (default 2) one JSON line in
+# $LUX_ROOT/$LUX_RUN/_catena/metrics/$LUX_TASK.jsonl with the task's process
+# tree: cpu (% of one core, from cumulative CPU time), rss_mb, procs; and GPU
+# utilisation/memory when nvidia-smi is there. Never fails the job.
+SAMPLER_FUNCTION = r"""catena_sample() {
+    [ -n "${LUX_ROOT:-}" ] && [ -n "${LUX_RUN:-}" ] || return 0
+    local root="$1" every="${CATENA_SAMPLE_SECONDS:-2}"
+    local dir="$LUX_ROOT/$LUX_RUN/_catena/metrics"
+    mkdir -p "$dir" 2>/dev/null || return 0
+    local out="$dir/${LUX_TASK:-job}.jsonl" prev_cpu="" prev_t="" gpu now tree nap=""
+    # stop at once when the driver kills us; the sleep holds none of the job's output
+    trap '[ -n "$nap" ] && kill "$nap" 2>/dev/null; exit 0' TERM
+    while kill -0 "$root" 2>/dev/null; do
+        now="$(date +%s.%N | cut -c1-17)"
+        tree="$(ps -eo pid=,ppid=,rss=,times= 2>/dev/null | awk -v root="$root" '
+            { pid[NR]=$1; ppid[NR]=$2; rss[NR]=$3; t[NR]=$4; n=NR }
+            END { keep[root]=1; changed=1
+                  while (changed) { changed=0
+                      for (i=1;i<=n;i++) if (!(pid[i] in keep) && (ppid[i] in keep)) { keep[pid[i]]=1; changed=1 } }
+                  for (i=1;i<=n;i++) if (pid[i] in keep) { r+=rss[i]; c+=t[i]; p++ }
+                  printf "%d %d %d", r/1024, c, p }')"
+        set -- $tree
+        local rss_mb="${1:-0}" cpu_s="${2:-0}" procs="${3:-0}" cpu="null"
+        if [ -n "$prev_t" ]; then
+            cpu="$(awk -v a="$prev_cpu" -v b="$cpu_s" -v s="$prev_t" -v e="$now" \
+                'BEGIN { d=e-s; if (d<=0) d=1; v=(b-a)/d*100; if (v<0) v=0; printf "%.1f", v }')"
+        fi
+        prev_cpu="$cpu_s"; prev_t="$now"
+        gpu=""
+        if command -v nvidia-smi >/dev/null 2>&1; then
+            gpu="$(nvidia-smi --query-gpu=utilization.gpu,memory.used,memory.total \
+                --format=csv,noheader,nounits 2>/dev/null | awk -F', *' '
+                { u+=$1; m+=$2; t+=$3; n++ }
+                END { if (n) printf ",\"gpu\":%.1f,\"gpu_mem_mb\":%d,\"gpu_mem_total_mb\":%d,\"gpus\":%d", u/n, m, t, n }')"
+        fi
+        printf '{"ts":%s,"cpu":%s,"rss_mb":%s,"procs":%s%s}\n' \
+            "$now" "$cpu" "$rss_mb" "$procs" "$gpu" >> "$out" 2>/dev/null || return 0
+        sleep "$every" </dev/null >/dev/null 2>&1 &
+        nap=$!
+        wait "$nap" 2>/dev/null
+        nap=""
+    done
+}"""
+
+SAMPLED_RUN = """"$task_script" &
+task_pid=$!
+catena_sample "$task_pid" &
+sampler_pid=$!
+wait "$task_pid"
+rc=$?
+kill "$sampler_pid" 2>/dev/null
+wait "$sampler_pid" 2>/dev/null"""
 
 
 def _jfield(key: str, value: str) -> str:
@@ -111,9 +166,13 @@ def wrap_script(script: str, task: str, outputs: Optional[Dict[str, dict]],
     ev = (lambda kind, fields='': f'catena_event {kind} {fields}'.rstrip()) if events \
         else (lambda kind, fields='': ':')
     ev_exit, ev_finished = ev('script_exited', EV_EXIT), ev('finished', EV_RC)
+    # with events on, the script runs in the background while a sampler records
+    # its CPU, memory and GPU use for the monitor
+    run_task = SAMPLED_RUN if events else '"$task_script"\nrc=$?'
     ev_missing, ev_sealed = ev('output_missing', EV_MISSING), ev('output_sealed', EV_SEALED)
     if events:
         parts.append(EVENT_FUNCTION)
+        parts.append(SAMPLER_FUNCTION)
         parts.append(ev('started', EV_STARTED))
 
     for key, value in (exports or {}).items():
@@ -141,8 +200,7 @@ cat > "$task_script" <<'{marker}'
 chmod +x "$task_script"
 
 catena_t0="$(date +%s.%N)"
-"$task_script"
-rc=$?
+{run_task}
 {ev_exit}""")
 
     if not outputs:

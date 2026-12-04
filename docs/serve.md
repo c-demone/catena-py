@@ -7,7 +7,7 @@ directly. It covers clusters, manifests, runs, the job monitor, live updates and
 code-server sessions.
 
 ```console
-$ pip install "catena[serve] @ git+https://github.com/c-demone/catena-py@v0.5.0"
+$ pip install "catena[serve] @ git+https://github.com/c-demone/catena-py@v0.5.1"
 $ catena serve
 ╭──────────────────────────────────────────────────────────────╮
 │ catena serve 0.5.0 on http://127.0.0.1:8765                  │
@@ -45,6 +45,7 @@ All under `/api/v1`.
 | **Clusters** | `GET /clusters` | profiles from `~/.catena/conf.yml` (no secrets) |
 | | `GET /clusters/{name}/check` | credentials, controller, API versions (`catena check`) |
 | | `GET /clusters/{name}/partitions` | partitions, nodes, state, time limit |
+| | `GET /clusters/{name}/nodes` | every node's CPU load and memory now (`?partition=`) |
 | **Manifests** | `POST /manifests/validate` | `{ok, jobs, dependencies}` or `{ok: false, error}` |
 | | `POST /manifests/plan` | graph JSON, run order, cluster, lux root |
 | | `POST /manifests/to-graph` | YAML → [graph JSON](#graph-json) |
@@ -57,6 +58,7 @@ All under `/api/v1`.
 | | `GET /runs/{id}/events` | `?job=`, `?after=<event id>` for new ones only |
 | | `GET /runs/{id}/jobs/{job}` | details, dependencies, inputs, outputs, log paths |
 | | `GET /runs/{id}/jobs/{job}/logs` | text; `?stream=err`, `?offset=` for new text only |
+| | `GET /runs/{id}/jobs/{job}/metrics` | the job's resource samples (CPU, memory, GPU) and allocation; `?after=<ts>` for new ones |
 | | `GET /runs/{id}/outputs` | every Lux output: sealed, kind, rows, schema |
 | | `GET /runs/{id}/outputs/{job}/{output}/preview` | first rows of a table (`?rows=`) |
 | **Live** | `GET /runs/{id}/stream` | server-sent events while the run is live |

@@ -8,6 +8,7 @@ Shared fixtures. `fake_cluster` stands in for a Slurm cluster:
   * slurmrestd replaced by FakeSlurm, which runs each submitted script
     locally (in submission order) and honours afterok dependencies
 """
+import json
 import os
 import stat
 import subprocess
@@ -92,6 +93,12 @@ class FakeSlurm:
     accounting = True        # False: a cluster without slurmdbd
 
     def get(self, url, headers=None, **kw):
+        if url.rstrip('/').endswith('/nodes'):
+            data = json.loads((Path(__file__).parent / 'data' / 'slurm-23.11-nodes.json').read_text())
+            node = data['nodes'][0]
+            node.update(name='fake-node', cpus=4, cpu_load=300, real_memory=8192,
+                        free_mem={'set': True, 'infinite': False, 'number': 2048})
+            return FakeResponse(data)
         jobid = int(url.rstrip('/').split('/')[-1])
         rec = self.jobs.get(jobid)
         if rec is None:

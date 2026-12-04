@@ -253,7 +253,8 @@ class JobScript(VirtualScript):
         # default to shell script
         bash = "#!/bin/bash"
 
-        if self.lang in self.__exceptions and self.lang != 'R':
+        # with arguments or a command the script is run by a bash line
+        if self.run_as_exe or (self.lang in self.__exceptions and self.lang != 'R'):
             return bash
         interpreter = self.INTERPRETERS.get(self.lang, self.lang.lower())
         return f"#!/usr/bin/env {interpreter}"
@@ -282,7 +283,7 @@ class JobScript(VirtualScript):
                 if self.__cmd is not None:
                     return str(self.__cmd)
                 else:
-                    return str(self.lang).lower()
+                    return self.INTERPRETERS.get(self.lang, str(self.lang).lower())
         else:
             return None
 

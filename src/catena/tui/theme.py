@@ -86,7 +86,11 @@ def textual_themes():
             success=t['state-completed'], warning=t['state-pending'], error=t['state-failed'],
             variables={
                 'text-muted': t['text-muted'], 'border': t['border'],
-                'footer-key-foreground': t['cyan-text'],
+                # header and footer sit on the dark header colour in both themes
+                'footer-background': t['header'], 'footer-foreground': TOKENS['dark']['text'],
+                'footer-description-foreground': TOKENS['dark']['text'],
+                'footer-key-foreground': TOKENS['dark']['cyan-text'],
+                'footer-key-background': t['header'],
                 'block-cursor-background': t['navy'], 'block-cursor-foreground': '#e6eaf0',
                 'block-cursor-text-style': 'bold',
                 'input-selection-background': f"{t['cyan']} 35%",

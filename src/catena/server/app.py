@@ -169,6 +169,16 @@ def create_app(token: Optional[str] = None, poll: float = 5.0,
                       token_expires=cred.expires_at, endpoint=client.endpoint.describe())
         return result
 
+    @app.get(f'{API}/clusters/{{name}}/nodes', tags=['clusters'], dependencies=secured)
+    def nodes(name: str, config: Optional[str] = None, partition: Optional[str] = None):
+        """Compute nodes and their load now: CPUs, load, memory (for the resource view)."""
+        from ..executors import executor_for
+        try:
+            return [n.to_dict() for n in executor_for(f'{name}@{config}' if config else name)
+                    .nodes(partition)]
+        except Exception as e:
+            raise HTTPException(502, str(e))
+
     @app.get(f'{API}/clusters/{{name}}/partitions', tags=['clusters'], dependencies=secured)
     def partitions(name: str, config: Optional[str] = None):
         import requests
@@ -294,6 +304,17 @@ def create_app(token: Optional[str] = None, poll: float = 5.0,
                 'outputs': j.row.get('outputs') or [],
                 'details': d.to_dict() if d else None,
                 'log_paths': {'out': j.log_path('out'), 'err': j.log_path('err')}}
+
+    @app.get(f'{API}/runs/{{run_id}}/jobs/{{job}}/metrics', tags=['monitor'], dependencies=secured)
+    def job_metrics(run_id: str, job: str, after: float = 0):
+        """The job's resource samples (cpu %, rss_mb, gpu…) and its allocation; `after` = ts."""
+        run = _run(run_id)
+        try:
+            j = run.job(job)
+        except KeyError as e:
+            raise HTTPException(404, str(e).strip('"'))
+        return {'allocation': j.allocation(),
+                'samples': [m for m in j.metrics() if m.get('ts', 0) > after]}
 
     @app.get(f'{API}/runs/{{run_id}}/jobs/{{job}}/logs', tags=['monitor'], dependencies=secured,
              response_class=PlainTextResponse)

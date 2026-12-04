@@ -57,6 +57,36 @@ class JobDetails:
         return cls(**known, usage=Usage(**usage) if usage else None)
 
 
+@dataclass
+class NodeUsage:
+    """One compute node's load right now, from the scheduler."""
+    name: str
+    state: Optional[str] = None
+    partitions: List[str] = field(default_factory=list)
+    cpus: Optional[int] = None
+    alloc_cpus: Optional[int] = None
+    cpu_load: Optional[float] = None          # load average (1.0 = one busy core)
+    memory_mb: Optional[int] = None           # configured
+    alloc_memory_mb: Optional[int] = None     # allocated to jobs
+    free_memory_mb: Optional[int] = None      # free as the OS sees it
+
+    @property
+    def cpu_percent(self) -> Optional[float]:
+        if self.cpu_load is None or not self.cpus:
+            return None
+        return min(100.0, self.cpu_load / self.cpus * 100)
+
+    @property
+    def memory_used_mb(self) -> Optional[int]:
+        if self.memory_mb is None or self.free_memory_mb is None:
+            return None
+        return max(0, min(self.memory_mb, self.memory_mb - self.free_memory_mb))
+
+    def to_dict(self) -> Dict[str, Any]:
+        return {**asdict(self), 'cpu_percent': self.cpu_percent,
+                'memory_used_mb': self.memory_used_mb}
+
+
 class Executor(ABC):
     """Submits and observes jobs on one cluster."""
 
@@ -73,6 +103,10 @@ class Executor(ABC):
 
     @abstractmethod
     def cancel(self, job_id) -> None: ...
+
+    def nodes(self, partition: Optional[str] = None) -> List[NodeUsage]:
+        """Compute nodes and their current load (empty if the executor can't tell)."""
+        return []
 
 
 def expand_log_path(path: Optional[str], job_id=None, name: Optional[str] = None,

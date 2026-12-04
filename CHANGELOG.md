@@ -1,5 +1,21 @@
 # Changelog
 
+## 0.5.1 – 2026-12-04
+
+The monitor's graph view and live resource use. Full change record: [v0.5.1 change record](https://c-demone.github.io/catena-py/changes/v0.5.1/).
+
+### Added
+- `catena monitor` graph view (`g`, the default): the DAG as boxes in state colours, a spinner on running jobs, solid and dashed edges, long edges routed below the boxes, arrow-key selection, `enter` for details
+- btop-style resource panels: the selected job's CPU, memory and GPU as braille graphs, and every node of its partition (CPU load, memory) with the job's node highlighted
+- Resource sampling in the job driver: the job's process tree every 2 s (`CATENA_SAMPLE_SECONDS`), GPUs through `nvidia-smi`, into `<run>/_catena/metrics/<job>.jsonl`; the `started` event records the cores and memory the job got
+- `RunJob.metrics()`, `RunJob.allocation()`, `Executor.nodes()`; API `GET /runs/{id}/jobs/{job}/metrics` and `GET /clusters/{name}/nodes`; TypeScript `metrics()` and `nodes()`
+- `dev/slurm/example/demo.yml`: a five-job pipeline that runs for a couple of minutes, to try the monitor; the test cluster installs `catena[all]`
+
+### Fixed
+- `catena monitor` never refreshed from the cluster in v0.5.0: the run store was used from the refresh thread (SQLite refuses that); the store is now shared safely between threads
+- A Python (or R, Julia…) script with `job_script_args` ran its command line under the script's own interpreter and failed with a syntax error; such scripts now travel inline and are run by their interpreter with the arguments, on the cluster and from a laptop alike
+- Light theme: the header and footer bars use light text on their dark ground
+
 ## 0.5.0 – 2026-12-04
 
 `catena serve`, the HTTP API, and `catena monitor`, the terminal monitor. Full change record: [v0.5.0 change record](https://c-demone.github.io/catena-py/changes/v0.5.0/).

@@ -1,6 +1,6 @@
 # catena — Roadmap
 
-> **Current status:** v0.5.0 complete, in review (branch `v0.5.0`)
+> **Current status:** v0.5.1 complete, in review (branch `v0.5.1`)
 > **Next up:** v0.6.0 — enterprise server; or the apps (VS Code extension, catena-app), which can start now
 > **Goal:** v1.0.0 — a stable backend that the catena UI and other tools build on
 > **Last updated:** 2026-12-03 (apps, code-server, development workflow)
@@ -22,7 +22,8 @@ The UI (`catena-app`) and Lux (Rust) are separate projects with their own roadma
 | **v0.2.0** | Docker test cluster (2 CPUs / 2 GB), real slurmrestd run, request fixes, `catena check`, CI/CD and release workflow | ✅ Released |
 | **v0.3.0** | Remote and multi-cluster: credential providers, modules on the compute node, scripts local or on the cluster | ✅ Released |
 | **v0.4.0** | Run store and observability: event history, job details, accounting, logs, in-job events | ✅ Released |
-| **v0.5.0** | `catena serve`: HTTP API with everything the job monitor needs, live updates; `catena monitor` terminal UI | ✅ Done, in review |
+| **v0.5.0** | `catena serve`: HTTP API with everything the job monitor needs, live updates; `catena monitor` terminal UI | ✅ Released |
+| **v0.5.1** | Monitor graph view (DAG boxes, spinners) and btop-style resource graphs; fixes | ✅ Done, in review |
 | **v0.6.0** | Enterprise server (commercial edition): the multi-user `catena serve` behind the web app: OIDC/SSO sign-in, per-user credentials, Postgres, container image | ⏭ Next |
 | **v0.7.0** | Day-to-day operations: cancel a run, retry from the failed step, run one node with stored upstream outputs, local executor, timeouts and retries, Slurm job arrays | Planned |
 | **v0.8.0** | Switch to the Rust Lux (required for 1.0): code snapshots staged on the cluster, output samples fetched to your machine | Waits for Lux core |
@@ -119,6 +120,14 @@ cluster.
       cluster network, or an ssh tunnel); an in-browser proxy through `catena serve`
       moves to catena-app
 - [x] Tests against the fake cluster; API reference in the docs
+
+## v0.5.1 — Monitor graph view and resource use ✅
+
+- [x] `catena monitor` graph view: the DAG as boxes with state colours and a spinner on
+      running jobs; arrow-key selection
+- [x] btop-style CPU / memory / GPU graphs of the selected job, sampled by the job
+      driver; node load of its partition from slurmrestd
+- [x] Metrics and node endpoints in the API and the TypeScript client
 
 ## v0.6.0 — Enterprise server (commercial edition)
 

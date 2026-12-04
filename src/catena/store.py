@@ -16,6 +16,7 @@ from __future__ import annotations
 import json
 import os
 import sqlite3
+import threading
 import time
 from contextlib import contextmanager
 from pathlib import Path
@@ -67,6 +68,17 @@ CREATE UNIQUE INDEX IF NOT EXISTS events_driver_once
 """
 
 
+def _locked(method):
+    """Run a RunStore method while holding the store's lock."""
+    import functools
+
+    @functools.wraps(method)
+    def wrapper(self, *args, **kwargs):
+        with self._lock:
+            return method(self, *args, **kwargs)
+    return wrapper
+
+
 def catena_home() -> Path:
     return Path(os.environ.get('CATENA_HOME') or Path.home() / '.catena').expanduser()
 
@@ -88,7 +100,10 @@ class RunStore:
     def __init__(self, path: Optional[Path] = None):
         self.path = Path(path or default_path())
         self.path.parent.mkdir(parents=True, exist_ok=True)
-        self._db = sqlite3.connect(str(self.path), timeout=30)
+        # one connection shared by threads (the monitor refreshes in a worker),
+        # every use serialised by a lock
+        self._db = sqlite3.connect(str(self.path), timeout=30, check_same_thread=False)
+        self._lock = threading.RLock()
         self._db.row_factory = sqlite3.Row
         self._db.execute('PRAGMA foreign_keys = ON')
         self._db.execute('PRAGMA journal_mode = WAL')
@@ -96,6 +111,7 @@ class RunStore:
         self._db.execute("INSERT OR IGNORE INTO meta VALUES ('schema', ?)", (str(SCHEMA_VERSION),))
         self._db.commit()
 
+    @_locked
     def close(self) -> None:
         self._db.close()
 
@@ -110,6 +126,7 @@ class RunStore:
 
     # ---------- writing ----------
 
+    @_locked
     def add_run(self, record: Dict[str, Any], ts: Optional[float] = None,
                 status: str = 'RUNNING') -> None:
         """A submitted run (Manifest.run_record()) with its jobs and first events."""
@@ -139,6 +156,7 @@ class RunStore:
                                (record['run_id'], job['name'], _submitted(record, ts),
                                 'job_submitted', _dump({'job_id': job['jobid']})))
 
+    @_locked
     def record_state(self, run_id: str, job: str, state: Optional[str],
                      ts: Optional[float] = None) -> bool:
         """Store a job's state; adds a state_changed event when it changed."""
@@ -156,11 +174,13 @@ class RunStore:
                         _dump({'from': old, 'to': state})))
         return True
 
+    @_locked
     def set_details(self, run_id: str, job: str, details: Dict[str, Any]) -> None:
         with self._tx() as db:
             db.execute("UPDATE jobs SET details=? WHERE run_id=? AND name=?",
                        (_dump(details), run_id, job))
 
+    @_locked
     def add_event(self, run_id: str, job: Optional[str], kind: str,
                   data: Optional[Dict[str, Any]] = None, ts: Optional[float] = None,
                   source: str = 'catena') -> bool:
@@ -171,6 +191,7 @@ class RunStore:
                              (run_id, job, ts or time.time(), kind, source, _dump(data)))
         return cur.rowcount > 0
 
+    @_locked
     def finish_run(self, run_id: str, status: str, ts: Optional[float] = None) -> None:
         ts = ts or time.time()
         row = self._db.execute("SELECT status FROM runs WHERE run_id=?", (run_id,)).fetchone()
@@ -183,6 +204,7 @@ class RunStore:
 
     # ---------- reading ----------
 
+    @_locked
     def get_run(self, run_id: str) -> Optional[Dict[str, Any]]:
         row = self._db.execute("SELECT * FROM runs WHERE run_id=?", (run_id,)).fetchone()
         if row is None:
@@ -193,6 +215,7 @@ class RunStore:
             "SELECT * FROM jobs WHERE run_id=? ORDER BY position", (run_id,))]
         return run
 
+    @_locked
     def find_run(self, prefix: str) -> Optional[str]:
         """A run id from its full id or an unambiguous prefix ('latest' works too)."""
         if prefix == 'latest':
@@ -205,6 +228,7 @@ class RunStore:
             return exact[0]
         return rows[0]['run_id'] if len(rows) == 1 else None
 
+    @_locked
     def list_runs(self, limit: int = 20) -> List[Dict[str, Any]]:
         rows = self._db.execute("""
             SELECT r.*, COUNT(j.name) AS job_count,
@@ -213,6 +237,7 @@ class RunStore:
             GROUP BY r.run_id ORDER BY r.submitted DESC LIMIT ?""", (limit,))
         return [dict(r) for r in rows]
 
+    @_locked
     def events(self, run_id: str, job: Optional[str] = None) -> List[Dict[str, Any]]:
         sql = "SELECT * FROM events WHERE run_id=?"
         args: list = [run_id]
@@ -232,6 +257,7 @@ class RunStore:
 
     # ---------- migration ----------
 
+    @_locked
     def import_json_records(self, folder: Path) -> int:
         """Bring v0.1–v0.3 run records (~/.catena/runs/*.json) into the store, once."""
         folder = Path(folder)

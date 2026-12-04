@@ -4,7 +4,7 @@
 catena: language-agnostic DAGs of Slurm jobs, submitted through slurmrestd,
 with data handed between tasks by Lux.
 """
-__version__ = "0.5.0"
+__version__ = "0.5.1"
 
 from .jobs.slurm import SlurmJob
 from .lib.yaml_loader import Loader, safe_loader

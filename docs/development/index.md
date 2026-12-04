@@ -57,7 +57,7 @@ catena-py/
 │   │   ├── executors/         # Executor interface; Slurm: state, details, accounting, cancel
 │   │   ├── runs.py            # Run / RunJob: refresh, events, timeline, details, logs
 │   │   ├── server/            # catena serve: FastAPI app, request schemas, sessions router
-│   │   ├── tui/               # catena monitor (Textual) and the design-system tokens
+│   │   ├── tui/               # catena monitor (Textual): monitor, DAG view, btop-style charts, design-system tokens
 │   │   ├── graph.py           # manifest YAML <-> graph JSON (Apache-2.0)
 │   │   ├── sessions.py        # code-server sessions on the cluster
 │   │   ├── store.py           # SQLite run store (~/.catena/catena.db)

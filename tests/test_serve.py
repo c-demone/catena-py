@@ -177,3 +177,13 @@ def test_session_start_get_stop(api, fake_cluster, keychain):
     assert [x['id'] for x in api.get('/api/v1/sessions').json()] == [s['id']]
     assert api.delete(f"/api/v1/sessions/{s['id']}").json()['state'] == 'CANCELLED'
     assert api.get('/api/v1/sessions/nope').status_code == 404
+
+
+
+def test_metrics_and_nodes_endpoints(api, fake_cluster, tmp_path):
+    submitted(api, fake_cluster, tmp_path, 's9')
+    api.get('/api/v1/runs/s9')
+    m = api.get('/api/v1/runs/s9/jobs/clean/metrics').json()
+    assert 'allocation' in m and isinstance(m['samples'], list)
+    nodes = api.get(f'/api/v1/clusters/test/nodes?config={fake_cluster.config}').json()
+    assert nodes[0]['name'] == 'fake-node' and nodes[0]['cpu_percent'] == 75

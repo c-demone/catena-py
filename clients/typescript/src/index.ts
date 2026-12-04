@@ -149,6 +149,37 @@ export interface OutputInfo {
   error?: string;
 }
 
+/** One resource sample from the job driver (every $CATENA_SAMPLE_SECONDS, default 2). */
+export interface MetricSample {
+  ts: number;
+  cpu: number | null;          // % of one core (400 = four busy cores)
+  rss_mb: number;
+  procs: number;
+  gpu?: number;                // average utilisation % over the job's GPUs
+  gpu_mem_mb?: number;
+  gpu_mem_total_mb?: number;
+  gpus?: number;
+}
+
+export interface JobMetrics {
+  allocation: { cpus: number | null; mem_mb: number | null; host: string | null };
+  samples: MetricSample[];
+}
+
+export interface NodeUsage {
+  name: string;
+  state: string | null;
+  partitions: string[];
+  cpus: number | null;
+  alloc_cpus: number | null;
+  cpu_load: number | null;     // load average
+  cpu_percent: number | null;
+  memory_mb: number | null;
+  alloc_memory_mb: number | null;
+  free_memory_mb: number | null;
+  memory_used_mb: number | null;
+}
+
 export interface Session {
   id: string;
   cluster: string;
@@ -229,6 +260,15 @@ export class Catena {
     return this.req<string>("GET", `/runs/${id}/jobs/${job}/logs?stream=${stream}&offset=${offset}`, undefined, true);
   }
   outputs(id: string) { return this.req<OutputInfo[]>("GET", `/runs/${id}/outputs`); }
+  /** Resource samples of a job; pass the last sample's ts as `after` to get only new ones. */
+  metrics(id: string, job: string, after = 0) {
+    return this.req<JobMetrics>("GET", `/runs/${id}/jobs/${job}/metrics?after=${after}`);
+  }
+  /** Compute nodes and their load now (optionally one partition). */
+  nodes(cluster: string, partition?: string) {
+    const q = partition ? `?partition=${encodeURIComponent(partition)}` : "";
+    return this.req<NodeUsage[]>("GET", `/clusters/${encodeURIComponent(cluster)}/nodes${q}`);
+  }
   preview(id: string, job: string, output: string, rows = 20) {
     return this.req<{ kind: string; schema?: { name: string; type: string }[]; rows: Record<string, unknown>[] | null; total_rows?: number }>(
       "GET", `/runs/${id}/outputs/${job}/${output}/preview?rows=${rows}`);

@@ -1,8 +1,12 @@
 # SPDX-FileCopyrightText: 2022-2026 Chris Demone
 # SPDX-License-Identifier: AGPL-3.0-only
 """
-catena monitor: one run, live. Jobs with their states and a timeline, and for
-the selected job its details, logs and events.
+catena monitor: one run, live. Two views:
+
+  g  graph: the DAG as boxes (a spinner on running jobs) and, for the selected
+     job, btop-style CPU/memory/GPU graphs next to the load of the cluster's nodes
+  j  jobs: a table with states and a timeline; details, logs and events tabs
+
 
     ┌ ◆ catena · run 20261204-… · ✓ 2 completed · ◐ 1 running ──────────┐
     │ job      state        node  queued  ran     exit  cpu  peak mem  │
@@ -28,12 +32,14 @@ from textual.binding import Binding
 from textual.containers import Vertical
 from textual.screen import ModalScreen
 from textual.widgets import (DataTable, Footer, Label, Log, Static, TabbedContent,
-                             TabPane, Button)
-from textual.containers import Horizontal
+                             TabPane, Button, ContentSwitcher)
+from textual.containers import Horizontal, ScrollableContainer
 
 from ..executors import FINAL_STATES
 from ..runs import Run
 from . import theme as ds
+from .charts import bar, braille_graph, size_mb
+from .dag import DagView
 
 BAR_WIDTH = 24
 
@@ -78,8 +84,18 @@ class MonitorApp(App):
     Log { background: #0a0c10; color: #e6eaf0; }
     #events { background: $surface; }
     #status { height: 1; padding: 0 1; color: $text-muted; }
+    ContentSwitcher, #graph-view, #jobs-view { height: 1fr; }
+    #dag-scroll { height: 1fr; background: $boost; border: round $border;
+                  border-title-color: $text-muted; }
+    #resources { height: 10; }
+    #job-res, #node-res { height: 10; padding: 0 1; background: $surface;
+                          border: round $border; border-title-color: $text-muted; }
+    #job-res { width: 3fr; }
+    #node-res { width: 2fr; }
     """
     BINDINGS = [
+        Binding('g', "view('graph')", 'Graph'),
+        Binding('j', "view('jobs')", 'Jobs'),
         Binding('r', 'refresh', 'Refresh'),
         Binding('e', 'toggle_stream', 'stdout/stderr'),
         Binding('c', 'cancel_run', 'Cancel run'),
@@ -100,21 +116,33 @@ class MonitorApp(App):
         self.mode = 'dark'
         self._log_sent: Dict[tuple, int] = {}
         self.last_error: Optional[str] = None
+        self.metrics: Dict[str, tuple] = {}         # job -> (allocation, samples)
+        self.nodes: list = []
+        self.nodes_error: Optional[str] = None
 
     # ---------- layout ----------
 
     def compose(self) -> ComposeResult:
         yield Static(id='header')
-        table = DataTable(id='jobs', cursor_type='row', zebra_stripes=False)
-        table.border_title = 'jobs'
-        yield table
-        with TabbedContent(initial='details-tab'):
-            with TabPane('Details', id='details-tab'):
-                yield Static(id='details')
-            with TabPane('Logs', id='logs-tab'):
-                yield Log(id='log', highlight=False, auto_scroll=True)
-            with TabPane('Events', id='events-tab'):
-                yield DataTable(id='events', cursor_type='row', show_cursor=False)
+        with ContentSwitcher(initial='graph-view'):
+            with Vertical(id='graph-view'):
+                scroll = ScrollableContainer(DagView(id='dag'), id='dag-scroll')
+                scroll.border_title = 'graph · ←↑↓→ select · enter details'
+                yield scroll
+                with Horizontal(id='resources'):
+                    yield Static(id='job-res')
+                    yield Static(id='node-res')
+            with Vertical(id='jobs-view'):
+                table = DataTable(id='jobs', cursor_type='row', zebra_stripes=False)
+                table.border_title = 'jobs'
+                yield table
+                with TabbedContent(initial='details-tab'):
+                    with TabPane('Details', id='details-tab'):
+                        yield Static(id='details')
+                    with TabPane('Logs', id='logs-tab'):
+                        yield Log(id='log', highlight=False, auto_scroll=True)
+                    with TabPane('Events', id='events-tab'):
+                        yield DataTable(id='events', cursor_type='row', show_cursor=False)
         yield Static(id='status')
         yield Footer()
 
@@ -131,9 +159,11 @@ class MonitorApp(App):
         for label in ('time', 'job', 'event', 'from', 'details'):
             events.add_column(label, key=label)
         self.render_all()
+        self.query_one(DagView).focus()
         if self.refresh_on_start:
             self.refresh_run()
         self.set_interval(self.poll, self.refresh_run)
+        self.set_interval(0.15, self.spin)
 
     # ---------- data ----------
 
@@ -148,7 +178,26 @@ class MonitorApp(App):
             self.last_error = None
         except Exception as e:                       # keep showing what's stored
             self.last_error = str(e)
+        self.load_resources()
         self.call_from_thread(self.render_all)
+
+    def load_resources(self) -> None:
+        """Samples of the selected job and the load of its partition's nodes (worker thread)."""
+        name = self.selected
+        if name:
+            try:
+                j = self.run_obj.job(name)
+                self.metrics[name] = (j.allocation(), j.metrics())
+            except Exception as e:
+                self.metrics[name] = ({}, [])
+                self.last_error = self.last_error or str(e)
+        try:
+            d = self.run_obj.job(name).stored_details() if name else None
+            partition = d.partition if d else None
+            self.nodes = self.run_obj.executor.nodes(partition)
+            self.nodes_error = None
+        except Exception as e:
+            self.nodes_error = str(e)
 
     def tok(self, name: str) -> str:
         return ds.TOKENS[self.mode][name]
@@ -158,6 +207,8 @@ class MonitorApp(App):
 
     def render_all(self) -> None:
         self.render_header()
+        self.render_dag()
+        self.render_resources()
         self.render_jobs()
         self.render_details()
         self.render_events()
@@ -170,13 +221,15 @@ class MonitorApp(App):
     def render_header(self) -> None:
         run = self.run_obj
         head = Text()
-        head.append('◆ ', style=self.tok('cyan'))
-        head.append('catena', style='bold')
-        head.append(f' · run ', style=self.tok('text-muted'))
-        head.append(run.run_id, style='bold')
+        # the header bar is dark in both themes, so it always uses the dark palette
+        tok = lambda name: ds.TOKENS['dark'][name]
+        head.append('◆ ', style=tok('cyan'))
+        head.append('catena', style=f"bold {tok('text')}")
+        head.append(f' · run ', style=tok('text-muted'))
+        head.append(run.run_id, style=f"bold {tok('text')}")
         head.append(f" · {run.record.get('cluster_profile') or ''}"
                     f"{' (remote)' if run.record.get('remote') else ''} · ",
-                    style=self.tok('text-muted'))
+                    style=tok('text-muted'))
         counts: Dict[str, int] = {}
         for j in run.jobs:
             t = ds.state_token(j.state)
@@ -184,13 +237,129 @@ class MonitorApp(App):
         parts = [(t, counts[t]) for t in ds.SUMMARY_ORDER if counts.get(t)]
         for i, (t, n) in enumerate(parts):
             if i:
-                head.append(' · ', style=self.tok('text-muted'))
+                head.append(' · ', style=tok('text-muted'))
             g = {'state-completed': '✓', 'state-running': '◐', 'state-pending': '○',
                  'state-failed': '×', 'state-cancelled': '⊘', 'state-skipped': '–'}[t]
-            head.append(f'{g} {n} {ds.SUMMARY_WORD[t]}', style=self.tok(t))
+            head.append(f'{g} {n} {ds.SUMMARY_WORD[t]}', style=tok(t))
         if run.done:
-            head.append(f'   {run.status}', style=f"bold {ds.color(run.status, self.mode)}")
+            head.append(f'   {run.status}', style=f"bold {ds.color(run.status, 'dark')}")
         self.query_one('#header', Static).update(head)
+
+    def dag_jobs(self) -> List[dict]:
+        out = []
+        now = time.time()
+        for j in self.run_obj.jobs:
+            d = j.stored_details()
+            parents = {k: list(v) for k, v in j.depends_on.items()}
+            for ref in (j.row.get('inputs') or {}).values():
+                p = str(ref).split('.', 1)[0]
+                if p not in parents.setdefault('afterok', []):
+                    parents['afterok'].append(p)
+            start = d.start_time if d else self._started(j.name)
+            end = d.end_time if d else None
+            elapsed = ((end or now) - start) if start else None
+            out.append({'name': j.name, 'parents': parents, 'state': j.state,
+                        'jobid': j.jobid, 'elapsed': elapsed})
+        return out
+
+    def _started(self, name: str) -> Optional[float]:
+        for e in self.run_obj.events(name):
+            if e['kind'] == 'started' and e['source'] == 'driver':
+                return e['ts']
+            if e['kind'] == 'state_changed' and (e['data'] or {}).get('to') == 'RUNNING':
+                return e['ts']
+        return None
+
+    def render_dag(self) -> None:
+        self.query_one(DagView).set_jobs(self.dag_jobs(), self.mode, self.selected)
+
+    def spin(self) -> None:
+        dag = self.query_one(DagView)
+        if dag.animating:
+            dag.jobs = self.dag_jobs()            # elapsed times tick too
+            dag.refresh()
+
+    def render_resources(self) -> None:
+        self.render_job_resources()
+        self.render_node_resources()
+
+    def render_job_resources(self) -> None:
+        panel = self.query_one('#job-res', Static)
+        muted = self.tok('text-muted')
+        if self.selected is None:
+            panel.update('')
+            return
+        j = self.run_obj.job(self.selected)
+        alloc, samples = self.metrics.get(self.selected, ({}, []))
+        host = (alloc or {}).get('host') or '—'
+        panel.border_title = f"{j.name} · #{j.jobid or '—'} · node {host}"
+        if not samples:
+            if j.state in FINAL_STATES:
+                why = 'no resource samples for this job'
+            elif j.state in ('RUNNING', 'COMPLETING'):
+                why = 'waiting for the first sample'
+            else:
+                why = 'not running yet'
+            if self.run_obj.record.get('remote') and self.last_error is None:
+                why += ' · remote runs need ssh_files to read samples'
+            panel.update(Text(why, style=muted))
+            return
+        width = max(10, (panel.size.width or 60) - 26)
+        cpus = (alloc or {}).get('cpus') or None
+        mem = (alloc or {}).get('mem_mb') or None
+        last = samples[-1]
+        out = Text()
+
+        def graph(label, values, value_text):
+            rows = braille_graph(values, width, 2, self.mode)
+            out.append(f'{label:<5}', style=muted)
+            out.append_text(rows[0])
+            out.append('\n     ')
+            out.append_text(rows[1])
+            out.append(f'  {value_text}\n')
+
+        cpu_vals = [m.get('cpu') for m in samples]
+        scale = (cpus or 0) * 100 or max([v for v in cpu_vals if v] + [100])
+        graph('cpu', [None if v is None else v / scale for v in cpu_vals],
+              f"{last.get('cpu') or 0:.0f}%" + (f" of {cpus} core{'s' if cpus != 1 else ''}" if cpus else ''))
+        rss = [m.get('rss_mb') for m in samples]
+        mscale = mem or max([v for v in rss if v] + [1]) * 1.25
+        graph('mem', [None if v is None else v / mscale for v in rss],
+              f"{size_mb(last.get('rss_mb'))}" + (f' / {size_mb(mem)}' if mem else ''))
+        if any('gpu' in m for m in samples):
+            graph('gpu', [None if m.get('gpu') is None else m['gpu'] / 100 for m in samples],
+                  f"{last.get('gpu', 0):.0f}% · {size_mb(last.get('gpu_mem_mb'))}"
+                  f" / {size_mb(last.get('gpu_mem_total_mb'))}")
+        panel.update(out)
+
+    def render_node_resources(self) -> None:
+        panel = self.query_one('#node-res', Static)
+        muted = self.tok('text-muted')
+        parts = {p for n in self.nodes for p in n.partitions}
+        panel.border_title = 'cluster' + (f" · {', '.join(sorted(parts))}" if len(parts) == 1 else '')
+        if self.nodes_error and not self.nodes:
+            panel.update(Text(f'node load unavailable: {self.nodes_error}', style=muted))
+            return
+        if not self.nodes:
+            panel.update(Text('loading node load…', style=muted))
+            return
+        alloc, _ = self.metrics.get(self.selected, ({}, [])) if self.selected else ({}, [])
+        host = (alloc or {}).get('host')
+        # name 13 · bar · ' 100%  ' 7 · bar · ' 60/64G' 8, plus the bars' end caps
+        bw = max(4, ((panel.size.width or 50) - 2 - 13 - 7 - 8 - 4) // 2)
+        out = Text()
+        for n in self.nodes[:8]:
+            mine = n.name == host
+            out.append(f'{n.name[:12]:<13}', style=f"bold {self.tok('cyan')}" if mine else 'bold')
+            pct = n.cpu_percent
+            out.append_text(bar(None if pct is None else pct / 100, bw, self.mode))
+            out.append(f" {'—' if pct is None else f'{pct:.0f}%':>4}  ")
+            used, total = n.memory_used_mb, n.memory_mb
+            out.append_text(bar(None if not total or used is None else used / total, bw, self.mode))
+            out.append(f" {_gb(used)}/{_gb(total)}G\n", style=muted)
+        if len(self.nodes) > 8:
+            out.append(f'… and {len(self.nodes) - 8} more nodes', style=muted)
+        panel.update(out)
 
     def render_jobs(self) -> None:
         table = self.query_one('#jobs', DataTable)
@@ -333,10 +502,40 @@ class MonitorApp(App):
             self.render_events()
             self.render_logs()
 
+    @on(DagView.Selected)
+    def dag_selected(self, event: DagView.Selected) -> None:
+        self.selected = event.name
+        self.render_resources()
+        self.refresh_resources()
+        if event.open:
+            self.action_view('jobs')
+            table = self.query_one('#jobs', DataTable)
+            names = [j.name for j in self.run_obj.jobs]
+            if event.name in names:
+                table.move_cursor(row=names.index(event.name))
+            self.query_one(TabbedContent).active = 'details-tab'
+
+    @work(thread=True, exclusive=True, group='resources')
+    def refresh_resources(self) -> None:
+        self.load_resources()
+        self.call_from_thread(self.render_resources)
+
+    def action_view(self, view: str) -> None:
+        self.query_one(ContentSwitcher).current = f'{view}-view'
+        if view == 'graph':
+            dag = self.query_one(DagView)
+            dag.selected = self.selected
+            dag.refresh()
+            dag.focus()
+            self.render_resources()
+        else:
+            self.query_one('#jobs', DataTable).focus()
+
     def action_refresh(self) -> None:
         self.refresh_run()
 
     def action_toggle_stream(self) -> None:
+        self.action_view('jobs')
         self.stream = 'err' if self.stream == 'out' else 'out'
         self._log_sent.pop((self.selected, self.stream), None)
         self.query_one('#log', Log).clear()
@@ -350,6 +549,7 @@ class MonitorApp(App):
         self.render_all()
 
     def action_show_tab(self, tab: str) -> None:
+        self.action_view('jobs')
         self.query_one(TabbedContent).active = f'{tab}-tab'
 
     def action_cancel_run(self) -> None:
@@ -382,6 +582,10 @@ class MonitorApp(App):
             run.reload()
         self.call_from_thread(self.render_all)
         self.call_from_thread(self.notify, f'cancelled {len(cancelled)} job(s)', timeout=3)
+
+
+def _gb(mb) -> str:
+    return '—' if mb is None else f'{mb / 1024:.1f}'.rstrip('0').rstrip('.') or '0'
 
 
 def run_monitor(run_ref: str = 'latest', poll: float = 5.0) -> int:
