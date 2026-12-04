@@ -78,6 +78,36 @@ class RunJob:
             return None
         return self.run.files.read(path)
 
+    def metrics(self) -> List[Dict[str, Any]]:
+        """
+        The job driver's resource samples, oldest first: ts, cpu (% of one core),
+        rss_mb, procs, and gpu / gpu_mem_mb / gpu_mem_total_mb when there are GPUs.
+        Empty until the job runs (or if the files can't be read from here).
+        """
+        path = f"{self.run.record['lux_root'].rstrip('/')}/{self.run.run_id}/_catena/metrics/{self.name}.jsonl"
+        try:
+            text = self.run.files.read(path) or ''
+        except Exception as e:
+            logger.debug(f"metrics of {self.name}: {e}")
+            return []
+        out = []
+        for line in text.splitlines():
+            try:
+                out.append(json.loads(line))
+            except ValueError:
+                continue                      # a line being written right now
+        return out
+
+    def allocation(self) -> Dict[str, Any]:
+        """CPUs and memory the job got, from its driver's 'started' event or its details."""
+        for e in self.run.events(self.name):
+            if e['kind'] == 'started' and e['source'] == 'driver':
+                return {'cpus': e['data'].get('cpus'), 'mem_mb': e['data'].get('mem_mb'),
+                        'host': e['data'].get('host')}
+        d = self.stored_details()
+        return {'cpus': d.cpus if d else None, 'mem_mb': d.memory_mb if d else None,
+                'host': d.nodes if d else None}
+
     def follow(self, stream: str = 'out', poll: float = 2.0) -> Iterator[str]:
         """Log text as it arrives, until the job has finished."""
         path = self.log_path(stream)

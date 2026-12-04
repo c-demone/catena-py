@@ -9,19 +9,40 @@ the UI all read the same store.
 
 ## `catena monitor`
 
-The interactive terminal monitor: one run, live. Jobs with their states and a
-timeline; for the selected job its details, logs and events.
+The interactive terminal monitor: one run, live.
 
 ```console
-$ pip install "catena[monitor] @ git+https://github.com/c-demone/catena-py@v0.5.0"
+$ pip install "catena[monitor] @ git+https://github.com/c-demone/catena-py@v0.5.1"
 $ catena monitor              # the latest run; or a run id / prefix
 ```
 
-![catena monitor](images/monitor-dark.svg)
+### Graph view (`g`, the default)
+
+![catena monitor, graph view](images/monitor-graph-dark.svg)
+
+- **The DAG**: one box per job, laid out by dependency from left to right. The border
+  takes the job's state colour; a running job shows a cyan spinner instead of its
+  glyph, with the time it has been running. `afterok` and data edges are solid, the
+  other dependency kinds dashed; edges into a running job are cyan. A dependency that
+  skips layers runs along the bottom, never through a box.
+- **The selected job** (heavy border; move with the arrow keys, `enter` opens its
+  details) gets btop-style graphs of its **CPU** (as a share of the cores it was
+  given), **memory** (of the memory it asked for) and **GPU** when it has one.
+- **The cluster** panel shows every node of the job's partition: CPU load and memory
+  in use, the job's own node in cyan.
+
+### Jobs view (`j`)
+
+![catena monitor, jobs view](images/monitor-dark.svg)
+
+A table of jobs with states, nodes, times, exit codes, CPU time, peak memory and a
+timeline bar; tabs for the selected job's details, logs and events.
 
 | key | |
 | --- | --- |
-| ↑ ↓ | select a job |
+| `g` / `j` | graph view / jobs view |
+| ← ↑ ↓ → | select a job (graph view); ↑ ↓ in the jobs table |
+| `enter` | open the selected job's details |
 | `d` `l` `v` | details, logs, events |
 | `e` | switch the log between stdout and stderr |
 | `r` | refresh now (it also refreshes every `--poll` seconds, default 5) |
@@ -29,11 +50,24 @@ $ catena monitor              # the latest run; or a run id / prefix
 | `t` | light or dark theme |
 | `q` | quit |
 
-Colours and glyphs follow the Catena Design System: ○ pending, ◐ running, ✓ completed,
-× failed, ⊘ cancelled, – skipped, each in its state colour; cyan for what's live,
-navy for structure. The light theme:
+Colours and glyphs follow the Catena Design System: ○ pending, ◐ running (a spinner in
+the graph), ✓ completed, × failed, ⊘ cancelled, – skipped, each in its state colour;
+cyan for what's live, navy for structure. Graphs shade from cyan through amber to red
+as usage climbs. The light theme:
 
-![catena monitor, light](images/monitor-light.svg)
+![catena monitor, light](images/monitor-graph-light.svg)
+
+### Where the numbers come from
+
+| | source | remote runs |
+| --- | --- | --- |
+| Job CPU, memory, GPU while it runs | the job driver samples its own processes every 2 s (`ps`; `nvidia-smi` when present) into `<lux_root>/<run>/_catena/metrics/<job>.jsonl` | read over ssh (`ssh_files`) |
+| Cores and memory the job got | the driver's `started` event (`SLURM_CPUS_ON_NODE`, `SLURM_MEM_PER_NODE`) | same |
+| Node load and memory | slurmrestd `GET /nodes` | works anywhere |
+| CPU time and peak memory after the job | Slurm accounting | works anywhere |
+
+To sample more or less often, set `CATENA_SAMPLE_SECONDS` in a job's `env_extra`.
+Sampling never fails a job.
 
 ## Commands
 

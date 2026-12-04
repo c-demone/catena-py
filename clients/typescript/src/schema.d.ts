@@ -55,6 +55,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/clusters/{name}/nodes": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Nodes
+         * @description Compute nodes and their load now: CPUs, load, memory (for the resource view).
+         */
+        get: operations["nodes_api_v1_clusters__name__nodes_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/clusters/{name}/partitions": {
         parameters: {
             query?: never;
@@ -235,6 +255,26 @@ export interface paths {
         };
         /** Job Detail */
         get: operations["job_detail_api_v1_runs__run_id__jobs__job__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/runs/{run_id}/jobs/{job}/metrics": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Job Metrics
+         * @description The job's resource samples (cpu %, rss_mb, gpu…) and its allocation; `after` = ts.
+         */
+        get: operations["job_metrics_api_v1_runs__run_id__jobs__job__metrics_get"];
         put?: never;
         post?: never;
         delete?: never;
@@ -565,6 +605,40 @@ export interface operations {
         parameters: {
             query?: {
                 config?: string | null;
+            };
+            header?: never;
+            path: {
+                name: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    nodes_api_v1_clusters__name__nodes_get: {
+        parameters: {
+            query?: {
+                config?: string | null;
+                partition?: string | null;
             };
             header?: never;
             path: {
@@ -958,6 +1032,40 @@ export interface operations {
     job_detail_api_v1_runs__run_id__jobs__job__get: {
         parameters: {
             query?: never;
+            header?: never;
+            path: {
+                run_id: string;
+                job: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    job_metrics_api_v1_runs__run_id__jobs__job__metrics_get: {
+        parameters: {
+            query?: {
+                after?: number;
+            };
             header?: never;
             path: {
                 run_id: string;

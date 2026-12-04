@@ -29,7 +29,7 @@ if [ ! -x "$VENV/bin/python" ]; then
 fi
 log "installing catena from $REPO"
 "$VENV/bin/pip" install --quiet --upgrade pip
-"$VENV/bin/pip" install --quiet -e "${REPO}[lux]"
+"$VENV/bin/pip" install --quiet -e "${REPO}[all]"
 chmod -R a+rX "$VENV"
 ln -sf "$VENV/bin/catena" /usr/local/bin/catena
 

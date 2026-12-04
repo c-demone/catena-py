@@ -205,3 +205,25 @@ def test_parse_real_slurm_23_11():
     assert d.stdout.endswith(f'clean-{d.job_id}.out') and d.submit_time and d.end_time
     a = parse_accounting(json.loads((DATA / 'slurm-23.11-slurmdb-job.json').read_text())['jobs'][0])
     assert a.state == 'COMPLETED' and a.usage.cpu_seconds is not None and a.usage.cpu_seconds > 0
+
+
+
+def test_driver_samples_resources(fake_cluster, tmp_path, monkeypatch):
+    monkeypatch.setenv('CATENA_SAMPLE_SECONDS', '1')
+    run_pipeline(fake_cluster, tmp_path, run_id='rs1')
+    run = Run.load('rs1')
+    run.refresh()
+    samples = run.job('clean').metrics()
+    assert samples and {'ts', 'cpu', 'rss_mb', 'procs'} <= set(samples[0])
+    assert run.job('clean').allocation()['host']
+
+
+def test_nodes_from_slurm(fake_cluster):
+    from catena.executors import executor_for
+    from catena.executors.slurm import parse_node
+    real = json.loads((DATA / 'slurm-23.11-nodes.json').read_text())['nodes'][0]
+    n = parse_node(real)
+    assert (n.name, n.state, n.cpus, n.memory_mb, n.partitions) == ('slurm', 'IDLE', 2, 1536, ['debug'])
+    assert n.cpu_load == 0.03 and n.memory_used_mb == 0          # free_mem above real_memory: clamp
+    nodes = executor_for(f'test@{fake_cluster.config}').nodes()
+    assert nodes[0].cpu_percent == 75 and nodes[0].memory_used_mb == 6144

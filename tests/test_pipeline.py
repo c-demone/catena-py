@@ -105,3 +105,16 @@ jobs:
     assert report['memory_per_node']['number'] == 1024
     # model defaults are not sent: only what the manifest set
     assert 'mail_type' not in clean and 'memory_per_node' not in clean
+
+
+def test_python_script_with_arguments_runs(fake_cluster, tmp_path):
+    """job_script_args used to put a shell line under a python shebang (v0.1-v0.5)."""
+    (tmp_path / 'args.py').write_text("import sys\nprint('args:', sys.argv[1:])\n")
+    path = write_manifest(tmp_path, fake_cluster.config,
+                          "jobs:\n  - a:\n      job_script: args.py\n"
+                          "      job_script_args: ['12', \"it's\", 'a b']\n")
+    m = Manifest(str(path), _submit=False, run_id='args1').open()
+    m.submit()
+    rec = fake_cluster.jobs[100]
+    assert rec['state'] == 'COMPLETED', rec.get('stderr')
+    assert "args: ['12', \"it's\", 'a b']" in rec['stdout']

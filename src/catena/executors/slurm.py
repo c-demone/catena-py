@@ -12,7 +12,7 @@ from typing import Any, Dict, List, Optional
 import requests
 
 from ..lib.slurmrest import SlurmREST, read_json
-from .base import Executor, JobDetails, Usage, expand_log_path
+from .base import Executor, JobDetails, NodeUsage, Usage, expand_log_path
 
 
 def number(value) -> Optional[float]:
@@ -130,6 +130,21 @@ def parse_accounting(job: Dict[str, Any]) -> JobDetails:
         source='accounting')
 
 
+def parse_node(node: Dict[str, Any]) -> NodeUsage:
+    """One entry of GET /slurm/vX/nodes (cpu_load is reported x100)."""
+    load = number(node.get('cpu_load'))
+    state = node.get('state')
+    return NodeUsage(
+        name=node.get('name') or node.get('hostname'),
+        state=_first(state) if isinstance(state, list) else state,
+        partitions=list(node.get('partitions') or []),
+        cpus=_int(node.get('cpus')), alloc_cpus=_int(node.get('alloc_cpus')),
+        cpu_load=None if load is None else load / 100,
+        memory_mb=_int(node.get('real_memory')),
+        alloc_memory_mb=_int(node.get('alloc_memory')),
+        free_memory_mb=_int(node.get('free_mem')))
+
+
 class SlurmExecutor(Executor):
 
     def __init__(self, profile: str):
@@ -172,3 +187,12 @@ class SlurmExecutor(Executor):
 
     def cancel(self, job_id) -> None:
         self.rest.cancel(job_id)
+
+    def nodes(self, partition: Optional[str] = None) -> List[NodeUsage]:
+        response = requests.get(f"{self.rest.base}/nodes", headers=self.rest.headers(),
+                                **self.rest.endpoint.request_kwargs())
+        data = read_json(response, self.api_version)
+        out = [parse_node(n) for n in data.get('nodes') or []]
+        if partition:
+            out = [n for n in out if partition in n.partitions]
+        return sorted(out, key=lambda n: n.name or '')

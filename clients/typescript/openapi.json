@@ -3,7 +3,7 @@
  "info": {
   "title": "catena",
   "description": "HTTP API of catena: pipelines, runs and the job monitor.",
-  "version": "0.5.0"
+  "version": "0.5.1"
  },
  "paths": {
   "/api/v1/health": {
@@ -103,6 +103,79 @@
         }
        ],
        "title": "Config"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "Successful Response",
+      "content": {
+       "application/json": {
+        "schema": {}
+       }
+      }
+     },
+     "422": {
+      "description": "Validation Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "/api/v1/clusters/{name}/nodes": {
+   "get": {
+    "tags": [
+     "clusters"
+    ],
+    "summary": "Nodes",
+    "description": "Compute nodes and their load now: CPUs, load, memory (for the resource view).",
+    "operationId": "nodes_api_v1_clusters__name__nodes_get",
+    "parameters": [
+     {
+      "name": "name",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string",
+       "title": "Name"
+      }
+     },
+     {
+      "name": "config",
+      "in": "query",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "Config"
+      }
+     },
+     {
+      "name": "partition",
+      "in": "query",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "Partition"
       }
      }
     ],
@@ -660,6 +733,66 @@
       "schema": {
        "type": "string",
        "title": "Job"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "Successful Response",
+      "content": {
+       "application/json": {
+        "schema": {}
+       }
+      }
+     },
+     "422": {
+      "description": "Validation Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "/api/v1/runs/{run_id}/jobs/{job}/metrics": {
+   "get": {
+    "tags": [
+     "monitor"
+    ],
+    "summary": "Job Metrics",
+    "description": "The job's resource samples (cpu %, rss_mb, gpu\u2026) and its allocation; `after` = ts.",
+    "operationId": "job_metrics_api_v1_runs__run_id__jobs__job__metrics_get",
+    "parameters": [
+     {
+      "name": "run_id",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string",
+       "title": "Run Id"
+      }
+     },
+     {
+      "name": "job",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string",
+       "title": "Job"
+      }
+     },
+     {
+      "name": "after",
+      "in": "query",
+      "required": false,
+      "schema": {
+       "type": "number",
+       "default": 0,
+       "title": "After"
       }
      }
     ],

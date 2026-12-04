@@ -1,0 +1,37 @@
+# Monitor demo for the test cluster: five jobs that keep the CPUs busy for a
+# couple of minutes, so `catena monitor` has something to show.
+#   catena run demo.yml && catena monitor
+version: 1.0
+cluster_profile: dev
+
+job_options:
+  - small: &small
+      partition: debug
+      cpus_per_task: 1
+      memory_per_node: 384
+      time_limit: 10
+
+jobs:
+  - prepare:
+      job_script: demo/work.py
+      job_script_args: ['12', '64']
+      job: *small
+  - features:
+      job_script: demo/work.py
+      job_script_args: ['45', '160']
+      dependencies: {afterok: prepare}
+      job: *small
+  - train:
+      job_script: demo/work.py
+      job_script_args: ['70', '256']
+      dependencies: {afterok: prepare}
+      job: *small
+  - evaluate:
+      job_script: demo/work.py
+      job_script_args: ['20', '96']
+      dependencies: {afterok: [features, train]}
+      job: *small
+  - report:
+      command: "echo report ready"
+      dependencies: {afterany: evaluate, afterok: prepare}
+      job: *small

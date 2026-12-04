@@ -5,7 +5,7 @@ Executors: the scheduler behind catena. Everything above this layer (the run
 store, the CLI, later the HTTP API) talks to an Executor, so a Kubernetes
 executor can sit next to Slurm without changing them.
 """
-from .base import Executor, JobDetails, Usage, FINAL_STATES, expand_log_path
+from .base import Executor, JobDetails, NodeUsage, Usage, FINAL_STATES, expand_log_path
 from .slurm import SlurmExecutor
 
 
@@ -18,5 +18,5 @@ def executor_for(profile: str) -> Executor:
     return SlurmExecutor(profile)
 
 
-__all__ = ['Executor', 'JobDetails', 'Usage', 'FINAL_STATES', 'SlurmExecutor',
+__all__ = ['Executor', 'JobDetails', 'NodeUsage', 'Usage', 'FINAL_STATES', 'SlurmExecutor',
            'executor_for', 'expand_log_path']

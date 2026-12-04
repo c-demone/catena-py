@@ -18,15 +18,16 @@ stata -b do {{ script_path | replace('.do | .ado | .doh | .ihlp | .mata | .matah
     {% endif %}
 
 {% elif run_as_exe %}
-    {% if script_args is not none and command is not none %}
-{{ command|safe }} {{ script_path | safe }} {{ script_args | join(' ') | safe }}
-    {% elif script_args is not none %}
-{{ script_path|safe }} {{ script_args | join(' ') | safe }}
-    {% elif command is not none %}
-{{ command|safe }} {{ script_path | safe }}
-    {% else %}
-{{ script_path|safe }}
-    {% endif %}
+{# the script travels inline (it may run where its file isn't), its interpreter or command gets the arguments #}
+catena_src="$(mktemp "${TMPDIR:-/tmp}/catena-src-XXXXXX")"
+cat > "$catena_src" <<'CATENA_SOURCE_EOF'
+{{ content|safe }}
+CATENA_SOURCE_EOF
+{{ command|safe }} "$catena_src"{% if script_args is not none %} {% for a in script_args %}'{{ a | string | replace("'", "'\\''") | safe }}'{% if not loop.last %} {% endif %}{% endfor %}{% endif %}
+
+catena_rc=$?
+rm -f "$catena_src"
+exit $catena_rc
 
 {% else %}
 {{ content|safe }}
