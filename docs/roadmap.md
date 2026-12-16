@@ -1,9 +1,9 @@
 # catena — Roadmap
 
-> **Current status:** v0.5.2 complete, in review (branch `v0.5.2`)
-> **Next up:** v0.6.0 — enterprise server, ending with hands-on validation of v0.2–v0.6; or the apps (VS Code extension, catena-app), which can start now
+> **Current status:** v0.6.0 complete, in review (branch `v0.6.0`; enterprise plug-in in the private `catena-enterprise` repository)
+> **Next up:** v0.6.x — hands-on validation, demos and a docs pass, then v0.7.0; or the apps (VS Code extension, catena-app), which can start now
 > **Goal:** v1.0.0 — a stable backend that the catena UI and other tools build on
-> **Last updated:** 2026-12-16 (v0.5.2; validation and demos at the end of v0.6; Lux Local and Lux Fabric)
+> **Last updated:** 2026-12-16 (v0.6.0: multi-user plug-in points, catena-enterprise)
 
 catena-py is the backend: everything the UI shows comes from here. A rule that runs
 through every release below: **all state, events, logs, metrics and data about a run
@@ -24,8 +24,9 @@ The UI (`catena-app`) and Lux (Rust) are separate projects with their own roadma
 | **v0.4.0** | Run store and observability: event history, job details, accounting, logs, in-job events | ✅ Released |
 | **v0.5.0** | `catena serve`: HTTP API with everything the job monitor needs, live updates; `catena monitor` terminal UI | ✅ Released |
 | **v0.5.1** | Monitor graph view (DAG boxes, spinners) and btop-style resource graphs; fixes | ✅ Released |
-| **v0.5.2** | Patch: `catena serve` cleans up its discovery file; development and monitor docs | ✅ Done, in review |
-| **v0.6.0** | Enterprise server (commercial edition): the multi-user `catena serve` behind the web app: OIDC/SSO sign-in, per-user credentials, Postgres, container image; then hands-on validation of v0.2–v0.6 | ⏭ Next |
+| **v0.5.2** | Patch: `catena serve` cleans up its discovery file; *Try it on your laptop*; Lux Local and Lux Fabric | ✅ Released |
+| **v0.6.0** | Enterprise server: multi-user plug-in points in catena (identity, run owners, pluggable store); `catena-enterprise` (commercial): OIDC sign-in, users and roles, credential vault, Postgres, container image | ✅ Done, in review |
+| **v0.6.x** | Hands-on validation of v0.2–v0.6, demos, docs pass; fixes as patches | ⏭ Next |
 | **v0.7.0** | Day-to-day operations: cancel a run, retry from the failed step, run one node with stored upstream outputs, local executor, timeouts and retries, Slurm job arrays | Planned |
 | **v0.8.0** | Lux backends: Lux Local built in (single site, no daemon), Lux Fabric (Rust) as an optional backend; code snapshots, output samples | Planned |
 | **v0.9.0** | Release candidate: real-cluster test run, security review, docs finalized, PyPI | Planned |
@@ -140,12 +141,32 @@ cluster.
 ## v0.6.0 — Enterprise server (commercial edition)
 
 The multi-user `catena serve` that the hosted web app runs on. The web UI itself is
-catena-app's, served in the browser.
+catena-app's, served in the browser. The open-source server has the plug-in points; the
+enterprise features are a separate commercial package, `catena-enterprise` (private
+repository), that `catena serve` loads.
 
-- [ ] `oidc` provider end to end (Entra ID or Keycloak)
-- [ ] Users, per-user cluster credentials stored encrypted
-- [ ] Postgres run store
-- [ ] Container image and a deployment guide
+In catena (open source):
+
+- [x] `catena.identity`: signed-in principals, `Authenticator` and `CredentialVault` plug-in points
+- [x] Cluster profiles choose `identity: shared | impersonate | per_user`; `{user}` in `work_dir`
+- [x] Runs and sessions have an owner; users see theirs, admins all
+- [x] Run store in portable SQL, picked by URL (`CATENA_STORE`); plug-in stores by scheme
+- [x] `catena serve` loads `catena.plugins`; `/auth`, `/me`, `/me/credentials`; a multi-user
+      server runs only remote profiles and keeps clients off its filesystem
+
+In catena-enterprise:
+
+- [x] OIDC sign-in, tested end to end with Keycloak; Entra ID guide
+- [x] Users and roles (`catena-admin`, an optional allowed role), admin routes
+- [x] Per-user Slurm tokens in a Fernet-encrypted vault, key rotation
+- [x] Postgres run store
+- [x] Container image, compose with Postgres and Keycloak, deployment guide
+
+## v0.6.x — Validation, demos, docs
+
+- [ ] Check that a user's Slurm account exists before impersonating (Slurm runs an
+      unknown user's job as `nobody`); audit log export; per-user ssh file access for
+      remote logs
 - [ ] **Hands-on validation** of v0.2–v0.6 on the test cluster and a real cluster: CLI and
       terminal output, `catena monitor`, `catena serve`, and a full read of the docs site.
       Findings ship as v0.6.x patches before v0.7. Moved here from the 0.5.x patch series

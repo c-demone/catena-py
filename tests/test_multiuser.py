@@ -148,9 +148,12 @@ def test_store_url_and_plugins(tmp_path, monkeypatch):
     assert store.path == tmp_path / 'via-url.db'
     monkeypatch.setenv('CATENA_STORE', str(tmp_path / 'env.db'))
     assert open_store().path == tmp_path / 'env.db'
+    import catena.store as store_module
+    # as if no plug-in were installed
+    monkeypatch.setattr(store_module, '_factory', lambda scheme: store_module.STORE_FACTORIES.get(scheme))
+    monkeypatch.setattr(store_module, 'STORE_FACTORIES', {})
     with pytest.raises(RuntimeError, match='catena-enterprise for Postgres'):
         open_store('postgresql://db/catena')
-    import catena.store as store_module
     monkeypatch.setitem(store_module.STORE_FACTORIES, 'memdb',
                         lambda url: RunStore(tmp_path / 'plugin.db'))
     assert open_store('memdb://x').path == tmp_path / 'plugin.db'

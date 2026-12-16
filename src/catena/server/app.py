@@ -200,7 +200,7 @@ def create_app(token: Optional[str] = None, poll: float = 5.0,
     `authenticator` replaces the token check; `plugins` is a list of (name, setup)
     pairs, each `setup(app)` called once the core routes exist (default: none;
     `catena serve` passes the installed ones). `config` is the server's catena config
-    (default ~/.catena/conf.yml)."""
+    (default $CATENA_HOME/conf.yml, ~/.catena/conf.yml)."""
     app = FastAPI(title='catena', version=__version__,
                   description='HTTP API of catena: pipelines, runs and the job monitor.',
                   openapi_url=f'{API}/openapi.json', docs_url=f'{API}/docs')

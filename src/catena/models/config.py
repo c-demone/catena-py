@@ -96,7 +96,8 @@ class CatenaConfig(ExtendedBaseModel):
         Read configuration from specified yaml file
         """
         if path is None:
-            path = Path.home() / ".catena/conf.yml"
+            from ..store import catena_home
+            path = catena_home() / "conf.yml"
         
         if not Path(path).expanduser().is_file():
             raise FileNotFoundError(f"catena config not found: {path} "

@@ -112,6 +112,7 @@ nav:
       - Roadmap: 'roadmap.md'
       - Changelog: 'changelog.md'
       - License: 'license.md'
+      - Change Record v0.6.0: 'changes/v0.6.0.md'
       - Change Record v0.5.2: 'changes/v0.5.2.md'
       - Change Record v0.5.1: 'changes/v0.5.1.md'
       - Change Record v0.5.0: 'changes/v0.5.0.md'

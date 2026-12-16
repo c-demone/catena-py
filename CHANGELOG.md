@@ -1,5 +1,21 @@
 # Changelog
 
+## 0.6.0 – 2026-12-16
+
+Multi-user servers. Full change record: [v0.6.0 change record](https://c-demone.github.io/catena-py/changes/v0.6.0/).
+
+### Added
+- `catena.identity`: the signed-in user (`Principal`), and plug-in points for sign-in (`Authenticator`) and per-user Slurm tokens (`CredentialVault`)
+- Cluster profiles: `identity: shared | impersonate | per_user` (whose Slurm identity jobs run as on a multi-user server); `{user}` in `work_dir` and `log_dir`
+- Runs and code-server sessions record their owner; on a multi-user server users see their own, admins everything
+- `catena serve`: loads installed plug-ins (`catena.plugins` entry points, `--no-plugins`); `GET /auth`, `GET /me`, `GET|PUT|DELETE /me/credentials`; a multi-user server runs only remote profiles and refuses `?config=`, `name@config` and paths outside the user's workspace
+- Run store: portable SQL, schema 2 (owners, sessions in the store), chosen by `CATENA_STORE` (a path, `sqlite:///…`, or a plug-in's URL such as `postgresql://…`)
+- TypeScript client: `authInfo()`, `me()`, `myCredentials()`, `storeCredential()`, `deleteCredential()`, `setToken()`
+- The enterprise edition, `catena-enterprise` (commercial, separate package): single sign-on with OpenID Connect, users and roles, an encrypted credential vault, Postgres, a container image
+
+### Changed
+- The default catena config is `$CATENA_HOME/conf.yml` (still `~/.catena/conf.yml` unless `CATENA_HOME` is set)
+
 ## 0.5.2 – 2026-12-16
 
 Patch release. Full change record: [v0.5.2 change record](https://c-demone.github.io/catena-py/changes/v0.5.2/).
