@@ -493,7 +493,10 @@ def cmd_serve(args) -> int:
     if args.host not in ('127.0.0.1', 'localhost') and single and token is None:
         console.print('[bold red]✖ refusing to serve on a network address without a token[/bold red]')
         return 1
-    found = write_discovery(args.host, args.port, token)
+    try:
+        found = write_discovery(args.host, args.port, token)
+    except OSError as e:         # a read-only or root-owned ~/.catena (containers)
+        found = f'nowhere ({e.strerror})'
     console.print(Panel.fit(
         f'catena serve [bold]{__version__}[/bold] on [cyan]http://{args.host}:{args.port}[/cyan]\n'
         f'API docs [cyan]http://{args.host}:{args.port}/api/v1/docs[/cyan]\n'
