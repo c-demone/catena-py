@@ -6,6 +6,7 @@ Patch release. Full change record: [v0.5.2 change record](https://c-demone.githu
 
 ### Fixed
 - `catena serve` left `~/.catena/serve.json` behind with a dead token when it stopped; it now removes the file on exit, unless another `catena serve` has rewritten it since
+- `catena monitor` could raise an error on exit when the spinner timer fired during shutdown
 
 ### Docs
 - Development setup installs every extra (`.[all]`, `poetry install --all-extras`), so the `catena serve` and `catena monitor` tests run instead of being skipped; the testing page drops its stale test count

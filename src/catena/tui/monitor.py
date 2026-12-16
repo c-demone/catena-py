@@ -31,6 +31,7 @@ from textual.app import App, ComposeResult
 from textual.binding import Binding
 from textual.containers import Vertical
 from textual.screen import ModalScreen
+from textual.css.query import NoMatches
 from textual.widgets import (DataTable, Footer, Label, Log, Static, TabbedContent,
                              TabPane, Button, ContentSwitcher)
 from textual.containers import Horizontal, ScrollableContainer
@@ -274,7 +275,10 @@ class MonitorApp(App):
         self.query_one(DagView).set_jobs(self.dag_jobs(), self.mode, self.selected)
 
     def spin(self) -> None:
-        dag = self.query_one(DagView)
+        try:
+            dag = self.query_one(DagView)
+        except NoMatches:                         # the timer can fire while the app shuts down
+            return
         if dag.animating:
             dag.jobs = self.dag_jobs()            # elapsed times tick too
             dag.refresh()
