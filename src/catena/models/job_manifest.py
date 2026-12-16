@@ -139,7 +139,7 @@ class JobManifest(ExtendedBaseModel):
 
     """
     cluster_profile: str
-    catena_config: Optional[str] = str(Path().home() / '.catena/conf.yml')
+    catena_config: Optional[str] = None     # default: $CATENA_HOME/conf.yml (~/.catena)
     version: Optional[str] = "1.0"
     lux_root: Optional[str] = None
     job_options: Optional[List[JobOptions]] = None

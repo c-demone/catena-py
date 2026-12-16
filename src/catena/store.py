@@ -4,9 +4,16 @@
 The run store: every run, job and event catena has seen, in one SQLite file
 (~/.catena/catena.db, or $CATENA_HOME/catena.db). Event based: the current
 state of a run is its latest events, so the job monitor can show history and
-not only a snapshot. v0.6.0 puts the same interface on Postgres.
+not only a snapshot.
 
-    runs    one row per run (manifest, profile, paths, status)
+The SQL is portable: SQLite here, and the enterprise edition runs the same class on
+Postgres by overriding `connect()`, `SCHEMA` and `PARAM`. `open_store()` picks the
+backend from $CATENA_STORE: a path or sqlite:///path (default ~/.catena/catena.db),
+or a URL whose scheme a plug-in registers under the `catena.stores` entry points
+(postgresql://...).
+
+    runs      one row per run (manifest, profile, paths, status, owner)
+
     jobs    one row per job (Slurm id, dependencies, state, details)
     events  append-only: run_submitted, job_submitted, state_changed,
             details, run_finished, and the job driver's own events
@@ -22,7 +29,7 @@ from contextlib import contextmanager
 from pathlib import Path
 from typing import Any, Dict, Iterator, List, Optional
 
-SCHEMA_VERSION = 1
+SCHEMA_VERSION = 2
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT);
@@ -37,7 +44,8 @@ CREATE TABLE IF NOT EXISTS runs (
     log_dir       TEXT,
     submitted     REAL,
     finished      REAL,
-    status        TEXT DEFAULT 'RUNNING'
+    status        TEXT DEFAULT 'RUNNING',
+    owner         TEXT
 );
 CREATE TABLE IF NOT EXISTS jobs (
     run_id      TEXT REFERENCES runs(run_id) ON DELETE CASCADE,
@@ -65,7 +73,20 @@ CREATE TABLE IF NOT EXISTS events (
 CREATE INDEX IF NOT EXISTS events_run ON events(run_id, ts);
 CREATE UNIQUE INDEX IF NOT EXISTS events_driver_once
     ON events(run_id, job, ts, kind) WHERE source = 'driver';
+CREATE TABLE IF NOT EXISTS sessions (
+    id        TEXT PRIMARY KEY,
+    cluster   TEXT,
+    job_id    TEXT,
+    port      INTEGER,
+    folder    TEXT,
+    created   REAL,
+    state     TEXT,
+    owner     TEXT
+);
 """
+
+# columns added since schema 1: (table, column, type); added where missing
+ADDED_COLUMNS = [('runs', 'owner', 'TEXT'), ('sessions', 'owner', 'TEXT')]
 
 
 def _locked(method):
@@ -96,19 +117,51 @@ def _load(value):
 
 
 class RunStore:
+    """The run store on SQLite. A store for another database overrides `connect()`,
+    `SCHEMA` and `PARAM` (its DB-API parameter marker); the SQL is otherwise shared."""
+
+    SCHEMA = SCHEMA
+    PARAM = '?'
 
     def __init__(self, path: Optional[Path] = None):
         self.path = Path(path or default_path())
-        self.path.parent.mkdir(parents=True, exist_ok=True)
         # one connection shared by threads (the monitor refreshes in a worker),
         # every use serialised by a lock
-        self._db = sqlite3.connect(str(self.path), timeout=30, check_same_thread=False)
         self._lock = threading.RLock()
-        self._db.row_factory = sqlite3.Row
-        self._db.execute('PRAGMA foreign_keys = ON')
-        self._db.execute('PRAGMA journal_mode = WAL')
-        self._db.executescript(SCHEMA)
-        self._db.execute("INSERT OR IGNORE INTO meta VALUES ('schema', ?)", (str(SCHEMA_VERSION),))
+        self._db = self.connect()
+        self._setup()
+
+    def connect(self):
+        self.path.parent.mkdir(parents=True, exist_ok=True)
+        db = sqlite3.connect(str(self.path), timeout=30, check_same_thread=False)
+        db.row_factory = sqlite3.Row
+        db.execute('PRAGMA foreign_keys = ON')
+        db.execute('PRAGMA journal_mode = WAL')
+        return db
+
+    def _setup(self) -> None:
+        with self._lock:
+            for statement in self.SCHEMA.split(';'):
+                if statement.strip():
+                    self._db.execute(statement)
+            for table, column, kind in ADDED_COLUMNS:
+                if column not in self._columns(table):
+                    self._db.execute(f'ALTER TABLE {table} ADD COLUMN {column} {kind}')
+            self._q("DELETE FROM meta WHERE key='schema'")
+            self._q("INSERT INTO meta VALUES ('schema', ?)", (str(SCHEMA_VERSION),))
+            self._db.commit()
+
+    def _columns(self, table: str) -> List[str]:
+        cur = self._db.execute(f'SELECT * FROM {table} WHERE 1=0')
+        return [d[0] for d in cur.description]
+
+    def _q(self, sql: str, args=()):
+        """Execute SQL written with `?` markers (translated for other databases)."""
+        if self.PARAM != '?':
+            sql = sql.replace('?', self.PARAM)
+        return self._db.execute(sql, tuple(args))
+
+    def commit(self) -> None:
         self._db.commit()
 
     @_locked
@@ -116,9 +169,9 @@ class RunStore:
         self._db.close()
 
     @contextmanager
-    def _tx(self) -> Iterator[sqlite3.Connection]:
+    def _tx(self) -> Iterator["RunStore"]:
         try:
-            yield self._db
+            yield self
             self._db.commit()
         except Exception:
             self._db.rollback()
@@ -132,27 +185,39 @@ class RunStore:
         """A submitted run (Manifest.run_record()) with its jobs and first events."""
         ts = ts or time.time()
         with self._tx() as db:
-            db.execute("""INSERT OR REPLACE INTO runs (run_id, manifest, profile, cluster_profile,
-                          lux_root, remote, work_dir, log_dir, submitted, status)
-                          VALUES (?,?,?,?,?,?,?,?,?,?)""",
+            db._q("""INSERT INTO runs (run_id, manifest, profile, cluster_profile,
+                          lux_root, remote, work_dir, log_dir, submitted, status, owner)
+                          VALUES (?,?,?,?,?,?,?,?,?,?,?)
+                     ON CONFLICT (run_id) DO UPDATE SET manifest=excluded.manifest,
+                          profile=excluded.profile, cluster_profile=excluded.cluster_profile,
+                          lux_root=excluded.lux_root, remote=excluded.remote,
+                          work_dir=excluded.work_dir, log_dir=excluded.log_dir,
+                          submitted=excluded.submitted, status=excluded.status,
+                          owner=excluded.owner""",
                        (record['run_id'], record.get('manifest'), record.get('profile'),
                         record.get('cluster_profile'), record.get('lux_root'),
                         int(bool(record.get('remote'))), record.get('work_dir'),
-                        record.get('log_dir'), _submitted(record, ts), status))
-            db.execute("INSERT INTO events (run_id, job, ts, kind, data) VALUES (?,?,?,?,?)",
+                        record.get('log_dir'), _submitted(record, ts), status,
+                        record.get('owner') or _owner()))
+            db._q("INSERT INTO events (run_id, job, ts, kind, data) VALUES (?,?,?,?,?)",
                        (record['run_id'], None, _submitted(record, ts), 'run_submitted',
                         _dump({'jobs': len(record.get('jobs', []))})))
             for i, job in enumerate(record.get('jobs', [])):
-                db.execute("""INSERT OR REPLACE INTO jobs (run_id, name, position, job_id,
+                db._q("""INSERT INTO jobs (run_id, name, position, job_id,
                               depends_on, inputs, outputs, stdout, stderr, state)
-                              VALUES (?,?,?,?,?,?,?,?,?,?)""",
+                              VALUES (?,?,?,?,?,?,?,?,?,?)
+                         ON CONFLICT (run_id, name) DO UPDATE SET position=excluded.position,
+                              job_id=excluded.job_id, depends_on=excluded.depends_on,
+                              inputs=excluded.inputs, outputs=excluded.outputs,
+                              stdout=excluded.stdout, stderr=excluded.stderr,
+                              state=excluded.state""",
                            (record['run_id'], job['name'], i,
                             None if job.get('jobid') is None else str(job['jobid']),
                             _dump(job.get('depends_on') or {}), _dump(job.get('inputs') or {}),
                             _dump(job.get('outputs') or []), job.get('stdout'),
                             job.get('stderr'), job.get('state')))
                 if job.get('jobid') is not None:
-                    db.execute("INSERT INTO events (run_id, job, ts, kind, data) VALUES (?,?,?,?,?)",
+                    db._q("INSERT INTO events (run_id, job, ts, kind, data) VALUES (?,?,?,?,?)",
                                (record['run_id'], job['name'], _submitted(record, ts),
                                 'job_submitted', _dump({'job_id': job['jobid']})))
 
@@ -162,14 +227,14 @@ class RunStore:
         """Store a job's state; adds a state_changed event when it changed."""
         if state is None:
             return False
-        row = self._db.execute("SELECT state FROM jobs WHERE run_id=? AND name=?",
+        row = self._q("SELECT state FROM jobs WHERE run_id=? AND name=?",
                                (run_id, job)).fetchone()
         old = row['state'] if row else None
         if old == state:
             return False
         with self._tx() as db:
-            db.execute("UPDATE jobs SET state=? WHERE run_id=? AND name=?", (state, run_id, job))
-            db.execute("INSERT INTO events (run_id, job, ts, kind, data) VALUES (?,?,?,?,?)",
+            db._q("UPDATE jobs SET state=? WHERE run_id=? AND name=?", (state, run_id, job))
+            db._q("INSERT INTO events (run_id, job, ts, kind, data) VALUES (?,?,?,?,?)",
                        (run_id, job, ts or time.time(), 'state_changed',
                         _dump({'from': old, 'to': state})))
         return True
@@ -177,7 +242,7 @@ class RunStore:
     @_locked
     def set_details(self, run_id: str, job: str, details: Dict[str, Any]) -> None:
         with self._tx() as db:
-            db.execute("UPDATE jobs SET details=? WHERE run_id=? AND name=?",
+            db._q("UPDATE jobs SET details=? WHERE run_id=? AND name=?",
                        (_dump(details), run_id, job))
 
     @_locked
@@ -186,55 +251,62 @@ class RunStore:
                   source: str = 'catena') -> bool:
         """Append an event. Driver events are stored once even if read again."""
         with self._tx() as db:
-            cur = db.execute("""INSERT OR IGNORE INTO events (run_id, job, ts, kind, source, data)
-                                VALUES (?,?,?,?,?,?)""",
+            cur = db._q("""INSERT INTO events (run_id, job, ts, kind, source, data)
+                                VALUES (?,?,?,?,?,?) ON CONFLICT DO NOTHING""",
                              (run_id, job, ts or time.time(), kind, source, _dump(data)))
         return cur.rowcount > 0
 
     @_locked
     def finish_run(self, run_id: str, status: str, ts: Optional[float] = None) -> None:
         ts = ts or time.time()
-        row = self._db.execute("SELECT status FROM runs WHERE run_id=?", (run_id,)).fetchone()
+        row = self._q("SELECT status FROM runs WHERE run_id=?", (run_id,)).fetchone()
         if row and row['status'] == status:
             return
         with self._tx() as db:
-            db.execute("UPDATE runs SET status=?, finished=? WHERE run_id=?", (status, ts, run_id))
-            db.execute("INSERT INTO events (run_id, job, ts, kind, data) VALUES (?,?,?,?,?)",
+            db._q("UPDATE runs SET status=?, finished=? WHERE run_id=?", (status, ts, run_id))
+            db._q("INSERT INTO events (run_id, job, ts, kind, data) VALUES (?,?,?,?,?)",
                        (run_id, None, ts, 'run_finished', _dump({'status': status})))
 
     # ---------- reading ----------
 
     @_locked
     def get_run(self, run_id: str) -> Optional[Dict[str, Any]]:
-        row = self._db.execute("SELECT * FROM runs WHERE run_id=?", (run_id,)).fetchone()
+        row = self._q("SELECT * FROM runs WHERE run_id=?", (run_id,)).fetchone()
         if row is None:
             return None
         run = dict(row)
         run['remote'] = bool(run['remote'])
-        run['jobs'] = [self._job(r) for r in self._db.execute(
+        run['jobs'] = [self._job(r) for r in self._q(
             "SELECT * FROM jobs WHERE run_id=? ORDER BY position", (run_id,))]
         return run
 
     @_locked
-    def find_run(self, prefix: str) -> Optional[str]:
-        """A run id from its full id or an unambiguous prefix ('latest' works too)."""
+    def find_run(self, prefix: str, owner: Optional[str] = None) -> Optional[str]:
+        """A run id from its full id or an unambiguous prefix ('latest' works too),
+        only among `owner`'s runs when given."""
+        mine, args = (' AND owner = ?', [owner]) if owner is not None else ('', [])
         if prefix == 'latest':
-            row = self._db.execute("SELECT run_id FROM runs ORDER BY submitted DESC LIMIT 1").fetchone()
+            row = self._q(f"SELECT run_id FROM runs WHERE 1=1{mine} "
+                          "ORDER BY submitted DESC LIMIT 1", args).fetchone()
             return row['run_id'] if row else None
-        rows = self._db.execute("SELECT run_id FROM runs WHERE run_id = ? OR run_id LIKE ?",
-                                (prefix, prefix + '%')).fetchall()
+        rows = self._q(f"SELECT run_id FROM runs WHERE (run_id = ? OR run_id LIKE ?){mine}",
+                       [prefix, prefix + '%'] + args).fetchall()
         exact = [r['run_id'] for r in rows if r['run_id'] == prefix]
         if exact:
             return exact[0]
         return rows[0]['run_id'] if len(rows) == 1 else None
 
     @_locked
-    def list_runs(self, limit: int = 20) -> List[Dict[str, Any]]:
-        rows = self._db.execute("""
-            SELECT r.*, COUNT(j.name) AS job_count,
-                   SUM(j.state = 'COMPLETED') AS completed
-            FROM runs r LEFT JOIN jobs j ON j.run_id = r.run_id
-            GROUP BY r.run_id ORDER BY r.submitted DESC LIMIT ?""", (limit,))
+    def list_runs(self, limit: int = 20, owner: Optional[str] = None) -> List[Dict[str, Any]]:
+        """Recent runs, newest first; only `owner`'s when given."""
+        where, args = ('WHERE r.owner = ?', [owner]) if owner is not None else ('', [])
+        cols = ('r.run_id, r.manifest, r.profile, r.cluster_profile, r.lux_root, r.remote, '
+                'r.work_dir, r.log_dir, r.submitted, r.finished, r.status, r.owner')
+        rows = self._q(f"""
+            SELECT {cols}, COUNT(j.name) AS job_count,
+                   SUM(CASE WHEN j.state = 'COMPLETED' THEN 1 ELSE 0 END) AS completed
+            FROM runs r LEFT JOIN jobs j ON j.run_id = r.run_id {where}
+            GROUP BY {cols} ORDER BY r.submitted DESC LIMIT ?""", args + [limit])
         return [dict(r) for r in rows]
 
     @_locked
@@ -244,7 +316,7 @@ class RunStore:
         if job:
             sql += " AND job=?"
             args.append(job)
-        rows = self._db.execute(sql + " ORDER BY ts, id", args)
+        rows = self._q(sql + " ORDER BY ts, id", args)
         return [{**dict(r), 'data': _load(r['data']) or {}} for r in rows]
 
     @staticmethod
@@ -289,12 +361,42 @@ def _submitted(record: Dict[str, Any], default: float) -> float:
     return default
 
 
+def _owner() -> Optional[str]:
+    from .identity import current
+    p = current()
+    return p.name if p is not None else None
+
+
+STORE_FACTORIES: Dict[str, Any] = {}      # URL scheme -> callable(url) -> RunStore
+
+
+def _factory(scheme: str):
+    if scheme not in STORE_FACTORIES:
+        from importlib.metadata import entry_points
+        for ep in entry_points(group='catena.stores'):
+            if ep.name == scheme:
+                STORE_FACTORIES[scheme] = ep.load()
+    return STORE_FACTORIES.get(scheme)
+
+
 def open_store(path: Optional[Path] = None) -> RunStore:
-    """The store at `path` (default: ~/.catena/catena.db), migrating old records once."""
-    store = RunStore(path)
-    marker = store._db.execute("SELECT value FROM meta WHERE key='json_imported'").fetchone()
-    if marker is None:
+    """The run store: `path`, else $CATENA_STORE, else ~/.catena/catena.db.
+
+    A URL with another scheme than sqlite (postgresql://...) is opened by the plug-in
+    registered for it. A SQLite store brings in v0.1–v0.3 JSON run records once."""
+    target = str(path) if path is not None else os.environ.get('CATENA_STORE', '')
+    if '://' in target and not target.startswith('sqlite:'):
+        scheme = target.split('://', 1)[0].split('+', 1)[0]
+        factory = _factory(scheme)
+        if factory is None:
+            raise RuntimeError(f"no run store for {scheme}:// URLs; install the plug-in "
+                               f"that provides it (catena-enterprise for Postgres)")
+        return factory(target)
+    if target.startswith('sqlite:///'):
+        target = target[len('sqlite:///'):]          # sqlite:////abs/path, sqlite:///relative
+    store = RunStore(Path(target).expanduser() if target else None)
+    if store._q("SELECT value FROM meta WHERE key='json_imported'").fetchone() is None:
         store.import_json_records(store.path.parent / 'runs')
         with store._tx() as db:
-            db.execute("INSERT OR REPLACE INTO meta VALUES ('json_imported', '1')")
+            db._q("INSERT INTO meta VALUES ('json_imported', '1')")
     return store

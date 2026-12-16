@@ -32,8 +32,9 @@ clusters:
 | `token_lifespan` | `7200` | seconds, for tokens catena asks `scontrol` for |
 | `tls_verify` | `true` | `true`, `false`, or a path to your site's CA bundle (`.pem`) |
 | `ssh_tunnel` | — | `user@login-node`: reach slurmrestd through an ssh tunnel ([remote execution](remote.md)) |
-| `work_dir` | — | a folder on the cluster; setting it makes this a **remote** profile ([remote execution](remote.md)) |
-| `log_dir` | `work_dir` | where job logs go for a remote profile (must exist) |
+| `work_dir` | — | a folder on the cluster; setting it makes this a **remote** profile ([remote execution](remote.md)). `{user}` becomes the Slurm user: `/home/{user}/catena` |
+| `log_dir` | `work_dir` | where job logs go for a remote profile (must exist); `{user}` works here too |
+| `identity` | `shared` | on a multi-user server: whose Slurm identity jobs run as: `shared`, `impersonate` or `per_user` ([below](#multi-user-servers-identity)) |
 | `ssh_files` | `ssh_tunnel` | `user@login-node`: read logs and driver events of remote runs over ssh ([job monitor](monitor.md#remote-runs)) |
 
 Pick a profile with `cluster_profile:` in a manifest, or `--cluster` on the command
@@ -93,3 +94,35 @@ claim) unless the profile sets `user`.
 
 A profile with `auth: token` and a `work_dir` lets catena run anywhere and submit to
 the cluster: see [Remote execution](remote.md) for the setup on both sides.
+
+## Multi-user servers: `identity`
+
+On your own machine catena always acts as you, and `identity` changes nothing. Behind a
+multi-user `catena serve` (the enterprise edition, with single sign-on), each request
+comes from a signed-in user, and `identity` says how that user's jobs reach Slurm:
+
+| `identity` | Jobs run as | The profile's token | Users do |
+| --- | --- | --- | --- |
+| `shared` | the profile's user | any token | nothing; everyone shares one Slurm identity (fine for a team account) |
+| `impersonate` | the signed-in user | a Slurm **operator's** token (SlurmUser or root), sent with the user's name in `X-SLURM-USER-NAME` | nothing |
+| `per_user` | the signed-in user | none: each user's own token from the server's vault | store their token once: `scontrol token lifespan=…` on a login node, then `PUT /api/v1/me/credentials/<cluster>` (catena-app does this for them) |
+
+The Slurm user name comes from the identity provider (a claim the administrator picks,
+such as `preferred_username`) and defaults to the sign-in name.
+
+`impersonate` needs slurmrestd to trust the operator's token for other users: Slurm's
+`auth/jwt` does this for tokens of `SlurmUser` or root. Keep that token in the server's
+environment or secret store, never in a manifest.
+
+```yaml
+clusters:
+  hpc:
+    api_host: slurm-rest.example.org
+    auth: token                 # the operator token: $CATENA_TOKEN_HPC on the server
+    identity: impersonate
+    work_dir: /home/{user}/catena
+```
+
+A multi-user server only runs **remote** profiles (with `work_dir`), so every file a job
+writes is written on the cluster as that user, never on the server. Use `{user}` in
+`work_dir` so each user gets their own folder.

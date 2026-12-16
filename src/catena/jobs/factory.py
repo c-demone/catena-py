@@ -344,10 +344,11 @@ class Manifest:
         local path. With a remote profile (`work_dir` set) a path on the
         cluster: the manifest's lux_root or <work_dir>/lux.
         """
-        work_dir = getattr(profile, 'work_dir', None) if profile is not None else None
+        from ..identity import profile_path
+        work_dir = profile_path(profile, 'work_dir')
         self.remote = bool(work_dir)
         self.work_dir = work_dir
-        self.log_dir = (getattr(profile, 'log_dir', None) or work_dir) if work_dir else None
+        self.log_dir = (profile_path(profile, 'log_dir') or work_dir) if work_dir else None
         if not self.remote:
             return str(Path(given or lux.default_root()).expanduser())
         root = given or f"{work_dir.rstrip('/')}/lux"
@@ -386,7 +387,7 @@ class Manifest:
                 # job whose log folder is missing: logs go straight into
                 # log_dir (default work_dir), which must exist
                 log_dir = self.log_dir.rstrip('/')
-                opts.setdefault('current_directory', cp.work_dir)
+                opts.setdefault('current_directory', self.work_dir)
                 opts.setdefault('standard_out', f"{log_dir}/{self.run_id}.{jobdef.name}.%j.out")
                 opts.setdefault('standard_error', f"{log_dir}/{self.run_id}.{jobdef.name}.%j.err")
             else:

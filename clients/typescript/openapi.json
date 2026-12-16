@@ -3,7 +3,7 @@
  "info": {
   "title": "catena",
   "description": "HTTP API of catena: pipelines, runs and the job monitor.",
-  "version": "0.5.2"
+  "version": "0.6.0"
  },
  "paths": {
   "/api/v1/health": {
@@ -19,6 +19,144 @@
       "content": {
        "application/json": {
         "schema": {}
+       }
+      }
+     }
+    }
+   }
+  },
+  "/api/v1/auth": {
+   "get": {
+    "tags": [
+     "server"
+    ],
+    "summary": "Auth Info",
+    "description": "How to sign in to this server (token, or the identity provider for SSO).",
+    "operationId": "auth_info_api_v1_auth_get",
+    "responses": {
+     "200": {
+      "description": "Successful Response",
+      "content": {
+       "application/json": {
+        "schema": {}
+       }
+      }
+     }
+    }
+   }
+  },
+  "/api/v1/me": {
+   "get": {
+    "tags": [
+     "me"
+    ],
+    "summary": "Me",
+    "operationId": "me_api_v1_me_get",
+    "responses": {
+     "200": {
+      "description": "Successful Response",
+      "content": {
+       "application/json": {
+        "schema": {}
+       }
+      }
+     }
+    }
+   }
+  },
+  "/api/v1/me/credentials": {
+   "get": {
+    "tags": [
+     "me"
+    ],
+    "summary": "My Credentials",
+    "description": "Clusters that need your own Slurm token, and whether one is stored.",
+    "operationId": "my_credentials_api_v1_me_credentials_get",
+    "responses": {
+     "200": {
+      "description": "Successful Response",
+      "content": {
+       "application/json": {
+        "schema": {}
+       }
+      }
+     }
+    }
+   }
+  },
+  "/api/v1/me/credentials/{cluster}": {
+   "put": {
+    "tags": [
+     "me"
+    ],
+    "summary": "Store Credential",
+    "description": "Store your Slurm token for a cluster (`scontrol token` prints one).",
+    "operationId": "store_credential_api_v1_me_credentials__cluster__put",
+    "parameters": [
+     {
+      "name": "cluster",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string",
+       "title": "Cluster"
+      }
+     }
+    ],
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/Body_store_credential_api_v1_me_credentials__cluster__put"
+       }
+      }
+     }
+    },
+    "responses": {
+     "204": {
+      "description": "Successful Response"
+     },
+     "422": {
+      "description": "Validation Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      }
+     }
+    }
+   },
+   "delete": {
+    "tags": [
+     "me"
+    ],
+    "summary": "Delete Credential",
+    "operationId": "delete_credential_api_v1_me_credentials__cluster__delete",
+    "parameters": [
+     {
+      "name": "cluster",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string",
+       "title": "Cluster"
+      }
+     }
+    ],
+    "responses": {
+     "204": {
+      "description": "Successful Response"
+     },
+     "422": {
+      "description": "Validation Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
        }
       }
      }
@@ -1301,6 +1439,19 @@
  },
  "components": {
   "schemas": {
+   "Body_store_credential_api_v1_me_credentials__cluster__put": {
+    "properties": {
+     "token": {
+      "type": "string",
+      "title": "Token"
+     }
+    },
+    "type": "object",
+    "required": [
+     "token"
+    ],
+    "title": "Body_store_credential_api_v1_me_credentials__cluster__put"
+   },
    "GraphIn": {
     "properties": {
      "graph": {

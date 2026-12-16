@@ -7,7 +7,7 @@ directly. It covers clusters, manifests, runs, the job monitor, live updates and
 code-server sessions.
 
 ```console
-$ pip install "catena[serve] @ git+https://github.com/c-demone/catena-py@v0.5.2"
+$ pip install "catena[serve] @ git+https://github.com/c-demone/catena-py@v0.6.0"
 $ catena serve
 ╭──────────────────────────────────────────────────────────────╮
 │ catena serve 0.5.0 on http://127.0.0.1:8765                  │
@@ -33,7 +33,8 @@ $ curl -H "Authorization: Bearer $TOKEN" http://127.0.0.1:8765/api/v1/runs
 
 Browsers' `EventSource` can't send headers, so `?token=` works too. `--cors ORIGIN`
 allows a web page from that origin to call the API. Serving on a network address
-needs a token; the multi-user server with sign-in is the enterprise edition (v0.6.0).
+needs a token; for many users with single sign-on, see
+[Multi-user servers](#multi-user-servers).
 
 ## Endpoints
 
@@ -41,7 +42,11 @@ All under `/api/v1`.
 
 | | Endpoint | |
 | --- | --- | --- |
-| **Server** | `GET /health` | version; no token needed |
+| **Server** | `GET /health` | version and loaded plug-ins; no token needed |
+| | `GET /auth` | how to sign in (`token`, or the identity provider); no token needed |
+| **You** | `GET /me` | the signed-in user: name, Slurm user, roles |
+| | `GET /me/credentials` | clusters that need your own Slurm token, and whether one is stored |
+| | `PUT /me/credentials/{cluster}`, `DELETE …` | store (`{"token": "…"}`) or remove your token |
 | **Clusters** | `GET /clusters` | profiles from `~/.catena/conf.yml` (no secrets) |
 | | `GET /clusters/{name}/check` | credentials, controller, API versions (`catena check`) |
 | | `GET /clusters/{name}/partitions` | partitions, nodes, state, time limit |
@@ -50,7 +55,7 @@ All under `/api/v1`.
 | | `POST /manifests/plan` | graph JSON, run order, cluster, lux root |
 | | `POST /manifests/to-graph` | YAML → [graph JSON](#graph-json) |
 | | `POST /manifests/to-yaml` | graph JSON → YAML |
-| **Runs** | `GET /runs` | recent runs with status and counts |
+| **Runs** | `GET /runs` | recent runs with status and counts (on a multi-user server: yours) |
 | | `POST /runs` | submit; returns the run summary |
 | | `GET /runs/{id}` | summary, DAG with live states, timeline (`?refresh=false` for stored data only) |
 | | `POST /runs/{id}/cancel` | cancel every unfinished job |
@@ -69,6 +74,36 @@ All under `/api/v1`.
 A manifest is given as `{"path": "/path/to/pipeline.yml"}` (a file on the machine
 running `catena serve`) or `{"yaml": "...", "base_dir": "/folder/with/scripts"}`.
 `cluster` uses another profile, like `--cluster` on the command line.
+
+## Multi-user servers
+
+One `catena serve` can serve a whole team: the hosted web app of the enterprise edition
+runs on it. The open-source server has the plug-in points; the enterprise plug-in
+(`catena-enterprise`) adds single sign-on, users and roles, an encrypted vault for
+per-user Slurm tokens and a Postgres run store. Installed plug-ins load when
+`catena serve` starts (`--no-plugins` to skip them; `GET /health` lists them).
+
+What changes when a plug-in makes the server multi-user:
+
+- **Sign-in.** Every request carries the user's token from the identity provider
+  instead of the desktop token; `GET /auth` tells clients where to sign in.
+- **Ownership.** Runs and code-server sessions belong to whoever started them. Users see
+  their own; users with the `admin` role see everyone's.
+- **Slurm identity.** Each cluster profile's [`identity`](clusters.md#multi-user-servers-identity)
+  decides whether jobs run as the signed-in user (by impersonation or with their own
+  token) or as a shared account.
+- **The server's filesystem stays out of reach.** Only remote profiles run, so jobs
+  write on the cluster as their user. `?config=` and `name@config` are refused (the
+  server's own cluster configuration applies), and manifest paths and `base_dir` must be
+  inside the user's workspace folder, if the server has one; otherwise send manifests as
+  `yaml`.
+
+Writing a plug-in: an entry point in the `catena.plugins` group whose object is
+`setup(app)`. It can set `app.state.authenticator` (a `catena.identity.Authenticator`),
+call `catena.identity.set_vault()`, set `catena.server.app.POLICY['workspaces']`
+(`/srv/catena/{user}`), and add routes with `app.state.secured` as their dependencies. A
+run store for another database registers under `catena.stores` by URL scheme and is
+picked with `CATENA_STORE=<url>`.
 
 ## Live updates
 

@@ -474,21 +474,33 @@ def cmd_monitor(args) -> int:
 def cmd_serve(args) -> int:
     try:
         import uvicorn
-        from .server.app import create_app, remove_discovery, write_discovery
+        from .server.app import (TokenAuthenticator, create_app, load_plugins,
+                                 remove_discovery, write_discovery)
     except ImportError:
         console.print('[bold red]✖ catena serve needs the serve extra:[/bold red] '
                       'pip install "catena[serve]"')
         return 1
     import secrets
     token = None if args.no_auth else (args.token or secrets.token_urlsafe(24))
-    if args.host not in ('127.0.0.1', 'localhost') and token is None:
+    try:
+        plugins = [] if args.no_plugins else load_plugins()
+        app = create_app(token=token, poll=args.poll, cors_origins=args.cors or None,
+                         plugins=plugins)
+    except Exception as e:
+        console.print(f'[bold red]✖ catena serve: {e}[/bold red]')
+        return 1
+    single = isinstance(app.state.authenticator, TokenAuthenticator)
+    if args.host not in ('127.0.0.1', 'localhost') and single and token is None:
         console.print('[bold red]✖ refusing to serve on a network address without a token[/bold red]')
         return 1
-    app = create_app(token=token, poll=args.poll, cors_origins=args.cors or None)
-    found = write_discovery(args.host, args.port, token)
+    try:
+        found = write_discovery(args.host, args.port, token)
+    except OSError as e:         # a read-only or root-owned ~/.catena (containers)
+        found = f'nowhere ({e.strerror})'
     console.print(Panel.fit(
         f'catena serve [bold]{__version__}[/bold] on [cyan]http://{args.host}:{args.port}[/cyan]\n'
         f'API docs [cyan]http://{args.host}:{args.port}/api/v1/docs[/cyan]\n'
+        + (f'plug-ins [bold]{", ".join(n for n, _ in plugins)}[/bold]\n' if plugins else '') +
         f'[dim]token and address for local clients in {found}[/dim]', border_style='cyan'))
     try:
         uvicorn.run(app, host=args.host, port=args.port, log_level=(args.log_level or 'info').lower())
@@ -610,6 +622,8 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument('--no-auth', action='store_true', help='no token (local testing only)')
     p.add_argument('--poll', type=float, default=5.0, help='seconds between cluster polls for live updates')
     p.add_argument('--cors', action='append', help='allowed browser origin (repeatable)')
+    p.add_argument('--no-plugins', action='store_true',
+                   help="don't load installed plug-ins (catena-enterprise and others)")
     p.set_defaults(func=cmd_serve)
 
     p = sub.add_parser('session', parents=[common], help='code-server sessions on the cluster')

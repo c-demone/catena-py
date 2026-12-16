@@ -73,7 +73,7 @@ No cluster at hand? [Try it on your laptop](try-it.md) with the Docker Slurm clu
 <div class="termy">
 
 ```console
-$ pip install "catena[all] @ git+https://github.com/c-demone/catena-py@v0.5.2"
+$ pip install "catena[all] @ git+https://github.com/c-demone/catena-py@v0.6.0"
 ---> 100%
 ```
 </div>

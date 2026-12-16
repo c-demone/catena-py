@@ -202,6 +202,29 @@ export interface WatchHandlers {
   end?: (e: { status: string }) => void;
 }
 
+/** How to sign in to a server (GET /auth). */
+export interface AuthInfo {
+  kind: string;                 // "token", "none", "oidc"…
+  multi_user: boolean;
+  [key: string]: unknown;       // e.g. issuer, client_id, scopes for "oidc"
+}
+
+/** The signed-in user (GET /me). */
+export interface Me {
+  name: string;
+  slurm_user?: string;
+  display_name?: string;
+  email?: string | null;
+  roles: string[];
+  single_user: boolean;
+}
+
+export interface StoredCredential {
+  cluster: string;
+  stored: boolean;
+  expires: number | null;       // epoch seconds
+}
+
 export class CatenaError extends Error {
   constructor(public status: number, message: string) { super(message); }
 }
@@ -214,6 +237,9 @@ export class Catena {
     this.url = opts.url.replace(/\/$/, "") + "/api/v1";
     this.token = opts.token;
   }
+
+  /** Replace the bearer token, e.g. after the identity provider refreshed it. */
+  setToken(token: string | undefined) { this.token = token; }
 
   private async req<T>(method: string, path: string, body?: unknown, text = false): Promise<T> {
     const res = await fetch(this.url + path, {
@@ -229,11 +255,23 @@ export class Catena {
       try { detail = (await res.json()).detail ?? detail; } catch { /* not json */ }
       throw new CatenaError(res.status, String(detail));
     }
+    if (res.status === 204) return undefined as T;
     return (text ? await res.text() : await res.json()) as T;
   }
 
   // server and clusters
-  health() { return this.req<{ ok: boolean; version: string }>("GET", "/health"); }
+  health() { return this.req<{ ok: boolean; version: string; plugins: string[] }>("GET", "/health"); }
+  authInfo() { return this.req<AuthInfo>("GET", "/auth"); }
+
+  // the signed-in user
+  me() { return this.req<Me>("GET", "/me"); }
+  myCredentials() { return this.req<StoredCredential[]>("GET", "/me/credentials"); }
+  storeCredential(cluster: string, token: string) {
+    return this.req<void>("PUT", `/me/credentials/${encodeURIComponent(cluster)}`, { token });
+  }
+  deleteCredential(cluster: string) {
+    return this.req<void>("DELETE", `/me/credentials/${encodeURIComponent(cluster)}`);
+  }
   clusters() { return this.req<Array<Record<string, unknown>>>("GET", "/clusters"); }
   checkCluster(name: string) { return this.req<Record<string, unknown>>("GET", `/clusters/${encodeURIComponent(name)}/check`); }
 
