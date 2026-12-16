@@ -31,7 +31,7 @@ catena submits scripts in any language (Python, R, Julia, MATLAB, bash, compiled
 ## Quickstart
 
 ```console
-$ pip install "catena[all] @ git+https://github.com/c-demone/catena-py@v0.5.1"
+$ pip install "catena[all] @ git+https://github.com/c-demone/catena-py@v0.5.2"
 ```
 
 Describe your cluster in `~/.catena/conf.yml`:
@@ -103,7 +103,7 @@ $ pytest -q
 
 The test suite includes a fake `slurmrestd` that runs submitted jobs locally, so the whole pipeline – submission order, dependencies, the Lux job driver and data hand-off – is tested without a cluster.
 
-To try catena against a real Slurm on your laptop, start the one-container test cluster in [`dev/slurm`](dev/slurm/README.md) (2 CPUs, 2 GB):
+To try catena against a real Slurm on your laptop, start the one-container test cluster in [`dev/slurm`](dev/slurm/README.md) (2 CPUs, 2 GB); [Try it on your laptop](https://c-demone.github.io/catena-py/try-it/) walks through it:
 
 ```console
 $ cd dev/slurm && docker compose up -d --build

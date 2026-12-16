@@ -1,9 +1,9 @@
 # catena — Roadmap
 
-> **Current status:** v0.5.1 complete, in review (branch `v0.5.1`)
-> **Next up:** v0.6.0 — enterprise server; or the apps (VS Code extension, catena-app), which can start now
+> **Current status:** v0.5.2 complete, in review (branch `v0.5.2`)
+> **Next up:** v0.6.0 — enterprise server, ending with hands-on validation of v0.2–v0.6; or the apps (VS Code extension, catena-app), which can start now
 > **Goal:** v1.0.0 — a stable backend that the catena UI and other tools build on
-> **Last updated:** 2026-12-03 (apps, code-server, development workflow)
+> **Last updated:** 2026-12-16 (v0.5.2; validation and demos at the end of v0.6; Lux Local and Lux Fabric)
 
 catena-py is the backend: everything the UI shows comes from here. A rule that runs
 through every release below: **all state, events, logs, metrics and data about a run
@@ -23,11 +23,12 @@ The UI (`catena-app`) and Lux (Rust) are separate projects with their own roadma
 | **v0.3.0** | Remote and multi-cluster: credential providers, modules on the compute node, scripts local or on the cluster | ✅ Released |
 | **v0.4.0** | Run store and observability: event history, job details, accounting, logs, in-job events | ✅ Released |
 | **v0.5.0** | `catena serve`: HTTP API with everything the job monitor needs, live updates; `catena monitor` terminal UI | ✅ Released |
-| **v0.5.1** | Monitor graph view (DAG boxes, spinners) and btop-style resource graphs; fixes | ✅ Done, in review |
-| **v0.6.0** | Enterprise server (commercial edition): the multi-user `catena serve` behind the web app: OIDC/SSO sign-in, per-user credentials, Postgres, container image | ⏭ Next |
+| **v0.5.1** | Monitor graph view (DAG boxes, spinners) and btop-style resource graphs; fixes | ✅ Released |
+| **v0.5.2** | Patch: `catena serve` cleans up its discovery file; development and monitor docs | ✅ Done, in review |
+| **v0.6.0** | Enterprise server (commercial edition): the multi-user `catena serve` behind the web app: OIDC/SSO sign-in, per-user credentials, Postgres, container image; then hands-on validation of v0.2–v0.6 | ⏭ Next |
 | **v0.7.0** | Day-to-day operations: cancel a run, retry from the failed step, run one node with stored upstream outputs, local executor, timeouts and retries, Slurm job arrays | Planned |
-| **v0.8.0** | Switch to the Rust Lux (required for 1.0): code snapshots staged on the cluster, output samples fetched to your machine | Waits for Lux core |
-| **v0.9.0** | Release candidate: real-cluster test run, security review, complete docs, PyPI | Planned |
+| **v0.8.0** | Lux backends: Lux Local built in (single site, no daemon), Lux Fabric (Rust) as an optional backend; code snapshots, output samples | Planned |
+| **v0.9.0** | Release candidate: real-cluster test run, security review, docs finalized, PyPI | Planned |
 | **v1.0.0** | Stable: API v1 frozen, on PyPI, docs deployed | Goal |
 
 The apps are separate projects that build on `catena serve` and can start as soon as
@@ -129,6 +130,13 @@ cluster.
       driver; node load of its partition from slurmrestd
 - [x] Metrics and node endpoints in the API and the TypeScript client
 
+## v0.5.2 — Patch ✅
+
+- [x] `catena serve` removes `~/.catena/serve.json` when it stops (unless another server rewrote it)
+- [x] Development setup installs every extra; the monitor page explains remote job graphs need `ssh_files`
+- [x] *Try it on your laptop*: the Docker test cluster documented for users
+- [x] Decided: catena runs without the Lux data fabric (Lux Local built in, Lux Fabric optional)
+
 ## v0.6.0 — Enterprise server (commercial edition)
 
 The multi-user `catena serve` that the hosted web app runs on. The web UI itself is
@@ -138,6 +146,16 @@ catena-app's, served in the browser.
 - [ ] Users, per-user cluster credentials stored encrypted
 - [ ] Postgres run store
 - [ ] Container image and a deployment guide
+- [ ] **Hands-on validation** of v0.2–v0.6 on the test cluster and a real cluster: CLI and
+      terminal output, `catena monitor`, `catena serve`, and a full read of the docs site.
+      Findings ship as v0.6.x patches before v0.7. Moved here from the 0.5.x patch series
+      so feature work isn't held up; the running checklist grows with each release.
+- [ ] **Demos**: `demo.yml` plus two showcase pipelines (an AI pipeline across Python, R
+      and bash with Lux hand-off; a parameter sweep), each with a recorded terminal demo
+      (asciinema cast and a GIF for the docs and README) of `catena run`, `catena monitor`
+      and `catena serve`
+- [ ] **Docs pass**: fix what the validation finds and fill missing concepts; the docs are
+      finalized in v0.9.0
 
 ## v0.7.0 — Operations
 
@@ -151,16 +169,26 @@ catena-app's, served in the browser.
 - [ ] Container jobs on Slurm: `runtime.image` run through Apptainer (your own image; the driver wraps `apptainer exec`)
 - [ ] Notifications on run end (webhook)
 
-## v0.8.0 — Rust Lux
+## v0.8.0 — Lux backends
 
-Required for 1.0: catena 1.0 ships with the Rust Lux, so 1.0 waits for Lux core to pass the shared conformance tests.
+catena runs without the Lux data fabric. Two tiers share one contract (manifest
+`inputs`/`outputs`, the `LUX_*` variables, the Lux v1 on-disk format), so a pipeline moves
+between them unchanged:
 
-- [ ] Depend on the `lux` package; remove `src/lux`
-- [ ] Job driver calls the `lux` binary to seal outputs
+- **Lux Local** (built in, the default): a folder on the cluster's shared filesystem,
+  Arrow/Parquet files, the job driver seals outputs. No daemon, nothing to install on the
+  cluster. Covers a single site completely.
+- **Lux Fabric** (the Rust Lux, optional): multi-site and cloud bursting, the HSM-like mount,
+  caching, and later the Spark-like engine that lets catena behave like Databricks.
+
+- [ ] A Lux backend interface in catena (`lux_backend: local | fabric` per cluster profile)
+- [ ] Lux Local stays in catena (Apache-2.0); the `lux` Python SDK uses the Rust core when it
+      is installed and the pure-Python code otherwise
+- [ ] Lux Fabric backend: the job driver calls the `lux` binary to seal outputs
 - [ ] Code delivery through Lux: the project folder is snapshotted into Lux per run (content-addressed) and staged before the job starts, so code no longer has to be on the cluster; each run records the code it ran
 - [ ] Fetch a sample (first rows, or a slice) of a Lux output to your machine, for the local
       executor and previews
-- [ ] Conformance tests shared with the Lux repository
+- [ ] Conformance tests shared with the Lux repository: both backends pass them
 
 ## v0.9.0 — Release candidate
 
@@ -214,7 +242,8 @@ is the same server hosted for many users (v0.6.0).
 - FastAPI, server-sent events, SQLite (local) and Postgres (enterprise), pydantic v2 from v0.5.0.
 - Cluster profiles: admin-managed system config, overridable per user.
 - The shared UI package with Rubix is themeable; each app keeps its own look.
-- catena 1.0 ships with the Rust Lux.
+- catena runs without the Lux data fabric: Lux Local is built in and covers a single site;
+  Lux Fabric (the Rust Lux) is an optional backend. 1.0 doesn't wait for Lux core.
 - `catena serve` is the one backend; the CLI, `catena monitor`, the VS Code extension and
   catena-app are clients of it.
 - catena-app embeds code-server (Open VSX extensions), running locally by default; a

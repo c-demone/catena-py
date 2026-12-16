@@ -1,6 +1,6 @@
 [tool.poetry]
 name = "catena"
-version = "0.5.1"
+version = "0.5.2"
 description = "Language agnostic, HPC driven DAG scheduler for Slurm, with Lux data hand-off between tasks"
 authors = ["c-demone <c.demone@hotmail.com>"]
 license = "AGPL-3.0-only"  # src/lux and the job driver: Apache-2.0 (see LICENSING.md)
@@ -50,6 +50,7 @@ all = ["pyarrow", "polars", "fastapi", "uvicorn", "textual"]
 [tool.poetry.group.dev.dependencies]
 pytest = ">=7.0"
 pandas = ">=1.5"
+httpx = ">=0.27"
 pyarrow = ">=12"
 polars = ">=0.20"
 

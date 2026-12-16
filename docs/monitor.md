@@ -12,7 +12,7 @@ the UI all read the same store.
 The interactive terminal monitor: one run, live.
 
 ```console
-$ pip install "catena[monitor] @ git+https://github.com/c-demone/catena-py@v0.5.1"
+$ pip install "catena[monitor] @ git+https://github.com/c-demone/catena-py@v0.5.2"
 $ catena monitor              # the latest run; or a run id / prefix
 ```
 
@@ -65,6 +65,13 @@ as usage climbs. The light theme:
 | Cores and memory the job got | the driver's `started` event (`SLURM_CPUS_ON_NODE`, `SLURM_MEM_PER_NODE`) | same |
 | Node load and memory | slurmrestd `GET /nodes` | works anywhere |
 | CPU time and peak memory after the job | Slurm accounting | works anywhere |
+
+!!! note "Remote runs need ssh file access for the job graphs"
+    The samples are files the job writes on the cluster. When you run catena from
+    your own machine, the monitor reads them over ssh, so the profile needs
+    `ssh_files` (see [Remote execution](remote.md)). Without it the CPU, memory and
+    GPU graphs stay empty; the DAG, the node panel and accounting still work, since
+    they come from slurmrestd.
 
 To sample more or less often, set `CATENA_SAMPLE_SECONDS` in a job's `env_extra`.
 Sampling never fails a job.
