@@ -9,6 +9,9 @@ Patch release. Full change record: [v0.5.2 change record](https://c-demone.githu
 - `catena monitor` could raise an error on exit when the spinner timer fired during shutdown
 
 ### Docs
+- New *Guide → Try it on your laptop*: the Docker Slurm test cluster from start to finish (run a pipeline, watch it in `catena monitor`, use it from your machine, `catena serve`, stop and reset, Slurm 25.11, troubleshooting)
+- Lux: Lux Local (built in, single site, no daemon) and Lux Fabric (the Rust Lux, optional); the roadmap no longer makes 1.0 wait for the Rust Lux
+- Roadmap: hands-on validation, demos and a docs pass at the end of v0.6; docs finalized in v0.9
 - Development setup installs every extra (`.[all]`, `poetry install --all-extras`), so the `catena serve` and `catena monitor` tests run instead of being skipped; the testing page drops its stale test count
 - Job monitor: remote runs need `ssh_files` for the job's CPU, memory and GPU graphs; the DAG, node panel and accounting work without it
 

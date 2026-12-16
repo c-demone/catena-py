@@ -21,7 +21,7 @@ Requires Python ≥ 3.10 and git. Nothing here needs a Slurm cluster.
     $ cd catena-py
     $ python3 -m venv .venv
     $ source .venv/bin/activate
-    $ pip install -e ".[all]" pytest pandas
+    $ pip install -e ".[all]" pytest pandas httpx
     ```
 
 === "poetry"

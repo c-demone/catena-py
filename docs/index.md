@@ -66,6 +66,8 @@ flowchart LR
 
 ## Quickstart
 
+No cluster at hand? [Try it on your laptop](try-it.md) with the Docker Slurm cluster that comes with catena.
+
 📍 Install catena (Python ≥ 3.10). The `lux` extra adds pyarrow and polars for the Lux SDK.
 
 <div class="termy">

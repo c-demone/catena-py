@@ -78,6 +78,7 @@ markdown_extensions:
 nav:
     - Home: 'index.md'
     - Guide:
+      - Try It on Your Laptop: 'try-it.md'
       - Job Manifests: 'manifests.md'
       - Pipelines (DAGs): 'pipelines.md'
       - Lux – Data Between Tasks: 'lux.md'
