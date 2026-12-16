@@ -91,8 +91,15 @@ class FakeSlurm:
         return FakeResponse({'job_id': jobid, 'errors': []})
 
     accounting = True        # False: a cluster without slurmdbd
+    slurm_users = None       # accounts the accounting API knows (None: everyone)
 
     def get(self, url, headers=None, **kw):
+        if '/slurmdb/' in url and '/user/' in url:
+            if not self.accounting:
+                return FakeResponse(None, status=404)
+            name = url.rstrip('/').split('/')[-1]
+            known = self.slurm_users is None or name in self.slurm_users
+            return FakeResponse({'users': [{'name': name}] if known else []})
         if url.rstrip('/').endswith('/nodes'):
             data = json.loads((Path(__file__).parent / 'data' / 'slurm-23.11-nodes.json').read_text())
             node = data['nodes'][0]

@@ -66,14 +66,14 @@ flowchart LR
 
 ## Quickstart
 
-No cluster at hand? [Try it on your laptop](try-it.md) with the Docker Slurm cluster that comes with catena.
+No cluster at hand? [Try it on your laptop](try-it.md) with the Docker Slurm cluster that comes with catena. How the CLI, the server, the apps and the enterprise edition relate: [How it fits together](architecture.md).
 
 📍 Install catena (Python ≥ 3.10). The `lux` extra adds pyarrow and polars for the Lux SDK.
 
 <div class="termy">
 
 ```console
-$ pip install "catena[all] @ git+https://github.com/c-demone/catena-py@v0.6.0"
+$ pip install "catena[all] @ git+https://github.com/c-demone/catena-py@v0.6.1"
 ---> 100%
 ```
 </div>

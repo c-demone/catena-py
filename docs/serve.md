@@ -7,7 +7,7 @@ directly. It covers clusters, manifests, runs, the job monitor, live updates and
 code-server sessions.
 
 ```console
-$ pip install "catena[serve] @ git+https://github.com/c-demone/catena-py@v0.6.0"
+$ pip install "catena[serve] @ git+https://github.com/c-demone/catena-py@v0.6.1"
 $ catena serve
 ╭──────────────────────────────────────────────────────────────╮
 │ catena serve 0.5.0 on http://127.0.0.1:8765                  │
@@ -77,8 +77,8 @@ running `catena serve`) or `{"yaml": "...", "base_dir": "/folder/with/scripts"}`
 
 ## Multi-user servers
 
-One `catena serve` can serve a whole team: the hosted web app of the enterprise edition
-runs on it. The open-source server has the plug-in points; the enterprise plug-in
+One `catena serve` can serve a whole team: the hosted web app of the
+[enterprise edition](enterprise.md) runs on it. The open-source server has the plug-in points; the enterprise plug-in
 (`catena-enterprise`) adds single sign-on, users and roles, an encrypted vault for
 per-user Slurm tokens and a Postgres run store. Installed plug-ins load when
 `catena serve` starts (`--no-plugins` to skip them; `GET /health` lists them).

@@ -35,6 +35,7 @@ from fastapi.responses import PlainTextResponse, StreamingResponse
 from .. import __version__
 from ..executors import FINAL_STATES
 from ..graph import graph_to_yaml, manifest_to_graph, yaml_to_graph
+from ..lib.credentials import CredentialError
 from ..identity import (AuthenticationError, Authenticator, can_see, current, set_current,
                         vault)
 from ..runs import Run, RunNotFound
@@ -420,6 +421,8 @@ def create_app(token: Optional[str] = None, poll: float = 5.0,
                 raise HTTPException(403, f"cluster '{m.cluster_profile}' isn't a remote profile "
                                          f"(work_dir); a multi-user server only runs remote")
             m.submit()
+        except CredentialError as e:
+            raise HTTPException(403, str(e))
         except (ValueError, RuntimeError, FileNotFoundError) as e:
             raise HTTPException(422, str(e))
         finally:

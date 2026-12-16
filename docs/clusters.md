@@ -35,6 +35,7 @@ clusters:
 | `work_dir` | — | a folder on the cluster; setting it makes this a **remote** profile ([remote execution](remote.md)). `{user}` becomes the Slurm user: `/home/{user}/catena` |
 | `log_dir` | `work_dir` | where job logs go for a remote profile (must exist); `{user}` works here too |
 | `identity` | `shared` | on a multi-user server: whose Slurm identity jobs run as: `shared`, `impersonate` or `per_user` ([below](#multi-user-servers-identity)) |
+| `verify_user` | `auto` | with `impersonate`: check the user has a Slurm account first: `auto` (when the cluster has accounting), `always`, `never` |
 | `ssh_files` | `ssh_tunnel` | `user@login-node`: read logs and driver events of remote runs over ssh ([job monitor](monitor.md#remote-runs)) |
 
 Pick a profile with `cluster_profile:` in a manifest, or `--cluster` on the command
@@ -113,6 +114,13 @@ such as `preferred_username`) and defaults to the sign-in name.
 `impersonate` needs slurmrestd to trust the operator's token for other users: Slurm's
 `auth/jwt` does this for tokens of `SlurmUser` or root. Keep that token in the server's
 environment or secret store, never in a manifest.
+
+Slurm accepts a job for a user name it doesn't know and runs it as `nobody`, where it
+stays pending. So before submitting as a user, catena asks Slurm's accounting
+(`GET /slurmdb/…/user/<name>`) whether the account exists, and refuses with a clear
+message if it doesn't. `verify_user` controls this: `auto` (the default) checks when the
+cluster has accounting and goes ahead when it can't tell; `always` refuses when it can't
+check; `never` skips it. Answers are kept for ten minutes.
 
 ```yaml
 clusters:
