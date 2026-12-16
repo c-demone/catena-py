@@ -12,7 +12,7 @@ from fastapi.testclient import TestClient
 
 from catena.graph import graph_to_manifest, graph_to_yaml, manifest_to_graph, yaml_to_graph
 from catena.models import JobManifest
-from catena.server.app import create_app, write_discovery
+from catena.server.app import create_app, remove_discovery, write_discovery
 
 from conftest import write_manifest
 from test_pipeline import PIPELINE, scripts
@@ -158,6 +158,26 @@ def test_discovery_file_is_private(tmp_path, monkeypatch):
     assert json.loads(path.read_text()) == {'url': 'http://127.0.0.1:8765', 'token': 'tok',
                                             'version': json.loads(path.read_text())['version']}
     assert oct(path.stat().st_mode & 0o777) == '0o600'
+
+
+def test_discovery_file_removed_on_stop(tmp_path, monkeypatch):
+    monkeypatch.setenv('CATENA_HOME', str(tmp_path))
+    path = write_discovery('127.0.0.1', 8765, 'old')
+    write_discovery('127.0.0.1', 8766, 'new')     # a second server started since
+    assert not remove_discovery('old') and path.exists()
+    assert remove_discovery('new') and not path.exists()
+    assert not remove_discovery('new')            # already gone: no error
+
+
+def test_serve_command_removes_discovery_file(tmp_path, monkeypatch):
+    import uvicorn
+    from catena.__main__ import main
+    monkeypatch.setenv('CATENA_HOME', str(tmp_path))
+    seen = {}
+    monkeypatch.setattr(uvicorn, 'run', lambda app, **kw: seen.update(
+        during=(tmp_path / 'serve.json').exists()))
+    assert main(['serve', '--token', 't']) == 0
+    assert seen == {'during': True} and not (tmp_path / 'serve.json').exists()
 
 
 # ---------- code-server sessions ----------

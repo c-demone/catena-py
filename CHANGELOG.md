@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.5.2 – 2026-12-16
+
+Patch release. Full change record: [v0.5.2 change record](https://c-demone.github.io/catena-py/changes/v0.5.2/).
+
+### Fixed
+- `catena serve` left `~/.catena/serve.json` behind with a dead token when it stopped; it now removes the file on exit, unless another `catena serve` has rewritten it since
+
+### Docs
+- Development setup installs every extra (`.[all]`, `poetry install --all-extras`), so the `catena serve` and `catena monitor` tests run instead of being skipped; the testing page drops its stale test count
+- Job monitor: remote runs need `ssh_files` for the job's CPU, memory and GPU graphs; the DAG, node panel and accounting work without it
+
 ## 0.5.1 – 2026-12-04
 
 The monitor's graph view and live resource use. Full change record: [v0.5.1 change record](https://c-demone.github.io/catena-py/changes/v0.5.1/).

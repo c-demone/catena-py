@@ -2,12 +2,12 @@
 ---
 
 ```console
-$ pytest -q                 # whole suite (95 tests), ~5 seconds
+$ pytest -q                 # whole suite, ~20 seconds
 $ pytest tests/test_dag.py  # one file
 $ pytest -k lux -x          # by name, stop at first failure
 ```
 
-The suite needs the `lux` extra (pyarrow, polars) and pandas, which the [setup](index.md#setup) commands install. `pytest` finds the code through `pythonpath = ["src"]` in `pyproject.toml`, so it also works without installing.
+The suite needs every extra (`all`: Lux, `catena serve`, `catena monitor`) and pandas, which the [setup](index.md#setup) commands install. Without `serve` or `monitor` their tests are skipped, so a run that reports skips is incomplete. `pytest` finds the code through `pythonpath = ["src"]` in `pyproject.toml`, so it also works without installing.
 
 ## What's covered
 

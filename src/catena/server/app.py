@@ -449,3 +449,19 @@ def write_discovery(host: str, port: int, token: Optional[str]) -> Path:
     path.write_text(json.dumps({'url': f'http://{host}:{port}', 'token': token,
                                 'version': __version__}))
     return path
+
+
+def remove_discovery(token: Optional[str]) -> bool:
+    """Remove ~/.catena/serve.json when the server stops, if it still describes this server.
+
+    Another `catena serve` started since then rewrote the file with its own token: that
+    one is left alone. Returns True when the file was removed."""
+    from ..store import catena_home
+    path = catena_home() / 'serve.json'
+    try:
+        if json.loads(path.read_text()).get('token') != token:
+            return False
+        path.unlink()
+        return True
+    except (OSError, ValueError):
+        return False

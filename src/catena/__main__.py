@@ -474,7 +474,7 @@ def cmd_monitor(args) -> int:
 def cmd_serve(args) -> int:
     try:
         import uvicorn
-        from .server.app import create_app, write_discovery
+        from .server.app import create_app, remove_discovery, write_discovery
     except ImportError:
         console.print('[bold red]✖ catena serve needs the serve extra:[/bold red] '
                       'pip install "catena[serve]"')
@@ -490,7 +490,10 @@ def cmd_serve(args) -> int:
         f'catena serve [bold]{__version__}[/bold] on [cyan]http://{args.host}:{args.port}[/cyan]\n'
         f'API docs [cyan]http://{args.host}:{args.port}/api/v1/docs[/cyan]\n'
         f'[dim]token and address for local clients in {found}[/dim]', border_style='cyan'))
-    uvicorn.run(app, host=args.host, port=args.port, log_level=(args.log_level or 'info').lower())
+    try:
+        uvicorn.run(app, host=args.host, port=args.port, log_level=(args.log_level or 'info').lower())
+    finally:
+        remove_discovery(token)
     return 0
 
 

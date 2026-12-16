@@ -21,7 +21,7 @@ Requires Python ≥ 3.10 and git. Nothing here needs a Slurm cluster.
     $ cd catena-py
     $ python3 -m venv .venv
     $ source .venv/bin/activate
-    $ pip install -e ".[lux]" pytest pandas
+    $ pip install -e ".[all]" pytest pandas
     ```
 
 === "poetry"
@@ -29,7 +29,7 @@ Requires Python ≥ 3.10 and git. Nothing here needs a Slurm cluster.
     ```console
     $ git clone https://github.com/c-demone/catena-py
     $ cd catena-py
-    $ poetry install --with dev -E lux
+    $ poetry install --with dev --all-extras
     $ poetry shell
     ```
 

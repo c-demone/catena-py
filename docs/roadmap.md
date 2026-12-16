@@ -1,9 +1,9 @@
 # catena — Roadmap
 
-> **Current status:** v0.5.1 complete, in review (branch `v0.5.1`)
-> **Next up:** v0.6.0 — enterprise server; or the apps (VS Code extension, catena-app), which can start now
+> **Current status:** v0.5.2 complete, in review (branch `v0.5.2`)
+> **Next up:** v0.6.0 — enterprise server, ending with hands-on validation of v0.2–v0.6; or the apps (VS Code extension, catena-app), which can start now
 > **Goal:** v1.0.0 — a stable backend that the catena UI and other tools build on
-> **Last updated:** 2026-12-03 (apps, code-server, development workflow)
+> **Last updated:** 2026-12-16 (v0.5.2; hands-on validation moved to the end of v0.6)
 
 catena-py is the backend: everything the UI shows comes from here. A rule that runs
 through every release below: **all state, events, logs, metrics and data about a run
@@ -23,8 +23,9 @@ The UI (`catena-app`) and Lux (Rust) are separate projects with their own roadma
 | **v0.3.0** | Remote and multi-cluster: credential providers, modules on the compute node, scripts local or on the cluster | ✅ Released |
 | **v0.4.0** | Run store and observability: event history, job details, accounting, logs, in-job events | ✅ Released |
 | **v0.5.0** | `catena serve`: HTTP API with everything the job monitor needs, live updates; `catena monitor` terminal UI | ✅ Released |
-| **v0.5.1** | Monitor graph view (DAG boxes, spinners) and btop-style resource graphs; fixes | ✅ Done, in review |
-| **v0.6.0** | Enterprise server (commercial edition): the multi-user `catena serve` behind the web app: OIDC/SSO sign-in, per-user credentials, Postgres, container image | ⏭ Next |
+| **v0.5.1** | Monitor graph view (DAG boxes, spinners) and btop-style resource graphs; fixes | ✅ Released |
+| **v0.5.2** | Patch: `catena serve` cleans up its discovery file; development and monitor docs | ✅ Done, in review |
+| **v0.6.0** | Enterprise server (commercial edition): the multi-user `catena serve` behind the web app: OIDC/SSO sign-in, per-user credentials, Postgres, container image; then hands-on validation of v0.2–v0.6 | ⏭ Next |
 | **v0.7.0** | Day-to-day operations: cancel a run, retry from the failed step, run one node with stored upstream outputs, local executor, timeouts and retries, Slurm job arrays | Planned |
 | **v0.8.0** | Switch to the Rust Lux (required for 1.0): code snapshots staged on the cluster, output samples fetched to your machine | Waits for Lux core |
 | **v0.9.0** | Release candidate: real-cluster test run, security review, complete docs, PyPI | Planned |
@@ -129,6 +130,11 @@ cluster.
       driver; node load of its partition from slurmrestd
 - [x] Metrics and node endpoints in the API and the TypeScript client
 
+## v0.5.2 — Patch ✅
+
+- [x] `catena serve` removes `~/.catena/serve.json` when it stops (unless another server rewrote it)
+- [x] Development setup installs every extra; the monitor page explains remote job graphs need `ssh_files`
+
 ## v0.6.0 — Enterprise server (commercial edition)
 
 The multi-user `catena serve` that the hosted web app runs on. The web UI itself is
@@ -138,6 +144,10 @@ catena-app's, served in the browser.
 - [ ] Users, per-user cluster credentials stored encrypted
 - [ ] Postgres run store
 - [ ] Container image and a deployment guide
+- [ ] **Hands-on validation** of v0.2–v0.6 on the test cluster and a real cluster: CLI and
+      terminal output, `catena monitor`, `catena serve`, and a full read of the docs site.
+      Findings ship as v0.6.x patches before v0.7. Moved here from the 0.5.x patch series
+      so feature work isn't held up; the running checklist grows with each release.
 
 ## v0.7.0 — Operations
 
