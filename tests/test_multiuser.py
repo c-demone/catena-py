@@ -32,8 +32,9 @@ ADMIN = Principal('root-admin', roles=frozenset({'admin'}))
 
 
 class Profile:
-    def __init__(self, identity='shared', auth='scontrol'):
+    def __init__(self, identity='shared', auth='scontrol', verify_user='auto'):
         self.identity, self.auth, self.user, self.token_lifespan = identity, auth, None, 7200
+        self.api_host, self.api_version, self.verify_user = 'slurm.test', '0.0.40', verify_user
 
 
 class DictVault(CredentialVault):
@@ -74,6 +75,44 @@ def test_impersonate_sends_the_users_slurm_name(fake_cluster):
     assert 'as alice_u' in p.describe()
     # without a principal (the CLI) the profile works as before
     assert provider_for('test', Profile('impersonate')).credential().user != 'alice_u'
+
+
+def test_impersonation_checks_the_slurm_account(fake_cluster):
+    fake_cluster.slurm_users = {'alice_u'}
+    with identity.acting_as(ALICE):
+        assert provider_for('test', Profile('impersonate')).headers()['X-SLURM-USER-NAME'] == 'alice_u'
+    with identity.acting_as(BOB), pytest.raises(CredentialError, match="no Slurm account 'bob'"):
+        provider_for('test', Profile('impersonate')).headers()
+    with identity.acting_as(BOB):                         # verify_user: never skips it
+        assert provider_for('test', Profile('impersonate', verify_user='never')).headers()
+
+
+def test_user_check_without_accounting(fake_cluster):
+    fake_cluster.accounting = False                       # the cluster can't tell
+    with identity.acting_as(BOB):
+        assert provider_for('test', Profile('impersonate')).headers()     # auto: go ahead
+        credentials.reset()
+        with pytest.raises(CredentialError, match="verify_user is 'always'"):
+            provider_for('test', Profile('impersonate', verify_user='always')).headers()
+
+
+def test_user_check_answers_are_kept(fake_cluster):
+    fake_cluster.slurm_users = {'alice_u'}
+    calls = []
+    real_get = fake_cluster.get
+
+    def counting(url, **kw):
+        calls.append(url)
+        return real_get(url, **kw)
+    import requests
+    requests.get, saved = counting, requests.get
+    try:
+        with identity.acting_as(ALICE):
+            for _ in range(3):
+                provider_for('test', Profile('impersonate')).headers()
+    finally:
+        requests.get = saved
+    assert len([u for u in calls if '/user/alice_u' in u]) == 1
 
 
 def test_per_user_takes_the_users_own_token(fake_cluster, vault):
@@ -233,6 +272,14 @@ def test_each_user_sees_their_own_runs(multi, fake_cluster, tmp_path):
     assert multi.get('/api/v1/runs/run-b', **as_('alice')).status_code == 404
     assert multi.get('/api/v1/runs/run-a?refresh=false', **as_('alice')).status_code == 200
     assert {x['run_id'] for x in multi.get('/api/v1/runs', **as_('admin')).json()} == {'run-a', 'run-b'}
+
+
+def test_unknown_slurm_account_is_refused_at_submit(multi, fake_cluster, tmp_path):
+    fake_cluster.slurm_users = {'alice_u'}
+    r = submit(multi, fake_cluster, tmp_path, 'bob', 'run-b')
+    assert r.status_code == 403 and "no Slurm account 'bob'" in r.text
+    assert not fake_cluster.requests                      # nothing reached Slurm
+    assert submit(multi, fake_cluster, tmp_path, 'alice', 'run-a').status_code == 201
 
 
 def test_multi_user_server_guards_its_filesystem(multi, fake_cluster, tmp_path):

@@ -174,16 +174,76 @@ class TokenProvider(CredentialProvider):
         return 'token'
 
 
+USER_CHECK_TTL = 600                 # seconds a "this Slurm account exists" answer is kept
+_user_checks: Dict[Tuple[str, str], Tuple[float, Optional[bool]]] = {}
+
+
+def slurm_user_exists(profile_name: str, profile, base: "CredentialProvider",
+                      name: str) -> Optional[bool]:
+    """Whether Slurm's accounting knows the user `name` (True/False), or None when the
+    cluster can't tell (no slurmdbd behind slurmrestd). Asked with the operator token;
+    answers are kept for a few minutes."""
+    import requests
+    from .connection import Endpoint
+    key = (profile_name, name)
+    hit = _user_checks.get(key)
+    if hit is not None and time.time() - hit[0] < USER_CHECK_TTL:
+        return hit[1]
+    endpoint = Endpoint(profile_name, profile)
+    version = getattr(profile, 'api_version', None) or '0.0.40'
+    url = f"{endpoint.root()}/slurmdb/v{version}/user/{name}"
+    try:
+        r = requests.get(url, headers=base.credential().headers(), **endpoint.request_kwargs())
+    except requests.RequestException as e:
+        logger.debug(f"can't check Slurm user {name} on {profile_name}: {e}")
+        return None
+    if r.status_code in (404, 501):            # no accounting plugin in slurmrestd
+        answer: Optional[bool] = None
+    else:
+        try:
+            body = r.json()
+        except ValueError:
+            body = {}
+        users = body.get('users')
+        answer = None if users is None else any(u.get('name') == name for u in users)
+    _user_checks[key] = (time.time(), answer)
+    return answer
+
+
 class ImpersonatingProvider(CredentialProvider):
     """`identity: impersonate`: the profile's own (operator) token, sent with the
-    signed-in user's Slurm name, so slurmrestd runs the request as that user."""
+    signed-in user's Slurm name, so slurmrestd runs the request as that user.
+
+    Slurm accepts a job for a user name it doesn't know and runs it as `nobody`, so
+    the account is checked first (profile `verify_user`: `auto` checks when the
+    cluster has accounting, `always` refuses when it can't check, `never`)."""
     kind = 'impersonate'
 
-    def __init__(self, base: CredentialProvider, user: str):
+    def __init__(self, base: CredentialProvider, user: str, profile=None):
         super().__init__(base.profile, user=user)
         self.base = base
+        self.profile_obj = profile
+        self._verified = False
+
+    def verify(self) -> None:
+        mode = getattr(self.profile_obj, 'verify_user', None) or 'auto'
+        if self._verified or mode == 'never' or self.profile_obj is None:
+            return
+        exists = slurm_user_exists(self.profile, self.profile_obj, self.base, self.user)
+        if exists is False:
+            raise CredentialError(
+                f"there is no Slurm account '{self.user}' on '{self.profile}': ask the "
+                f"cluster's administrators to add it (sacctmgr add user), or fix the user's "
+                f"Slurm name in the identity provider")
+        if exists is None and mode == 'always':
+            raise CredentialError(
+                f"can't check that the Slurm account '{self.user}' exists on "
+                f"'{self.profile}' (no accounting API); refusing because verify_user is "
+                f"'always'")
+        self._verified = True
 
     def credential(self) -> Credential:
+        self.verify()
         cred = self.base.credential()
         return Credential(user=self.user, token=cred.token, expires_at=cred.expires_at,
                           source=f'{cred.source}, as {self.user}')
@@ -246,7 +306,7 @@ def provider_for(profile_name: str, profile) -> CredentialProvider:
         return VaultProvider(profile_name, principal)
     base = _shared_provider(profile_name, profile)
     if principal is not None and mode == 'impersonate':
-        return ImpersonatingProvider(base, principal.unix_name)
+        return ImpersonatingProvider(base, principal.unix_name, profile)
     return base
 
 
@@ -265,8 +325,9 @@ def _shared_provider(profile_name: str, profile) -> CredentialProvider:
 
 
 def reset() -> None:
-    """Forget cached providers and tokens (tests, `catena login`)."""
+    """Forget cached providers, tokens and user checks (tests, `catena login`)."""
     _shared.clear()
+    _user_checks.clear()
 
 
 # ---------- OS keychain ----------

@@ -77,6 +77,7 @@ markdown_extensions:
 
 nav:
     - Home: 'index.md'
+    - How It Fits Together: 'architecture.md'
     - Guide:
       - Try It on Your Laptop: 'try-it.md'
       - Job Manifests: 'manifests.md'
@@ -86,6 +87,7 @@ nav:
       - Remote Execution: 'remote.md'
       - Job Monitor: 'monitor.md'
       - HTTP API: 'serve.md'
+      - Enterprise Edition: 'enterprise.md'
       - Command Line: 'cli.md'
     - Examples:
       - 1 · Submit a Job with SlurmJob: 'examples/example1.md'
@@ -112,6 +114,7 @@ nav:
       - Roadmap: 'roadmap.md'
       - Changelog: 'changelog.md'
       - License: 'license.md'
+      - Change Record v0.6.1: 'changes/v0.6.1.md'
       - Change Record v0.6.0: 'changes/v0.6.0.md'
       - Change Record v0.5.2: 'changes/v0.5.2.md'
       - Change Record v0.5.1: 'changes/v0.5.1.md'

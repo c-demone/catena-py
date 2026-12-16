@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.6.1 – 2026-12-16
+
+Full change record: [v0.6.1 change record](https://c-demone.github.io/catena-py/changes/v0.6.1/).
+
+### Fixed
+- Multi-user servers: Slurm accepts an impersonated job for a user it doesn't know and runs it as `nobody`. catena now checks the user's Slurm account through the accounting API first and refuses with a clear message (HTTP 403). Profile `verify_user: auto | always | never`; answers kept for ten minutes
+
+### Docs
+- New *How it fits together*: the pieces (catena, the TypeScript client, catena-enterprise, catena-app, the canvas, Lux Fabric), how they connect, three ways to run catena, installing
+- New *Guide → Enterprise edition*: what it adds, how sign-in and jobs-as-the-user work, deploying, settings, API
+
 ## 0.6.0 – 2026-12-16
 
 Multi-user servers. Full change record: [v0.6.0 change record](https://c-demone.github.io/catena-py/changes/v0.6.0/).
