@@ -25,19 +25,14 @@ from typing import Any, Dict, List, Optional
 
 from .executors import FINAL_STATES, executor_for
 from .lib import credentials
+from .identity import can_see, current
 from .store import open_store
 
-SCHEMA = """
-CREATE TABLE IF NOT EXISTS sessions (
-    id        TEXT PRIMARY KEY,
-    cluster   TEXT,
-    job_id    TEXT,
-    port      INTEGER,
-    folder    TEXT,
-    created   REAL,
-    state     TEXT
-);
-"""
+
+def _owner():
+    p = current()
+    return p.name if p is not None else None
+
 
 SCRIPT = """#!/bin/bash
 # code-server session {id}, started by catena
@@ -58,9 +53,7 @@ def port_for(job_id) -> int:
 
 
 def _db():
-    store = open_store()
-    store._db.executescript(SCHEMA)
-    return store._db
+    return open_store()          # the sessions table is part of the run store
 
 
 def _row(row) -> Dict[str, Any]:
@@ -74,11 +67,13 @@ def start_session(cluster: str, folder: Optional[str] = None, partition: Optiona
     from .jobs.slurm import SlurmJob
     from .lib.slurmrest import load_profile
 
+    from .identity import profile_path
     profile = load_profile(cluster)
-    remote = bool(getattr(profile, 'work_dir', None))
+    work_dir = profile_path(profile, 'work_dir')
+    remote = bool(work_dir)
     sid = uuid.uuid4().hex[:8]
     password = secrets.token_urlsafe(18)
-    folder = folder or getattr(profile, 'work_dir', None)
+    folder = folder or work_dir
     script = SCRIPT.format(id=sid, folder=shlex.quote(folder) if folder else '"$HOME"')
 
     opts: Dict[str, Any] = {'cpus_per_task': cpus, 'memory_per_node': memory,
@@ -88,8 +83,8 @@ def start_session(cluster: str, folder: Optional[str] = None, partition: Optiona
     if account:
         opts['account'] = account
     if remote:
-        log_dir = (getattr(profile, 'log_dir', None) or profile.work_dir).rstrip('/')
-        opts.update(current_directory=profile.work_dir,
+        log_dir = (profile_path(profile, 'log_dir') or work_dir).rstrip('/')
+        opts.update(current_directory=work_dir,
                     standard_out=f'{log_dir}/code-server-{sid}.%j.out',
                     standard_error=f'{log_dir}/code-server-{sid}.%j.out')
 
@@ -110,8 +105,10 @@ def start_session(cluster: str, folder: Optional[str] = None, partition: Optiona
     except credentials.CredentialError:
         _passwords[sid] = password
     db = _db()
-    db.execute("INSERT INTO sessions VALUES (?,?,?,?,?,?,?)",
-               (sid, cluster, str(job_id), port_for(job_id), folder, time.time(), 'PENDING'))
+    db._q("INSERT INTO sessions (id, cluster, job_id, port, folder, created, state, owner) "
+          "VALUES (?,?,?,?,?,?,?,?)",
+          (sid, cluster, str(job_id), port_for(job_id), folder, time.time(), 'PENDING',
+           _owner()))
     db.commit()
     return {**get_session(sid), 'password': password}
 
@@ -122,15 +119,15 @@ def password_for(sid: str) -> Optional[str]:
 
 def get_session(sid: str, refresh: bool = True) -> Optional[Dict[str, Any]]:
     db = _db()
-    s = _row(db.execute("SELECT * FROM sessions WHERE id=?", (sid,)).fetchone())
-    if s is None:
+    s = _row(db._q("SELECT * FROM sessions WHERE id=?", (sid,)).fetchone())
+    if s is None or not can_see(s.get('owner')):
         return None
     if refresh and s['state'] not in FINAL_STATES:
         ex = executor_for(s['cluster'])
         details = ex.details(s['job_id'])
         state = (details.state if details else None) or ex.state(s['job_id']) or s['state']
         s.update(state=state, node=details.nodes if details else None)
-        db.execute("UPDATE sessions SET state=? WHERE id=?", (state, sid))
+        db._q("UPDATE sessions SET state=? WHERE id=?", (state, sid))
         db.commit()
     s.setdefault('node', None)
     s['url'] = f"http://{s['node']}:{s['port']}" if s.get('node') and s['state'] == 'RUNNING' else None
@@ -140,8 +137,8 @@ def get_session(sid: str, refresh: bool = True) -> Optional[Dict[str, Any]]:
 
 def list_sessions(refresh: bool = True) -> List[Dict[str, Any]]:
     db = _db()
-    ids = [r['id'] for r in db.execute("SELECT id FROM sessions ORDER BY created DESC")]
-    return [get_session(i, refresh) for i in ids]
+    ids = [r['id'] for r in db._q("SELECT id FROM sessions ORDER BY created DESC")]
+    return [s for s in (get_session(i, refresh) for i in ids) if s is not None]
 
 
 def connect(sid: str) -> str:
@@ -180,7 +177,7 @@ def stop_session(sid: str) -> Dict[str, Any]:
     if sid in _tunnels:
         _tunnels.pop(sid).close()
     db = _db()
-    db.execute("UPDATE sessions SET state='CANCELLED' WHERE id=?", (sid,))
+    db._q("UPDATE sessions SET state='CANCELLED' WHERE id=?", (sid,))
     db.commit()
     credentials.keychain_delete(f'session-{sid}')
     _passwords.pop(sid, None)

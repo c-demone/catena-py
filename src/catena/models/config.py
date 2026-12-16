@@ -23,6 +23,11 @@ class SlurmCluster(BaseModel):
     # Slurm user name sent with the token; default: the token's own user
     # ('token') or the local user ('scontrol')
     user: Optional[str] = None
+    # multi-user catena serve (catena.identity): whose Slurm identity jobs run as.
+    # 'shared' (default) the profile's own token; 'impersonate' the profile's token
+    # belongs to a Slurm operator and catena sends the signed-in user's name with
+    # it; 'per_user' each user's own token from the server's credential vault
+    identity: Optional[str] = 'shared'
     # lifespan in seconds of tokens catena asks scontrol for
     token_lifespan: Optional[int] = 7200
     # connection (catena.lib.connection): TLS verification (true, false or a
@@ -42,6 +47,14 @@ class SlurmCluster(BaseModel):
     def known_auth(cls, v):
         if v not in ('scontrol', 'token'):
             raise ValueError(f"auth must be 'scontrol' or 'token', not '{v}'")
+        return v
+
+    @field_validator('identity')
+    @classmethod
+    def known_identity(cls, v):
+        from ..identity import IDENTITY_MODES
+        if v not in IDENTITY_MODES:
+            raise ValueError(f"identity must be one of {', '.join(IDENTITY_MODES)}, not '{v}'")
         return v
 
 

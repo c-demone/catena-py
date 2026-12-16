@@ -10,6 +10,12 @@ Desktop mode (the default): binds to 127.0.0.1 and requires a bearer token,
 written with the address to ~/.catena/serve.json (readable by you only) so
 local clients can find it. EventSource can't send headers, so `?token=` works
 too.
+
+Multi-user servers (the enterprise edition) plug in through `catena.identity`:
+an Authenticator turns each request into a signed-in Principal, runs and
+sessions belong to whoever started them, and a CredentialVault keeps each
+user's own Slurm token. Plug-ins are found under the `catena.plugins` entry
+points and get the app to add routes and set the authenticator.
 """
 from __future__ import annotations
 
@@ -21,13 +27,16 @@ from pathlib import Path
 from typing import Any, Dict, Iterator, List, Optional
 
 import yaml
-from fastapi import Depends, FastAPI, HTTPException, Query, Request
+from fastapi import Body, Depends, FastAPI, HTTPException, Query, Request
+from starlette.concurrency import run_in_threadpool
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import PlainTextResponse, StreamingResponse
 
 from .. import __version__
 from ..executors import FINAL_STATES
 from ..graph import graph_to_yaml, manifest_to_graph, yaml_to_graph
+from ..identity import (AuthenticationError, Authenticator, can_see, current, set_current,
+                        vault)
 from ..runs import Run, RunNotFound
 from ..store import open_store
 
@@ -39,16 +48,68 @@ from .schemas import GraphIn, ManifestIn, RunIn, SessionIn  # noqa: E402
 
 # ---------- helpers ----------
 
+class TokenAuthenticator(Authenticator):
+    """Desktop mode: one bearer token for the one local user (no principal: catena
+    acts as itself, as on the command line)."""
+
+    def __init__(self, token: Optional[str]):
+        self.token = token
+
+    def authenticate(self, request):
+        if self.token is None:
+            return None
+        given = request.headers.get('authorization', '').removeprefix('Bearer ').strip() \
+            or request.query_params.get('token', '')
+        if not secrets.compare_digest(given, self.token):
+            raise AuthenticationError('missing or wrong token (see ~/.catena/serve.json)')
+        return None
+
+    def describe(self):
+        return {'kind': 'token' if self.token else 'none'}
+
+
+#: what a multi-user server lets clients name on its filesystem. Set by plug-ins:
+#: `workspaces` a folder holding one folder per user ('/srv/catena/{user}'): manifest
+#: paths and base_dir must be inside the signed-in user's
+POLICY: Dict[str, Any] = {'multi_user': False, 'workspaces': None}
+
+
+def _check_path(p: Path, what: str) -> Path:
+    """In a multi-user server, `p` must be inside the signed-in user's workspace."""
+    if not POLICY['multi_user']:
+        return p
+    from ..identity import expand_user
+    root = expand_user(POLICY['workspaces'])
+    if not root:
+        raise HTTPException(403, f"this server doesn't accept a {what} on its filesystem; "
+                                 f"send the manifest as `yaml`")
+    root_path = Path(root).expanduser().resolve()
+    resolved = p.expanduser().resolve()
+    if resolved != root_path and root_path not in resolved.parents:
+        raise HTTPException(403, f"{what} must be inside your workspace ({root_path})")
+    return resolved
+
+
+def _no_config_override(config: Optional[str]) -> None:
+    if config and POLICY['multi_user']:
+        raise HTTPException(403, "this server uses its own cluster configuration; "
+                                 "leave out `config`")
+
+
 def _manifest_file(body: ManifestIn):
     """(path, cleanup) for a manifest given by path or as text."""
     if body.path:
+        _check_path(Path(body.path), 'manifest path')
         p = Path(body.path).expanduser()
         if not p.is_file():
             raise HTTPException(404, f"manifest not found: {p}")
         return p, None
     if body.yaml is None:
         raise HTTPException(422, "give the manifest as `path` or `yaml`")
-    base = Path(body.base_dir or '.').expanduser()
+    if POLICY['multi_user'] and not body.base_dir:
+        from ..identity import expand_user
+        body.base_dir = expand_user(POLICY['workspaces']) or None
+    base = _check_path(Path(body.base_dir or '.'), 'base_dir').expanduser()
     if not base.is_dir():
         raise HTTPException(404, f"base_dir not found: {base}")
     tmp = tempfile.NamedTemporaryFile('w', suffix='.yml', prefix='.catena-api-',
@@ -60,6 +121,9 @@ def _manifest_file(body: ManifestIn):
 
 def _manifest(body: ManifestIn, run_id: Optional[str] = None):
     from ..jobs.factory import Manifest
+    if POLICY['multi_user'] and body.cluster and '@' in body.cluster:
+        raise HTTPException(403, "this server uses its own cluster configuration; "
+                                 "give the cluster by name")
     path, cleanup = _manifest_file(body)
     m = Manifest(str(path), _submit=False, run_id=run_id, lux_root=body.lux_root,
                  cluster=body.cluster)
@@ -71,6 +135,8 @@ def _run(run_id: str, refresh: bool = False) -> Run:
         run = Run.load(run_id)
     except RunNotFound as e:
         raise HTTPException(404, str(e))
+    if not can_see(run.record.get('owner')):
+        raise HTTPException(404, f"no run '{run_id}'")
     if refresh:
         try:
             run.refresh()
@@ -115,9 +181,26 @@ def _sse(event: str, data: Any, id: Optional[int] = None) -> str:
 
 # ---------- app ----------
 
+def load_plugins(names: Optional[List[str]] = None) -> List[Any]:
+    """Installed `catena.plugins` entry points (only `names` when given)."""
+    from importlib.metadata import entry_points
+    found = []
+    for ep in entry_points(group='catena.plugins'):
+        if names is None or ep.name in names:
+            found.append((ep.name, ep.load()))
+    return found
+
+
 def create_app(token: Optional[str] = None, poll: float = 5.0,
-               cors_origins: Optional[List[str]] = None) -> FastAPI:
-    """The FastAPI app. `token=None` disables auth (tests, trusted setups)."""
+               cors_origins: Optional[List[str]] = None,
+               authenticator: Optional[Authenticator] = None,
+               plugins: Optional[List[Any]] = None, config: Optional[str] = None) -> FastAPI:
+    """The FastAPI app. `token=None` disables auth (tests, trusted setups).
+
+    `authenticator` replaces the token check; `plugins` is a list of (name, setup)
+    pairs, each `setup(app)` called once the core routes exist (default: none;
+    `catena serve` passes the installed ones). `config` is the server's catena config
+    (default ~/.catena/conf.yml)."""
     app = FastAPI(title='catena', version=__version__,
                   description='HTTP API of catena: pipelines, runs and the job monitor.',
                   openapi_url=f'{API}/openapi.json', docs_url=f'{API}/docs')
@@ -125,24 +208,98 @@ def create_app(token: Optional[str] = None, poll: float = 5.0,
         app.add_middleware(CORSMiddleware, allow_origins=cors_origins,
                            allow_methods=['*'], allow_headers=['*'])
 
-    def auth(request: Request):
-        if token is None:
-            return
-        given = request.headers.get('authorization', '').removeprefix('Bearer ').strip() \
-            or request.query_params.get('token', '')
-        if not secrets.compare_digest(given, token):
-            raise HTTPException(401, 'missing or wrong token (see ~/.catena/serve.json)')
+    POLICY.update(multi_user=False, workspaces=None)
+    app.state.authenticator = authenticator or TokenAuthenticator(token)
+    app.state.plugins = []
+    app.state.config = config
+
+    async def auth(request: Request):
+        a: Authenticator = request.app.state.authenticator
+        try:
+            principal = await run_in_threadpool(a.authenticate, request)
+        except AuthenticationError as e:
+            raise HTTPException(401, str(e) or 'not signed in',
+                                headers={'WWW-Authenticate': 'Bearer'})
+        request.state.principal = principal
+        set_current(principal)          # for the rest of this request
 
     secured = [Depends(auth)]
+    app.state.secured = secured
 
     @app.get(f'{API}/health', tags=['server'])
     def health():
-        return {'ok': True, 'version': __version__}
+        return {'ok': True, 'version': __version__,
+                'plugins': [name for name, _ in request_plugins(app)]}
+
+    @app.get(f'{API}/auth', tags=['server'])
+    def auth_info():
+        """How to sign in to this server (token, or the identity provider for SSO)."""
+        a = app.state.authenticator
+        return {**a.describe(), 'multi_user': bool(a.multi_user)}
+
+    # ---- the signed-in user ----
+
+    @app.get(f'{API}/me', tags=['me'], dependencies=secured)
+    def me():
+        p = current()
+        if p is None:
+            from ..lib.credentials import local_user
+            return {'name': local_user(), 'single_user': True, 'roles': ['admin']}
+        return {**p.to_dict(), 'single_user': False}
+
+    def _per_user_profiles() -> List[str]:
+        from ..models import CatenaConfig
+        conf = CatenaConfig.read(app.state.config)
+        return [n for n in conf.cluster_profiles()
+                if getattr(conf.get_profile(n), 'identity', 'shared') == 'per_user']
+
+    def _signed_in():
+        p = current()
+        if p is None:
+            raise HTTPException(409, 'this is a single-user server: use `catena login`')
+        if vault() is None:
+            raise HTTPException(501, 'this server has no credential vault')
+        return p
+
+    @app.get(f'{API}/me/credentials', tags=['me'], dependencies=secured)
+    def my_credentials():
+        """Clusters that need your own Slurm token, and whether one is stored."""
+        from ..lib.credentials import jwt_claims
+        p = _signed_in()
+        out = []
+        for name in _per_user_profiles():
+            token = vault().get_token(p, name)
+            exp = jwt_claims(token).get('exp') if token else None
+            out.append({'cluster': name, 'stored': bool(token), 'expires': exp})
+        return out
+
+    @app.put(f'{API}/me/credentials/{{cluster}}', tags=['me'], dependencies=secured,
+             status_code=204)
+    def store_credential(cluster: str, token: str = Body(..., embed=True)):
+        """Store your Slurm token for a cluster (`scontrol token` prints one)."""
+        from ..lib.credentials import CredentialError, jwt_claims
+        p = _signed_in()
+        if cluster not in _per_user_profiles():
+            raise HTTPException(404, f"cluster '{cluster}' doesn't take per-user tokens")
+        token = token.strip()
+        try:
+            jwt_claims(token)
+        except CredentialError as e:
+            raise HTTPException(422, str(e))
+        vault().set_token(p, cluster, token)
+
+    @app.delete(f'{API}/me/credentials/{{cluster}}', tags=['me'], dependencies=secured,
+                status_code=204)
+    def delete_credential(cluster: str):
+        p = _signed_in()
+        if not vault().delete_token(p, cluster):
+            raise HTTPException(404, f"no token stored for '{cluster}'")
 
     # ---- clusters ----
 
     @app.get(f'{API}/clusters', tags=['clusters'], dependencies=secured)
     def clusters(config: Optional[str] = None):
+        _no_config_override(config)
         from ..models import CatenaConfig
         conf = CatenaConfig.read(config)
         out = []
@@ -152,12 +309,14 @@ def create_app(token: Optional[str] = None, poll: float = 5.0,
                         'api_host': getattr(p, 'api_host', None),
                         'api_version': getattr(p, 'api_version', None),
                         'auth': getattr(p, 'auth', None),
+                        'identity': getattr(p, 'identity', None) or 'shared',
                         'remote': bool(getattr(p, 'work_dir', None)),
                         'work_dir': getattr(p, 'work_dir', None)})
         return out
 
     @app.get(f'{API}/clusters/{{name}}/check', tags=['clusters'], dependencies=secured)
     def cluster_check(name: str, config: Optional[str] = None):
+        _no_config_override(config)
         from ..lib.slurmrest import SlurmREST
         try:
             client = SlurmREST(f'{name}@{config}' if config else name)
@@ -172,6 +331,7 @@ def create_app(token: Optional[str] = None, poll: float = 5.0,
     @app.get(f'{API}/clusters/{{name}}/nodes', tags=['clusters'], dependencies=secured)
     def nodes(name: str, config: Optional[str] = None, partition: Optional[str] = None):
         """Compute nodes and their load now: CPUs, load, memory (for the resource view)."""
+        _no_config_override(config)
         from ..executors import executor_for
         try:
             return [n.to_dict() for n in executor_for(f'{name}@{config}' if config else name)
@@ -181,6 +341,7 @@ def create_app(token: Optional[str] = None, poll: float = 5.0,
 
     @app.get(f'{API}/clusters/{{name}}/partitions', tags=['clusters'], dependencies=secured)
     def partitions(name: str, config: Optional[str] = None):
+        _no_config_override(config)
         import requests
         from ..lib.slurmrest import SlurmREST, read_json
         client = SlurmREST(f'{name}@{config}' if config else name)
@@ -245,13 +406,19 @@ def create_app(token: Optional[str] = None, poll: float = 5.0,
 
     @app.get(f'{API}/runs', tags=['runs'], dependencies=secured)
     def runs(limit: int = 20):
-        return open_store().list_runs(limit)
+        p = current()
+        owner = p.name if p is not None and not p.is_admin else None
+        return open_store().list_runs(limit, owner=owner)
 
     @app.post(f'{API}/runs', tags=['runs'], dependencies=secured, status_code=201)
     def submit(body: RunIn):
         m, _, cleanup = _manifest(body, run_id=body.run_id)
         try:
             m.open()
+            if POLICY['multi_user'] and not m.remote:
+                # jobs must write as their user on the cluster, never on this server
+                raise HTTPException(403, f"cluster '{m.cluster_profile}' isn't a remote profile "
+                                         f"(work_dir); a multi-user server only runs remote")
             m.submit()
         except (ValueError, RuntimeError, FileNotFoundError) as e:
             raise HTTPException(422, str(e))
@@ -436,7 +603,15 @@ def create_app(token: Optional[str] = None, poll: float = 5.0,
     from .sessions import router as sessions_router
     app.include_router(sessions_router, prefix=f'{API}/sessions', dependencies=secured)
 
+    for name, setup in plugins or []:
+        setup(app)
+        app.state.plugins.append((name, setup))
+    POLICY['multi_user'] = bool(app.state.authenticator.multi_user)
     return app
+
+
+def request_plugins(app) -> List[Any]:
+    return getattr(app.state, 'plugins', [])
 
 
 def write_discovery(host: str, port: int, token: Optional[str]) -> Path:

@@ -174,6 +174,57 @@ class TokenProvider(CredentialProvider):
         return 'token'
 
 
+class ImpersonatingProvider(CredentialProvider):
+    """`identity: impersonate`: the profile's own (operator) token, sent with the
+    signed-in user's Slurm name, so slurmrestd runs the request as that user."""
+    kind = 'impersonate'
+
+    def __init__(self, base: CredentialProvider, user: str):
+        super().__init__(base.profile, user=user)
+        self.base = base
+
+    def credential(self) -> Credential:
+        cred = self.base.credential()
+        return Credential(user=self.user, token=cred.token, expires_at=cred.expires_at,
+                          source=f'{cred.source}, as {self.user}')
+
+    def describe(self) -> str:
+        return f'{self.base.describe()} as {self.user}'
+
+
+class VaultProvider(CredentialProvider):
+    """`identity: per_user`: the signed-in user's own token from the server's vault."""
+    kind = 'per_user'
+
+    def __init__(self, profile: str, principal):
+        super().__init__(profile, user=principal.unix_name)
+        self.principal = principal
+
+    def _fetch(self) -> Credential:
+        from ..identity import vault
+        store = vault()
+        if store is None:
+            raise CredentialError(f"profile '{self.profile}' uses identity: per_user, but this "
+                                  f"server has no credential vault (an enterprise feature)")
+        token = store.get_token(self.principal, self.profile)
+        if not token:
+            raise CredentialError(
+                f"no Slurm token stored for {self.principal.name} on '{self.profile}'. "
+                f"Add yours: PUT /api/v1/me/credentials/{self.profile}")
+        claims = jwt_claims(token)
+        exp = claims.get('exp')
+        cred = Credential(user=self.user, token=token,
+                          expires_at=float(exp) if exp else None, source='vault')
+        if cred.expires_at is not None and time.time() >= cred.expires_at:
+            raise CredentialError(f"your stored Slurm token for '{self.profile}' has expired; "
+                                  f"store a new one")
+        return cred
+
+    def credential(self) -> Credential:
+        # always ask the vault: the user may have replaced their token
+        return self._fetch()
+
+
 PROVIDERS: Dict[str, Callable[..., CredentialProvider]] = {
     'scontrol': ScontrolProvider,
     'token': TokenProvider,
@@ -183,7 +234,23 @@ _shared: Dict[Tuple, CredentialProvider] = {}
 
 
 def provider_for(profile_name: str, profile) -> CredentialProvider:
-    """The shared provider for a loaded cluster profile."""
+    """The provider for a loaded cluster profile, for whoever catena is acting for.
+
+    Single-user catena (no principal) and `identity: shared` profiles share one
+    provider per profile; with a signed-in principal, `impersonate` and `per_user`
+    profiles give that principal's identity."""
+    from ..identity import current
+    principal = current()
+    mode = getattr(profile, 'identity', None) or 'shared'
+    if principal is not None and mode == 'per_user':
+        return VaultProvider(profile_name, principal)
+    base = _shared_provider(profile_name, profile)
+    if principal is not None and mode == 'impersonate':
+        return ImpersonatingProvider(base, principal.unix_name)
+    return base
+
+
+def _shared_provider(profile_name: str, profile) -> CredentialProvider:
     kind = getattr(profile, 'auth', None) or 'scontrol'
     user = getattr(profile, 'user', None)
     lifespan = getattr(profile, 'token_lifespan', None) or 7200
