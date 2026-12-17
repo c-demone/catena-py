@@ -65,7 +65,12 @@ export interface RunSummary {
   finished: number | null;
   status: "RUNNING" | "COMPLETED" | "FAILED" | "CANCELLED" | "UNKNOWN";
   parent_run: string | null;  // a retry or partial run: the run it reuses outputs from
-  counts: Record<string, number>;
+  owner?: string | null;      // on a team server, who started it
+  /** Jobs per state: in GET /runs/{id} and the live stream. */
+  counts?: Record<string, number>;
+  /** In GET /runs: how many jobs, and how many completed. */
+  job_count?: number;
+  completed?: number;
   refresh_error?: string;
 }
 
@@ -404,10 +409,17 @@ export class Catena {
     return () => src.close();
   }
   watch(id: string, h: WatchHandlers) { return this.sse(`/runs/${id}/stream`, h as any); }
+  /**
+   * Follows a job's log: what's there, then new output as it's written. `onWarning`
+   * gets the server's warnings, such as a log that is on the cluster with no way to read it.
+   */
   followLogs(id: string, job: string, onText: (text: string) => void, stream: "out" | "err" = "out",
-             task?: number) {
+             task?: number, onWarning?: (message: string) => void) {
     const t = task === undefined ? "" : `&task=${task}`;
-    return this.sse(`/runs/${id}/jobs/${job}/logs/stream?stream=${stream}${t}`, { log: (d) => onText(d.text) });
+    return this.sse(`/runs/${id}/jobs/${job}/logs/stream?stream=${stream}${t}`, {
+      log: (d) => onText(d.text),
+      warning: onWarning && ((d) => onWarning(d.message)),
+    });
   }
 
   // code-server sessions on the cluster

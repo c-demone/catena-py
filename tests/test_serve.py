@@ -207,3 +207,13 @@ def test_metrics_and_nodes_endpoints(api, fake_cluster, tmp_path):
     assert 'allocation' in m and isinstance(m['samples'], list)
     nodes = api.get(f'/api/v1/clusters/test/nodes?config={fake_cluster.config}').json()
     assert nodes[0]['name'] == 'fake-node' and nodes[0]['cpu_percent'] == 75
+
+
+def test_runs_list_refreshes_running_runs(api, fake_cluster, tmp_path):
+    """0.7.2: a finished run doesn't stay RUNNING in GET /runs."""
+    submitted(api, fake_cluster, tmp_path, run_id='live')
+    stale = api.get('/api/v1/runs?refresh=false').json()
+    assert stale[0]['status'] == 'RUNNING' and stale[0]['remote'] is False
+    fresh = api.get('/api/v1/runs').json()[0]
+    assert fresh['status'] == 'COMPLETED'
+    assert (fresh['job_count'], fresh['completed']) == (2, 2)

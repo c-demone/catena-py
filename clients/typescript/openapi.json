@@ -848,6 +848,7 @@
      "runs"
     ],
     "summary": "Runs",
+    "description": "Recent runs, newest first. Runs still marked running are refreshed from\ntheir cluster first (at most 10, each at most once per poll interval), so\na run that finished shows as finished; `refresh=false` skips that.",
     "operationId": "runs_api_v1_runs_get",
     "parameters": [
      {
@@ -858,6 +859,16 @@
        "type": "integer",
        "default": 20,
        "title": "Limit"
+      }
+     },
+     {
+      "name": "refresh",
+      "in": "query",
+      "required": false,
+      "schema": {
+       "type": "boolean",
+       "default": true,
+       "title": "Refresh"
       }
      }
     ],

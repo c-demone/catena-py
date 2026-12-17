@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.7.2 – 2026-12-17
+
+Fixes found while building catena-app. Full change record: [v0.7.2 change record](https://c-demone.github.io/catena-py/changes/v0.7.2/).
+
+### Fixed
+- `GET /runs` checked nothing with the cluster, so a run that finished while nobody watched it stayed `RUNNING` in every list. Runs still marked running are now refreshed first: at most 10, each at most once per poll interval. `?refresh=false` gives the stored rows only
+- `GET /runs` sent `remote` as `0`/`1`; it is a boolean again
+- `GET /clusters` left out settings such as `user`, `ssh_files` and `log_dir`, so an editor that saved a profile back with `PUT` (which replaces it) dropped them. Every setting as written now comes with the resolved values
+- TypeScript client: `RunSummary` said every run has `counts`; lists send `job_count` and `completed` instead (both optional now). `followLogs` takes an `onWarning` callback for the server's warnings, such as a log on the cluster with no way to read it
+
+### Docs
+- Roadmap: the hands-on checklist is part of the v0.9 release candidate; v1.0 waits for it
+
 ## 0.7.1 – 2026-12-17
 
 Job arrays, containers, the local executor and webhooks. Full change record: [v0.7.1 change record](https://c-demone.github.io/catena-py/changes/v0.7.1/).
