@@ -48,7 +48,7 @@ as their own Slurm user, and each sees their own runs. → [Enterprise edition](
 
 ## Installing
 
-| What | How, today | From v0.9 |
+| What | How, today | From v0.11 |
 | --- | --- | --- |
 | catena | `pip install "catena[all] @ git+https://github.com/c-demone/catena-py@v0.7.2"` | `pip install "catena[all]"` from PyPI |
 | catena-enterprise | the container image, built from its repository | an image in a private registry, for licensees |
