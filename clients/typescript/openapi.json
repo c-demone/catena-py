@@ -3,7 +3,7 @@
  "info": {
   "title": "catena",
   "description": "HTTP API of catena: pipelines, runs and the job monitor.",
-  "version": "0.6.2"
+  "version": "0.7.0"
  },
  "paths": {
   "/api/v1/health": {
