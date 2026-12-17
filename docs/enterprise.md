@@ -80,7 +80,7 @@ One container behind your HTTPS load balancer, Postgres, and your identity provi
 | `CATENA_ADMIN_ROLE`, `CATENA_ALLOWED_ROLE` | `catena-admin`, `catena-user` |
 | `CATENA_SECRET_KEY` | the vault key(s), newest first |
 | `CATENA_TOKEN_<PROFILE>` | the operator token of each `impersonate` profile |
-| `CATENA_CORS` | the web app's origin |
+| `CATENA_CORS` | `app://catena` for catena-app, and the web app's origin |
 
 ## Trying it
 
