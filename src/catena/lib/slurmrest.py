@@ -74,8 +74,10 @@ def load_profile(profile: str):
 
 class SlurmREST:
 
-    def __init__(self, profile: str, user: Optional[str] = None):
-        self.profile = load_profile(profile)
+    def __init__(self, profile: str, user: Optional[str] = None, profile_obj=None):
+        """`profile` names a cluster profile ('name' or 'name@conf.yml'); give
+        `profile_obj` to use a definition that isn't saved (a connection test)."""
+        self.profile = profile_obj if profile_obj is not None else load_profile(profile)
         self.profile_name = profile.split('@')[0]
         self.credentials = provider_for(self.profile_name, self.profile)
         self.user = user

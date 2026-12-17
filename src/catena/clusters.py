@@ -1,0 +1,232 @@
+# SPDX-FileCopyrightText: 2022-2026 Chris Demone
+# SPDX-License-Identifier: AGPL-3.0-only
+"""
+Managing cluster profiles from a program (catena-app's Clusters page, through
+`catena serve`), not only by editing conf.yml.
+
+    list_clusters()         every profile, with whether a credential is stored
+    save_cluster(name, d)   add or replace a profile (validated first)
+    delete_cluster(name)    remove it and its stored token
+    test_cluster(name)      the connection test the Clusters page shows, step by step
+
+Writing keeps the other profiles as they are, but rewrites the file: comments
+in conf.yml are lost (a copy is kept as conf.yml.bak).
+"""
+from __future__ import annotations
+
+import os
+import re
+import shutil
+import tempfile
+import time
+from pathlib import Path
+from typing import Any, Dict, List, Optional
+
+import yaml
+
+from .lib import credentials as creds
+from .models.config import CatenaConfig, SlurmCluster
+
+NAME = re.compile(r'^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$')
+# the fields a cluster can be given over the API (SlurmCluster's, plus backend)
+FIELDS = set(SlurmCluster.model_fields) | {'backend'}
+
+
+class ClusterError(ValueError):
+    pass
+
+
+def config_path(path: Optional[str] = None) -> Path:
+    if path:
+        return Path(path).expanduser()
+    from .store import catena_home
+    return catena_home() / 'conf.yml'
+
+
+def _read(path: Path) -> Dict[str, Any]:
+    if not path.is_file():
+        return {'version': 1.0, 'clusters': {}}
+    data = yaml.safe_load(path.read_text()) or {}
+    data.setdefault('clusters', {})
+    if data['clusters'] is None:
+        data['clusters'] = {}
+    return data
+
+
+def _write(path: Path, data: Dict[str, Any]) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    if path.is_file():
+        shutil.copy2(path, path.with_name(path.name + '.bak'))
+    fd, tmp = tempfile.mkstemp(dir=str(path.parent), prefix='.conf-', suffix='.yml')
+    with os.fdopen(fd, 'w') as f:
+        yaml.safe_dump(data, f, sort_keys=False, default_flow_style=False)
+    os.chmod(tmp, 0o600)
+    os.replace(tmp, path)
+
+
+def validate(fields: Dict[str, Any]) -> Dict[str, Any]:
+    """The profile as it will be saved: known fields only, checked by catena's model."""
+    unknown = set(fields) - FIELDS
+    if unknown:
+        raise ClusterError(f"unknown field(s): {', '.join(sorted(unknown))}")
+    backend = fields.get('backend') or 'slurm'
+    if backend != 'slurm':
+        raise ClusterError(f"backend '{backend}' isn't supported yet (slurm only)")
+    clean = {k: v for k, v in fields.items() if v not in (None, '') and k != 'backend'}
+    try:
+        model = SlurmCluster(**clean)
+    except Exception as e:                       # pydantic's message names the field
+        raise ClusterError(str(e)) from None
+    # keep what was given (not every default), in the model's own types
+    dumped = model.model_dump()
+    return {'backend': 'slurm', **{k: dumped[k] for k in clean}}
+
+
+def list_clusters(path: Optional[str] = None) -> List[Dict[str, Any]]:
+    conf = CatenaConfig.read(str(config_path(path))) if config_path(path).is_file() else None
+    out = []
+    for name in (conf.cluster_profiles() if conf else []):
+        p = conf.get_profile(name)
+        out.append({'name': name, 'backend': getattr(p, 'backend', 'slurm'),
+                    'api_host': getattr(p, 'api_host', None),
+                    'api_port': getattr(p, 'api_port', None),
+                    'api_proto': getattr(p, 'api_proto', None),
+                    'api_version': getattr(p, 'api_version', None),
+                    'auth': getattr(p, 'auth', None),
+                    'identity': getattr(p, 'identity', None) or 'shared',
+                    'ssh_tunnel': getattr(p, 'ssh_tunnel', None),
+                    'remote': bool(getattr(p, 'work_dir', None)),
+                    'work_dir': getattr(p, 'work_dir', None),
+                    'credential': stored_credential(name, p)})
+    return out
+
+
+def stored_credential(name: str, profile) -> Dict[str, Any]:
+    """What sign-in a profile has, without contacting the cluster."""
+    auth = getattr(profile, 'auth', None) or 'scontrol'
+    if auth == 'scontrol':
+        return {'kind': 'scontrol', 'stored': None, 'expires': None}
+    token = os.environ.get(creds.env_name(name)) or creds.keychain_get(name)
+    if not token:
+        return {'kind': auth, 'stored': False, 'expires': None}
+    try:
+        exp = creds.jwt_claims(token).get('exp')
+    except creds.CredentialError:
+        exp = None
+    return {'kind': auth, 'stored': True, 'expires': exp,
+            'expired': bool(exp and exp <= time.time())}
+
+
+def save_cluster(name: str, fields: Dict[str, Any], path: Optional[str] = None,
+                 create: bool = False) -> Dict[str, Any]:
+    if not NAME.match(name or ''):
+        raise ClusterError("a cluster name is letters, digits, '.', '_' and '-' "
+                           "(up to 64, starting with a letter or digit)")
+    p = config_path(path)
+    data = _read(p)
+    if create and name in data['clusters']:
+        raise ClusterError(f"there is already a cluster named '{name}'")
+    data['clusters'][name] = validate(fields)
+    _write(p, data)
+    creds.reset()
+    return data['clusters'][name]
+
+
+def delete_cluster(name: str, path: Optional[str] = None) -> bool:
+    p = config_path(path)
+    data = _read(p)
+    if name not in data['clusters']:
+        return False
+    del data['clusters'][name]
+    _write(p, data)
+    creds.keychain_delete(name)
+    return True
+
+
+def store_token(name: str, token: str) -> Dict[str, Any]:
+    """Keep a Slurm token, or a sign-in token for `auth: oidc`, in the keychain."""
+    token = token.strip().split('=', 1)[-1]          # also takes a SLURM_JWT=... line
+    claims = creds.jwt_claims(token)
+    if claims.get('exp') and claims['exp'] <= time.time():
+        raise creds.CredentialError('that token has already expired')
+    creds.keychain_set(name, token)
+    return {'stored': True, 'expires': claims.get('exp')}
+
+
+# ---------- the connection test ----------
+
+def _step(steps, name: str, ok: Optional[bool], detail: str) -> Optional[bool]:
+    steps.append({'step': name, 'ok': ok, 'detail': detail})
+    return ok
+
+
+def test_cluster(name: str, profile) -> Dict[str, Any]:
+    """Every check the Clusters page shows, in order. A step's `ok` is True, False,
+    or None (couldn't tell); the test stops at the first failure that blocks the next."""
+    import requests
+    from .lib.slurmrest import SlurmREST, explain, read_json, served_versions
+
+    steps: List[Dict[str, Any]] = []
+    out: Dict[str, Any] = {'ok': False, 'steps': steps, 'suggested_version': None,
+                           'user': None, 'partitions': []}
+    client = SlurmREST(name, profile_obj=profile)
+    kw = client.endpoint.request_kwargs()
+
+    try:
+        cred = client.credentials.credential()
+    except Exception as e:
+        _step(steps, 'Sign-in', False, str(e))
+        return out
+    expires = (f", expires {time.strftime('%d %b %H:%M', time.localtime(cred.expires_at))}"
+               if cred.expires_at else '')
+    out['user'] = cred.user
+    _step(steps, 'Sign-in', True, f'{cred.source} as {cred.user}{expires}')
+
+    try:
+        spec = requests.get(f'{client.endpoint.root()}/openapi/v3',
+                            headers=client.headers(), **kw)
+        versions = served_versions(read_json(spec, profile.api_version))
+    except Exception as e:
+        _step(steps, 'Reach slurmrestd', False, explain(e))
+        return out
+    _step(steps, 'Reach slurmrestd', True, client.endpoint.describe())
+
+    wanted = str(profile.api_version)
+    if wanted not in versions:
+        out['suggested_version'] = versions[0] if versions else None
+        _step(steps, 'API version', False,
+              f"v{wanted} isn't served (served: {', '.join(versions) or 'none'})"
+              + (f'; use {versions[0]}' if versions else ''))
+        return out
+    _step(steps, 'API version', True, f'v{wanted} (served: {", ".join(versions)})')
+
+    try:
+        ping = requests.get(f'{client.base}/ping', headers=client.headers(), **kw)
+        pings = read_json(ping, profile.api_version).get('pings') or []
+        hosts = ', '.join(p.get('hostname') or '?' for p in pings)
+        if not _step(steps, 'Controller', bool(pings), hosts or 'no controller answered'):
+            return out
+    except Exception as e:
+        _step(steps, 'Controller', False, explain(e))
+        return out
+
+    creds._user_checks.pop((name, cred.user), None)      # a test always asks afresh
+    base = creds._shared_provider(name, profile) if getattr(profile, 'auth', None) != 'oidc' \
+        else client.credentials
+    exists = creds.slurm_user_exists(name, profile, base, cred.user)
+    _step(steps, 'Slurm account', exists,
+          {True: f'{cred.user} exists', False: f"no Slurm account '{cred.user}'",
+           None: "can't check (no accounting on this cluster)"}[exists])
+    if exists is False:
+        return out
+
+    try:
+        r = requests.get(f'{client.base}/partitions', headers=client.headers(), **kw)
+        parts = [p.get('name') for p in read_json(r, profile.api_version).get('partitions', [])]
+        out['partitions'] = parts
+        _step(steps, 'Partitions', bool(parts), ', '.join(parts) or 'none visible')
+    except Exception as e:
+        _step(steps, 'Partitions', None, explain(e))
+
+    out['ok'] = all(s['ok'] is not False for s in steps)
+    return out

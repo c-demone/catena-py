@@ -1,7 +1,7 @@
 # SPDX-FileCopyrightText: 2022-2026 Chris Demone
 # SPDX-License-Identifier: Apache-2.0
 """Request bodies of the catena HTTP API."""
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Optional, Union
 
 from pydantic import BaseModel, Field
 
@@ -34,3 +34,31 @@ class SessionIn(BaseModel):
     account: Optional[str] = None
 
 
+
+
+class ClusterIn(BaseModel):
+    """A cluster profile as the Clusters page sends it. Only `api_host` is required;
+    everything else has catena's defaults (see Clusters & credentials)."""
+    name: Optional[str] = None            # in the body for POST /clusters and /clusters/test
+    api_host: str
+    api_port: Optional[str] = None
+    api_proto: Optional[str] = None
+    api_version: Optional[str] = None
+    auth: Optional[str] = None            # scontrol | token | oidc
+    user: Optional[str] = None
+    oidc_user_claim: Optional[str] = None
+    identity: Optional[str] = None        # shared | impersonate | per_user
+    verify_user: Optional[str] = None     # auto | always | never
+    token_lifespan: Optional[int] = None
+    tls_verify: Optional[Union[bool, str]] = None
+    ssh_tunnel: Optional[str] = None
+    ssh_files: Optional[str] = None
+    work_dir: Optional[str] = None
+    log_dir: Optional[str] = None
+
+    def fields(self) -> Dict[str, Any]:
+        return {k: v for k, v in self.model_dump().items() if k != 'name' and v is not None}
+
+
+class TokenIn(BaseModel):
+    token: str

@@ -44,7 +44,7 @@ from ..store import open_store
 API = '/api/v1'
 
 
-from .schemas import GraphIn, ManifestIn, RunIn, SessionIn  # noqa: E402
+from .schemas import ClusterIn, GraphIn, ManifestIn, RunIn, SessionIn, TokenIn  # noqa: E402
 
 
 # ---------- helpers ----------
@@ -300,20 +300,115 @@ def create_app(token: Optional[str] = None, poll: float = 5.0,
 
     @app.get(f'{API}/clusters', tags=['clusters'], dependencies=secured)
     def clusters(config: Optional[str] = None):
+        """Every cluster profile, with whether a sign-in is stored for it."""
         _no_config_override(config)
-        from ..models import CatenaConfig
-        conf = CatenaConfig.read(config)
-        out = []
-        for name in conf.cluster_profiles():
-            p = conf.get_profile(name)
-            out.append({'name': name, 'backend': getattr(p, 'backend', 'slurm'),
-                        'api_host': getattr(p, 'api_host', None),
-                        'api_version': getattr(p, 'api_version', None),
-                        'auth': getattr(p, 'auth', None),
-                        'identity': getattr(p, 'identity', None) or 'shared',
-                        'remote': bool(getattr(p, 'work_dir', None)),
-                        'work_dir': getattr(p, 'work_dir', None)})
-        return out
+        from ..clusters import list_clusters
+        return list_clusters(config or app.state.config)
+
+    def _admin_only():
+        p = current()
+        if p is not None and not p.is_admin:
+            raise HTTPException(403, 'only admins change the clusters of this server')
+
+    def _conf_path():
+        return app.state.config
+
+    @app.post(f'{API}/clusters', tags=['clusters'], dependencies=secured, status_code=201)
+    def add_cluster(body: ClusterIn):
+        """Add a cluster profile to this server's configuration."""
+        from ..clusters import ClusterError, save_cluster
+        _admin_only()
+        if not body.name:
+            raise HTTPException(422, 'give the cluster a name')
+        try:
+            saved = save_cluster(body.name, body.fields(), _conf_path(), create=True)
+        except ClusterError as e:
+            raise HTTPException(409 if 'already' in str(e) else 422, str(e))
+        return {'name': body.name, **saved}
+
+    @app.put(f'{API}/clusters/{{name}}', tags=['clusters'], dependencies=secured)
+    def replace_cluster(name: str, body: ClusterIn):
+        """Replace a cluster profile (or add it under this name)."""
+        from ..clusters import ClusterError, save_cluster
+        _admin_only()
+        try:
+            return {'name': name, **save_cluster(name, body.fields(), _conf_path())}
+        except ClusterError as e:
+            raise HTTPException(422, str(e))
+
+    @app.delete(f'{API}/clusters/{{name}}', tags=['clusters'], dependencies=secured,
+                status_code=204)
+    def remove_cluster(name: str):
+        """Remove a cluster profile and the token stored for it."""
+        from ..clusters import delete_cluster
+        _admin_only()
+        if not delete_cluster(name, _conf_path()):
+            raise HTTPException(404, f"no cluster '{name}'")
+
+    @app.post(f'{API}/clusters/test', tags=['clusters'], dependencies=secured)
+    def test_new_cluster(body: ClusterIn):
+        """Test a cluster before saving it: sign-in, slurmrestd, API version,
+        controller, Slurm account, partitions."""
+        from ..clusters import ClusterError, test_cluster, validate
+        from ..models.config import SlurmCluster
+        try:
+            profile = SlurmCluster(**{k: v for k, v in validate(body.fields()).items()
+                                      if k != 'backend'})
+        except ClusterError as e:
+            raise HTTPException(422, str(e))
+        return test_cluster(body.name or 'new-cluster', profile)
+
+    @app.post(f'{API}/clusters/{{name}}/test', tags=['clusters'], dependencies=secured)
+    def test_saved_cluster(name: str):
+        """The connection test for a saved cluster, step by step."""
+        from ..clusters import test_cluster
+        from ..lib.slurmrest import load_profile
+        conf = app.state.config
+        try:
+            profile = load_profile(f'{name}@{conf}' if conf else name)
+        except Exception as e:
+            raise HTTPException(404, str(e))
+        if profile is None:
+            raise HTTPException(404, f"no cluster '{name}'")
+        return test_cluster(name, profile)
+
+    def _token_target(name: str):
+        from ..lib.slurmrest import load_profile
+        conf = app.state.config
+        try:
+            profile = load_profile(f'{name}@{conf}' if conf else name)
+        except Exception as e:
+            raise HTTPException(404, str(e))
+        if profile is None:
+            raise HTTPException(404, f"no cluster '{name}'")
+        if current() is not None:
+            how = {'oidc': 'it uses your sign-in to this server',
+                   }.get(getattr(profile, 'auth', None))
+            if getattr(profile, 'identity', None) == 'per_user':
+                how = f'store your own token with PUT /api/v1/me/credentials/{name}'
+            raise HTTPException(409, f"'{name}' on this server: "
+                                     f"{how or 'its token is set by the administrators'}")
+        return profile
+
+    @app.put(f'{API}/clusters/{{name}}/token', tags=['clusters'], dependencies=secured)
+    def store_cluster_token(name: str, body: TokenIn):
+        """Keep a Slurm token (auth: token) or a sign-in token (auth: oidc) for a
+        cluster, in this computer's keychain. Desktop servers only."""
+        from ..clusters import store_token
+        from ..lib.credentials import CredentialError
+        _token_target(name)
+        try:
+            return store_token(name, body.token)
+        except CredentialError as e:
+            raise HTTPException(422, str(e))
+
+    @app.delete(f'{API}/clusters/{{name}}/token', tags=['clusters'], dependencies=secured,
+                status_code=204)
+    def forget_cluster_token(name: str):
+        from ..lib.credentials import keychain_delete
+        _token_target(name)
+        if not keychain_delete(name):
+            raise HTTPException(404, f"no token stored for '{name}'")
 
     @app.get(f'{API}/clusters/{{name}}/check', tags=['clusters'], dependencies=secured)
     def cluster_check(name: str, config: Optional[str] = None):

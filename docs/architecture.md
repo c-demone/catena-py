@@ -5,28 +5,8 @@ catena is one backend with several clients. **`catena serve` is the only piece t
 talks to Slurm**; the command line, the terminal monitor, the desktop and web app and the
 VS Code extension all talk to it, or use the same Python library it's built on.
 
-```mermaid
-flowchart LR
-  subgraph you [Your machine]
-    cli[catena CLI]
-    mon[catena monitor]
-    app[catena-app desktop]
-    vsc[VS Code extension]
-  end
-  web[catena-app in the browser]
-  subgraph backend [catena serve]
-    lib[catena library]
-    ent[catena-enterprise plug-in<br/>optional]
-  end
-  cli --> lib
-  mon --> lib
-  app -- HTTP API --> backend
-  vsc -- HTTP API --> backend
-  web -- HTTP API --> backend
-  backend -- slurmrestd, JWT --> slurm[(Slurm cluster)]
-  ent -.-> pg[(Postgres)]
-  ent -.-> idp[identity provider]
-```
+![Every client goes through catena serve; only it talks to Slurm](images/diagrams/system-light.svg#only-light)
+![Every client goes through catena serve; only it talks to Slurm](images/diagrams/system-dark.svg#only-dark)
 
 ## The pieces
 
@@ -35,8 +15,8 @@ flowchart LR
 | **catena** | [catena-py](https://github.com/c-demone/catena-py) (this site) | AGPL-3.0-only, or commercial | the Python library, the CLI, `catena monitor`, `catena serve`, Lux Local |
 | **TypeScript client** | `clients/typescript` in catena-py | Apache-2.0 | a typed client for the HTTP API, used by the apps |
 | **catena-enterprise** | private repository | commercial | a plug-in for `catena serve`: single sign-on, users and roles, an encrypted credential vault, Postgres ([Enterprise edition](enterprise.md)) |
-| **catena-app** | its own repository (coming) | desktop: Community; hosted for a team: Enterprise | the visual DAG editor, the job monitor and code-server, as a desktop app and a web app |
-| **canvas** | its own repository (coming), shared with Rubix | — | the themeable DAG canvas both apps draw with |
+| **catena-app** | [catena-app](https://github.com/c-demone/catena-app) (in development; [docs](app/index.md)) | desktop: Community; hosted for a team: Enterprise | the visual DAG editor, the job monitor and code-server, as a desktop app and a web app |
+| **canvas** | [canvas](https://github.com/c-demone/canvas) (`@c-demone/canvas` on npm), shared with Rubix | Apache-2.0 | the themeable graph canvas both apps draw with |
 | **Lux Fabric** | the Lux repository | separate product | the Rust data fabric, an optional backend for Lux ([Lux](lux.md)) |
 
 The enterprise plug-in changes nothing in catena itself. `catena serve` looks for
@@ -70,7 +50,7 @@ as their own Slurm user, and each sees their own runs. → [Enterprise edition](
 
 | What | How, today | From v0.9 |
 | --- | --- | --- |
-| catena | `pip install "catena[all] @ git+https://github.com/c-demone/catena-py@v0.6.1"` | `pip install "catena[all]"` from PyPI |
+| catena | `pip install "catena[all] @ git+https://github.com/c-demone/catena-py@v0.6.2"` | `pip install "catena[all]"` from PyPI |
 | catena-enterprise | the container image, built from its repository | an image in a private registry, for licensees |
 | catena-app | — (in development) | installers for macOS, Windows and Linux; the web app is served by an enterprise deployment |
 | TypeScript client | from `clients/typescript` | `npm install @c-demone/catena-client` |

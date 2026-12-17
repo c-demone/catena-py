@@ -1,9 +1,9 @@
 # catena — Roadmap
 
-> **Current status:** v0.6.1 complete, in review (branch `v0.6.1`)
+> **Current status:** v0.6.2 complete, in review (branch `v0.6.2`); catena-app 0.1 next
 > **Next up:** v0.6.x — hands-on validation, demos and a docs pass, then v0.7.0; or the apps (VS Code extension, catena-app), which can start now
 > **Goal:** v1.0.0 — a stable backend that the catena UI and other tools build on
-> **Last updated:** 2026-12-16 (v0.6.1: Slurm account check; architecture and enterprise pages)
+> **Last updated:** 2026-12-17 (v0.6.2: what catena-app needs; docs home for catena-app)
 
 catena-py is the backend: everything the UI shows comes from here. A rule that runs
 through every release below: **all state, events, logs, metrics and data about a run
@@ -26,7 +26,8 @@ The UI (`catena-app`) and Lux (Rust) are separate projects with their own roadma
 | **v0.5.1** | Monitor graph view (DAG boxes, spinners) and btop-style resource graphs; fixes | ✅ Released |
 | **v0.5.2** | Patch: `catena serve` cleans up its discovery file; *Try it on your laptop*; Lux Local and Lux Fabric | ✅ Released |
 | **v0.6.0** | Enterprise server: multi-user plug-in points in catena (identity, run owners, pluggable store); `catena-enterprise` (commercial): OIDC sign-in, users and roles, credential vault, Postgres, container image | ✅ Released |
-| **v0.6.1** | Check a user's Slurm account before impersonating; docs: how the pieces fit together, enterprise edition | ✅ Done, in review |
+| **v0.6.1** | Check a user's Slurm account before impersonating; docs: how the pieces fit together, enterprise edition | ✅ Released |
+| **v0.6.2** | For catena-app: cluster API and connection test, `auth: oidc`, the frozen sidecar; catena-app docs | ✅ Done, in review |
 | **v0.6.x** | Hands-on validation of v0.2–v0.6, demos, docs pass; fixes as patches | ⏭ Next |
 | **v0.7.0** | Day-to-day operations: cancel a run, retry from the failed step, run one node with stored upstream outputs, local executor, timeouts and retries, Slurm job arrays | Planned |
 | **v0.8.0** | Lux backends: Lux Local built in (single site, no daemon), Lux Fabric (Rust) as an optional backend; code snapshots, output samples | Planned |
@@ -162,6 +163,13 @@ In catena-enterprise:
 - [x] Per-user Slurm tokens in a Fernet-encrypted vault, key rotation
 - [x] Postgres run store
 - [x] Container image, compose with Postgres and Keycloak, deployment guide
+
+## v0.6.2 — For catena-app ✅
+
+- [x] Cluster profiles managed over the API; the step-by-step connection test
+- [x] `auth: oidc` for clusters that trust the organisation's sign-in
+- [x] `catena serve --port 0 --ready-json`; a frozen catena per OS on every release
+- [x] catena-app's documentation lives on this site; diagrams in the design system's style
 
 ## v0.6.x — Validation, demos, docs
 

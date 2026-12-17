@@ -7,7 +7,7 @@ directly. It covers clusters, manifests, runs, the job monitor, live updates and
 code-server sessions.
 
 ```console
-$ pip install "catena[serve] @ git+https://github.com/c-demone/catena-py@v0.6.1"
+$ pip install "catena[serve] @ git+https://github.com/c-demone/catena-py@v0.6.2"
 $ catena serve
 ╭──────────────────────────────────────────────────────────────╮
 │ catena serve 0.5.0 on http://127.0.0.1:8765                  │
@@ -47,7 +47,10 @@ All under `/api/v1`.
 | **You** | `GET /me` | the signed-in user: name, Slurm user, roles |
 | | `GET /me/credentials` | clusters that need your own Slurm token, and whether one is stored |
 | | `PUT /me/credentials/{cluster}`, `DELETE …` | store (`{"token": "…"}`) or remove your token |
-| **Clusters** | `GET /clusters` | profiles from `~/.catena/conf.yml` (no secrets) |
+| **Clusters** | `GET /clusters` | profiles from `~/.catena/conf.yml` and whether a sign-in is stored (no secrets) |
+| | `POST /clusters`, `PUT` / `DELETE /clusters/{name}` | add, replace, remove a profile ([Clusters](clusters.md#managing-clusters-from-catena-app-or-the-api)); admins only on a team server |
+| | `POST /clusters/test`, `POST /clusters/{name}/test` | the step-by-step connection test, before or after saving |
+| | `PUT` / `DELETE /clusters/{name}/token` | keep or forget a cluster's token in the keychain |
 | | `GET /clusters/{name}/check` | credentials, controller, API versions (`catena check`) |
 | | `GET /clusters/{name}/partitions` | partitions, nodes, state, time limit |
 | | `GET /clusters/{name}/nodes` | every node's CPU load and memory now (`?partition=`) |
@@ -74,6 +77,20 @@ All under `/api/v1`.
 A manifest is given as `{"path": "/path/to/pipeline.yml"}` (a file on the machine
 running `catena serve`) or `{"yaml": "...", "base_dir": "/folder/with/scripts"}`.
 `cluster` uses another profile, like `--cluster` on the command line.
+
+## As catena-app's sidecar
+
+catena-app starts its own `catena serve` and needs to know when it's up and where:
+
+```console
+$ catena serve --port 0 --ready-json
+{"event": "ready", "url": "http://127.0.0.1:53817", "api": "http://127.0.0.1:53817/api/v1", "token": "…", "version": "0.6.2", "plugins": []}
+```
+
+`--port 0` takes any free port; `--ready-json` prints that one line on stdout once the
+server accepts connections, and sends logs to stderr only. The app's installers carry a
+frozen catena built for each OS (`catena-sidecar-<version>-<os>-<arch>` on every
+release), so users install nothing else.
 
 ## Multi-user servers
 

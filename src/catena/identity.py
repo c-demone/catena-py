@@ -43,6 +43,9 @@ class Principal:
     email: Optional[str] = None
     roles: FrozenSet[str] = frozenset()
     claims: Dict[str, Any] = field(default_factory=dict, compare=False, hash=False)
+    # the identity provider's access token the user signed in with, for clusters
+    # whose slurmrestd trusts the same provider (`auth: oidc`); never shown
+    token: Optional[str] = field(default=None, repr=False, compare=False, hash=False)
 
     @property
     def unix_name(self) -> str:

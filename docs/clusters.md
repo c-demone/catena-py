@@ -27,7 +27,8 @@ clusters:
 | `api_proto` | `http` | `http` or `https` |
 | `api_port` | `6820` | slurmrestd port |
 | `api_version` | `0.0.40` | REST API version; `catena check` lists the ones served |
-| `auth` | `scontrol` | how catena gets a token: `scontrol` or `token` (below) |
+| `auth` | `scontrol` | how catena gets a token: `scontrol`, `token` or `oidc` (below) |
+| `oidc_user_claim` | `preferred_username` | with `auth: oidc`: the sign-in token's claim holding the Slurm user (the part before `@`) |
 | `user` | the token's user | Slurm user name sent with the token |
 | `token_lifespan` | `7200` | seconds, for tokens catena asks `scontrol` for |
 | `tls_verify` | `true` | `true`, `false`, or a path to your site's CA bundle (`.pem`) |
@@ -88,8 +89,60 @@ claim) unless the profile sets `user`.
     `scontrol token` needs Slurm's JWT authentication (`AuthAltTypes=auth/jwt`),
     which slurmrestd needs anyway. Sites often limit token lifespans or let only
     administrators issue tokens for other users; ask yours how long a token may
-    live. Signing in through your organisation (OIDC) instead of pasting tokens is
-    planned.
+    live. To skip Slurm tokens altogether, see `auth: oidc` below.
+
+## `auth: oidc` — your organisation's sign-in
+
+If the cluster's slurmrestd trusts your organisation's identity provider, catena
+sends the token you signed in with straight to Slurm, and nobody manages Slurm
+tokens. Any OpenID Connect provider works: Microsoft Entra ID, Okta, Keycloak,
+Google, Auth0.
+
+```yaml
+clusters:
+  hpc:
+    api_host: slurm-rest.example.org
+    api_proto: https
+    api_port: '443'
+    auth: oidc
+    oidc_user_claim: preferred_username     # alice@example.org runs as alice
+    work_dir: /home/{user}/catena
+```
+
+- **The cluster side**, once, by its administrators: Slurm's JWT plug-in pointed at
+  the provider's public keys and told which claim is the user name
+  (`AuthAltParameters=jwks=/etc/slurm/jwks.json,userclaimfield=preferred_username` in
+  `slurm.conf` and `slurmdbd.conf`, with the provider's key set saved as
+  `jwks.json`; see Slurm's [JWT authentication](https://slurm.schedmd.com/jwt.html) page
+  for your version). Slurm then checks every token's signature itself.
+- **On your computer**, catena-app signs you in through the browser and gives the token
+  to catena (`PUT /api/v1/clusters/hpc/token`). Sign-in tokens last minutes to an hour;
+  the app renews them. Without the app, put one in `$CATENA_TOKEN_HPC`.
+- **On a team server**, each user's own sign-in to the server is used, so their jobs run
+  as their own Slurm account with no token stored anywhere.
+
+## Managing clusters from catena-app or the API
+
+catena-app's Clusters page adds, tests and removes profiles through `catena serve`, so
+you rarely edit `conf.yml` by hand. The same calls work from any program:
+
+| Call | Does |
+| --- | --- |
+| `GET /api/v1/clusters` | every profile, with whether a sign-in is stored and when it expires |
+| `POST /api/v1/clusters` | add one: `{"name": "lab", "api_host": "slurm.lab", "auth": "token", "work_dir": "/home/{user}/catena"}` |
+| `PUT` / `DELETE /api/v1/clusters/{name}` | replace or remove one (removing also forgets its token) |
+| `POST /api/v1/clusters/test` | test a profile before saving it |
+| `POST /api/v1/clusters/{name}/test` | test a saved one |
+| `PUT` / `DELETE /api/v1/clusters/{name}/token` | keep or forget its token in the keychain (`{"token": "…"}`) |
+
+The test runs step by step and stops at the first failure: **Sign-in** (which
+credential, which user, when it expires), **Reach slurmrestd**, **API version** (and
+the newest version it serves, if yours isn't), **Controller**, **Slurm account**
+(through accounting, when the cluster has it) and **Partitions**.
+
+Writing keeps your other profiles but rewrites the file, so comments in `conf.yml`
+are lost; the previous file is kept as `conf.yml.bak`. On a team server only admins
+change clusters, and users store their own tokens under `/me/credentials`.
 
 ## Running from outside the cluster
 

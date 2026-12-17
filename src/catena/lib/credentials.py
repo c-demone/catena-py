@@ -285,9 +285,63 @@ class VaultProvider(CredentialProvider):
         return self._fetch()
 
 
+class OidcProvider(TokenProvider):
+    """`auth: oidc`: the organisation's single sign-on token, sent to a slurmrestd
+    that trusts the same identity provider (Slurm auth/jwt with `jwks=` and
+    `userclaimfield=`). Slurm checks the token itself; no Slurm token is needed.
+
+    The token is the signed-in user's own (a multi-user catena serve), else one
+    the app stored for this cluster (`PUT /clusters/{name}/token`, the keychain)
+    or $CATENA_TOKEN_<PROFILE>. Sign-in tokens are short-lived: the app renews
+    them and stores the new one."""
+    kind = 'oidc'
+
+    def __init__(self, profile: str, user: Optional[str] = None,
+                 claim: str = 'preferred_username', principal=None):
+        super().__init__(profile, user)
+        self.claim = claim or 'preferred_username'
+        self.principal = principal
+
+    def _lookup(self) -> Tuple[Optional[str], str]:
+        if self.principal is not None and getattr(self.principal, 'token', None):
+            return self.principal.token, 'your sign-in'
+        name = env_name(self.profile)
+        if os.environ.get(name):
+            return os.environ[name], f'${name}'
+        token = keychain_get(self.profile)
+        return (token, 'keychain') if token else (None, '')
+
+    def _fetch(self) -> Credential:
+        token, source = self._lookup()
+        if not token:
+            raise CredentialError(
+                f"not signed in to '{self.profile}': sign in with your organisation "
+                f"account in catena-app, or set {env_name(self.profile)}")
+        claims = jwt_claims(token)
+        name = self.user or claims.get(self.claim) or claims.get('sub')
+        if not name:
+            raise CredentialError(f"the sign-in token for '{self.profile}' has no "
+                                  f"'{self.claim}' claim (set oidc_user_claim)")
+        exp = claims.get('exp')
+        cred = Credential(user=str(name).split('@')[0], token=token,
+                          expires_at=float(exp) if exp else None, source=source)
+        if cred.expires_at is not None and time.time() >= cred.expires_at:
+            raise CredentialError(f"your sign-in for '{self.profile}' has expired: "
+                                  f"sign in again")
+        return cred
+
+    def credential(self) -> Credential:
+        # sign-in tokens are replaced often: always look again
+        return self._fetch()
+
+    def describe(self) -> str:
+        return 'organisation sign-in (OIDC)'
+
+
 PROVIDERS: Dict[str, Callable[..., CredentialProvider]] = {
     'scontrol': ScontrolProvider,
     'token': TokenProvider,
+    'oidc': OidcProvider,
 }
 
 _shared: Dict[Tuple, CredentialProvider] = {}
@@ -302,6 +356,11 @@ def provider_for(profile_name: str, profile) -> CredentialProvider:
     from ..identity import current
     principal = current()
     mode = getattr(profile, 'identity', None) or 'shared'
+    if getattr(profile, 'auth', None) == 'oidc':
+        # each user's own sign-in: never shared, never impersonated
+        return OidcProvider(profile_name, user=getattr(profile, 'user', None),
+                            claim=getattr(profile, 'oidc_user_claim', None),
+                            principal=principal)
     if principal is not None and mode == 'per_user':
         return VaultProvider(profile_name, principal)
     base = _shared_provider(profile_name, profile)

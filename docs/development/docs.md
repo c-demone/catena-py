@@ -3,6 +3,10 @@
 
 This site is built with [MkDocs](https://www.mkdocs.org/) and the [Material](https://squidfunk.github.io/mkdocs-material/) theme, and published to GitHub Pages at <https://c-demone.github.io/catena-py/>.
 
+One site for everything: catena, the HTTP API, the enterprise edition and catena-app
+are all documented here, in catena-py's `docs/`. The other repositories (catena-app,
+catena-enterprise, canvas) keep a README that links here, plus their own developer notes.
+
 ## Install the tools
 
 Use a separate virtual environment for the docs:
@@ -128,3 +132,15 @@ Add `#only-light` / `#only-dark` to an image URL to show it in one colour scheme
 <img src="img/catena-logo.svg#only-light">
 <img src="img/catena-logo-dark.svg#only-dark">
 ```
+
+## Diagrams
+
+Two kinds, both in the Catena Design System's colours:
+
+- **Hand-drawn SVGs** for the diagrams that explain how catena works
+  (`docs/images/diagrams/`). They are generated, in a light and a dark version, by
+  `scripts/diagrams.py`: edit the drawing there and run it, then embed both versions:
+  `![…](images/diagrams/system-light.svg#only-light)` and the same with `-dark` and
+  `#only-dark`.
+- **Mermaid** for small, quick diagrams in a page (a pipeline's shape, a sequence).
+  `docs/css/catena.css` gives them the design system's colours and type.

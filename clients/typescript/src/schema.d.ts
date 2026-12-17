@@ -106,11 +106,105 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Clusters */
+        /**
+         * Clusters
+         * @description Every cluster profile, with whether a sign-in is stored for it.
+         */
         get: operations["clusters_api_v1_clusters_get"];
         put?: never;
-        post?: never;
+        /**
+         * Add Cluster
+         * @description Add a cluster profile to this server's configuration.
+         */
+        post: operations["add_cluster_api_v1_clusters_post"];
         delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/clusters/{name}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Replace Cluster
+         * @description Replace a cluster profile (or add it under this name).
+         */
+        put: operations["replace_cluster_api_v1_clusters__name__put"];
+        post?: never;
+        /**
+         * Remove Cluster
+         * @description Remove a cluster profile and the token stored for it.
+         */
+        delete: operations["remove_cluster_api_v1_clusters__name__delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/clusters/test": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Test New Cluster
+         * @description Test a cluster before saving it: sign-in, slurmrestd, API version,
+         *     controller, Slurm account, partitions.
+         */
+        post: operations["test_new_cluster_api_v1_clusters_test_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/clusters/{name}/test": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Test Saved Cluster
+         * @description The connection test for a saved cluster, step by step.
+         */
+        post: operations["test_saved_cluster_api_v1_clusters__name__test_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/clusters/{name}/token": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Store Cluster Token
+         * @description Keep a Slurm token (auth: token) or a sign-in token (auth: oidc) for a
+         *     cluster, in this computer's keychain. Desktop servers only.
+         */
+        put: operations["store_cluster_token_api_v1_clusters__name__token_put"];
+        post?: never;
+        /** Forget Cluster Token */
+        delete: operations["forget_cluster_token_api_v1_clusters__name__token_delete"];
         options?: never;
         head?: never;
         patch?: never;
@@ -522,6 +616,45 @@ export interface components {
             /** Token */
             token: string;
         };
+        /**
+         * ClusterIn
+         * @description A cluster profile as the Clusters page sends it. Only `api_host` is required;
+         *     everything else has catena's defaults (see Clusters & credentials).
+         */
+        ClusterIn: {
+            /** Name */
+            name?: string | null;
+            /** Api Host */
+            api_host: string;
+            /** Api Port */
+            api_port?: string | null;
+            /** Api Proto */
+            api_proto?: string | null;
+            /** Api Version */
+            api_version?: string | null;
+            /** Auth */
+            auth?: string | null;
+            /** User */
+            user?: string | null;
+            /** Oidc User Claim */
+            oidc_user_claim?: string | null;
+            /** Identity */
+            identity?: string | null;
+            /** Verify User */
+            verify_user?: string | null;
+            /** Token Lifespan */
+            token_lifespan?: number | null;
+            /** Tls Verify */
+            tls_verify?: boolean | string | null;
+            /** Ssh Tunnel */
+            ssh_tunnel?: string | null;
+            /** Ssh Files */
+            ssh_files?: string | null;
+            /** Work Dir */
+            work_dir?: string | null;
+            /** Log Dir */
+            log_dir?: string | null;
+        };
         /** GraphIn */
         GraphIn: {
             /** Graph */
@@ -610,6 +743,11 @@ export interface components {
             modules: string[];
             /** Account */
             account?: string | null;
+        };
+        /** TokenIn */
+        TokenIn: {
+            /** Token */
+            token: string;
         };
         /** ValidationError */
         ValidationError: {
@@ -794,6 +932,231 @@ export interface operations {
                 content: {
                     "application/json": unknown;
                 };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    add_cluster_api_v1_clusters_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ClusterIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    replace_cluster_api_v1_clusters__name__put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                name: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ClusterIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    remove_cluster_api_v1_clusters__name__delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                name: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    test_new_cluster_api_v1_clusters_test_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ClusterIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    test_saved_cluster_api_v1_clusters__name__test_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                name: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    store_cluster_token_api_v1_clusters__name__token_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                name: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TokenIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    forget_cluster_token_api_v1_clusters__name__token_delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                name: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             /** @description Validation Error */
             422: {

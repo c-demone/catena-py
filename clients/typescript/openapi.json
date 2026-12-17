@@ -3,7 +3,7 @@
  "info": {
   "title": "catena",
   "description": "HTTP API of catena: pipelines, runs and the job monitor.",
-  "version": "0.6.1"
+  "version": "0.6.2"
  },
  "paths": {
   "/api/v1/health": {
@@ -169,6 +169,7 @@
      "clusters"
     ],
     "summary": "Clusters",
+    "description": "Every cluster profile, with whether a sign-in is stored for it.",
     "operationId": "clusters_api_v1_clusters_get",
     "parameters": [
      {
@@ -196,6 +197,294 @@
         "schema": {}
        }
       }
+     },
+     "422": {
+      "description": "Validation Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      }
+     }
+    }
+   },
+   "post": {
+    "tags": [
+     "clusters"
+    ],
+    "summary": "Add Cluster",
+    "description": "Add a cluster profile to this server's configuration.",
+    "operationId": "add_cluster_api_v1_clusters_post",
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/ClusterIn"
+       }
+      }
+     }
+    },
+    "responses": {
+     "201": {
+      "description": "Successful Response",
+      "content": {
+       "application/json": {
+        "schema": {}
+       }
+      }
+     },
+     "422": {
+      "description": "Validation Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "/api/v1/clusters/{name}": {
+   "put": {
+    "tags": [
+     "clusters"
+    ],
+    "summary": "Replace Cluster",
+    "description": "Replace a cluster profile (or add it under this name).",
+    "operationId": "replace_cluster_api_v1_clusters__name__put",
+    "parameters": [
+     {
+      "name": "name",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string",
+       "title": "Name"
+      }
+     }
+    ],
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/ClusterIn"
+       }
+      }
+     }
+    },
+    "responses": {
+     "200": {
+      "description": "Successful Response",
+      "content": {
+       "application/json": {
+        "schema": {}
+       }
+      }
+     },
+     "422": {
+      "description": "Validation Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      }
+     }
+    }
+   },
+   "delete": {
+    "tags": [
+     "clusters"
+    ],
+    "summary": "Remove Cluster",
+    "description": "Remove a cluster profile and the token stored for it.",
+    "operationId": "remove_cluster_api_v1_clusters__name__delete",
+    "parameters": [
+     {
+      "name": "name",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string",
+       "title": "Name"
+      }
+     }
+    ],
+    "responses": {
+     "204": {
+      "description": "Successful Response"
+     },
+     "422": {
+      "description": "Validation Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "/api/v1/clusters/test": {
+   "post": {
+    "tags": [
+     "clusters"
+    ],
+    "summary": "Test New Cluster",
+    "description": "Test a cluster before saving it: sign-in, slurmrestd, API version,\ncontroller, Slurm account, partitions.",
+    "operationId": "test_new_cluster_api_v1_clusters_test_post",
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/ClusterIn"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "200": {
+      "description": "Successful Response",
+      "content": {
+       "application/json": {
+        "schema": {}
+       }
+      }
+     },
+     "422": {
+      "description": "Validation Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "/api/v1/clusters/{name}/test": {
+   "post": {
+    "tags": [
+     "clusters"
+    ],
+    "summary": "Test Saved Cluster",
+    "description": "The connection test for a saved cluster, step by step.",
+    "operationId": "test_saved_cluster_api_v1_clusters__name__test_post",
+    "parameters": [
+     {
+      "name": "name",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string",
+       "title": "Name"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "Successful Response",
+      "content": {
+       "application/json": {
+        "schema": {}
+       }
+      }
+     },
+     "422": {
+      "description": "Validation Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "/api/v1/clusters/{name}/token": {
+   "put": {
+    "tags": [
+     "clusters"
+    ],
+    "summary": "Store Cluster Token",
+    "description": "Keep a Slurm token (auth: token) or a sign-in token (auth: oidc) for a\ncluster, in this computer's keychain. Desktop servers only.",
+    "operationId": "store_cluster_token_api_v1_clusters__name__token_put",
+    "parameters": [
+     {
+      "name": "name",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string",
+       "title": "Name"
+      }
+     }
+    ],
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/TokenIn"
+       }
+      }
+     }
+    },
+    "responses": {
+     "200": {
+      "description": "Successful Response",
+      "content": {
+       "application/json": {
+        "schema": {}
+       }
+      }
+     },
+     "422": {
+      "description": "Validation Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      }
+     }
+    }
+   },
+   "delete": {
+    "tags": [
+     "clusters"
+    ],
+    "summary": "Forget Cluster Token",
+    "operationId": "forget_cluster_token_api_v1_clusters__name__token_delete",
+    "parameters": [
+     {
+      "name": "name",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string",
+       "title": "Name"
+      }
+     }
+    ],
+    "responses": {
+     "204": {
+      "description": "Successful Response"
      },
      "422": {
       "description": "Validation Error",
@@ -1452,6 +1741,188 @@
     ],
     "title": "Body_store_credential_api_v1_me_credentials__cluster__put"
    },
+   "ClusterIn": {
+    "properties": {
+     "name": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Name"
+     },
+     "api_host": {
+      "type": "string",
+      "title": "Api Host"
+     },
+     "api_port": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Api Port"
+     },
+     "api_proto": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Api Proto"
+     },
+     "api_version": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Api Version"
+     },
+     "auth": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Auth"
+     },
+     "user": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "User"
+     },
+     "oidc_user_claim": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Oidc User Claim"
+     },
+     "identity": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Identity"
+     },
+     "verify_user": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Verify User"
+     },
+     "token_lifespan": {
+      "anyOf": [
+       {
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Token Lifespan"
+     },
+     "tls_verify": {
+      "anyOf": [
+       {
+        "type": "boolean"
+       },
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Tls Verify"
+     },
+     "ssh_tunnel": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Ssh Tunnel"
+     },
+     "ssh_files": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Ssh Files"
+     },
+     "work_dir": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Work Dir"
+     },
+     "log_dir": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Log Dir"
+     }
+    },
+    "type": "object",
+    "required": [
+     "api_host"
+    ],
+    "title": "ClusterIn",
+    "description": "A cluster profile as the Clusters page sends it. Only `api_host` is required;\neverything else has catena's defaults (see Clusters & credentials)."
+   },
    "GraphIn": {
     "properties": {
      "graph": {
@@ -1686,6 +2157,19 @@
      "cluster"
     ],
     "title": "SessionIn"
+   },
+   "TokenIn": {
+    "properties": {
+     "token": {
+      "type": "string",
+      "title": "Token"
+     }
+    },
+    "type": "object",
+    "required": [
+     "token"
+    ],
+    "title": "TokenIn"
    },
    "ValidationError": {
     "properties": {

@@ -132,3 +132,41 @@
 .md-typeset .mermaid .node rect,
 .md-typeset .mermaid .node polygon,
 .md-typeset .mermaid .node path { stroke: var(--catena-cyan) !important; }
+
+/* ---------- Mermaid diagrams in the Catena Design System's colours ---------- */
+:root, [data-md-color-scheme="default"] {
+  --md-mermaid-font-family: Inter, -apple-system, "Segoe UI", sans-serif;
+  --md-mermaid-edge-color: #213c5e;
+  --md-mermaid-node-bg-color: #ffffff;
+  --md-mermaid-node-fg-color: #0f1622;
+  --md-mermaid-label-bg-color: #f7f8fa;
+  --md-mermaid-label-fg-color: #4e5d6e;
+  --md-mermaid-sequence-actor-bg-color: #ffffff;
+  --md-mermaid-sequence-actor-fg-color: #0f1622;
+  --md-mermaid-sequence-actor-border-color: #213c5e;
+  --md-mermaid-sequence-actor-line-color: #d0d8e4;
+  --md-mermaid-sequence-message-fg-color: #0f1622;
+  --md-mermaid-sequence-message-line-color: #213c5e;
+  --md-mermaid-sequence-note-bg-color: #eef1f5;
+  --md-mermaid-sequence-note-border-color: #d0d8e4;
+}
+[data-md-color-scheme="slate"] {
+  --md-mermaid-edge-color: #3b6496;
+  --md-mermaid-node-bg-color: #10141b;
+  --md-mermaid-node-fg-color: #e6eaf0;
+  --md-mermaid-label-bg-color: #0a0c10;
+  --md-mermaid-label-fg-color: #8a9aab;
+  --md-mermaid-sequence-actor-bg-color: #10141b;
+  --md-mermaid-sequence-actor-fg-color: #e6eaf0;
+  --md-mermaid-sequence-actor-border-color: #3b6496;
+  --md-mermaid-sequence-actor-line-color: #2a3340;
+  --md-mermaid-sequence-message-fg-color: #e6eaf0;
+  --md-mermaid-sequence-message-line-color: #3b6496;
+  --md-mermaid-sequence-note-bg-color: #0a0c10;
+  --md-mermaid-sequence-note-border-color: #2a3340;
+}
+.mermaid .node rect, .mermaid .node polygon, .mermaid .node path { stroke-width: 1.25px; rx: 8px; ry: 8px; }
+.mermaid .cluster rect { rx: 10px; ry: 10px; }
+
+/* hand-drawn diagrams (scripts/diagrams.py): full column width */
+img[src*="images/diagrams/"] { width: 100%; height: auto; }

@@ -174,7 +174,7 @@ def test_serve_command_removes_discovery_file(tmp_path, monkeypatch):
     from catena.__main__ import main
     monkeypatch.setenv('CATENA_HOME', str(tmp_path))
     seen = {}
-    monkeypatch.setattr(uvicorn, 'run', lambda app, **kw: seen.update(
+    monkeypatch.setattr(uvicorn.Server, 'run', lambda self: seen.update(
         during=(tmp_path / 'serve.json').exists()))
     assert main(['serve', '--token', 't']) == 0
     assert seen == {'during': True} and not (tmp_path / 'serve.json').exists()

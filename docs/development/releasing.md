@@ -63,7 +63,8 @@ catena uses [semantic versioning](https://semver.org/): **major** for breaking c
 | --- | --- | --- |
 | `ci.yml` | every push to `main` or a `v*` branch, every PR | `pytest` on Python 3.10 / 3.12 / 3.13 / 3.14; builds the sdist and wheel and runs `catena version` from the wheel; starts the [test cluster](test-cluster.md) with Slurm 23.11 and 25.11 and runs the example pipeline on the cluster and from outside it |
 | `docs.yml` | PRs and pushes to `main` that touch the docs or code | `mkdocs build --strict`; on `main`, publishes to GitHub Pages (`gh-pages` branch) |
-| `release.yml` | a `v*` tag | runs `ci.yml`, checks the tag matches the version in `pyproject.toml` and `__init__.py`, builds the sdist and wheel with `SHA256SUMS.txt`, and creates the GitHub Release with that version's `CHANGELOG.md` section as notes. Tags with a suffix (`v1.1.0-rc.1`) become pre-releases |
+| `release.yml` | a `v*` tag | runs `ci.yml`, checks the tag matches the version in `pyproject.toml` and `__init__.py`, builds the sdist and wheel, runs `sidecar.yml`, and creates the GitHub Release with everything attached, `SHA256SUMS.txt` and that version's `CHANGELOG.md` section as notes. Tags with a suffix (`v1.1.0-rc.1`) become pre-releases |
+| `sidecar.yml` | from `release.yml`; PRs that change `packaging/` | the frozen catena that catena-app bundles (`packaging/sidecar/catena.spec`, PyInstaller), built on Linux x64, macOS arm64 and x64 and Windows x64, each started and called once by `packaging/sidecar/smoke.py` |
 
 So a release fails early if you forget to bump the version or write the changelog
 section. If it fails after the tag is pushed, fix it on `main`, delete the tag

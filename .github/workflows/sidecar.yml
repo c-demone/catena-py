@@ -1,0 +1,49 @@
+name: sidecar
+
+# The frozen catena that catena-app bundles (packaging/sidecar), built and
+# smoke-tested on each OS. Called by the release workflow, which attaches the
+# archives to the GitHub Release; also runs on PRs that change the packaging.
+on:
+  workflow_call:
+  workflow_dispatch:
+  pull_request:
+    paths: ["packaging/**", "pyproject.toml", ".github/workflows/sidecar.yml"]
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: ubuntu-latest, target: linux-x64 }
+          - { os: macos-15, target: darwin-arm64 }
+          - { os: macos-15-intel, target: darwin-x64 }
+          - { os: windows-latest, target: win-x64 }
+    runs-on: ${{ matrix.os }}
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Build
+        run: |
+          pip install ".[all]" pyinstaller
+          pyinstaller --noconfirm --clean packaging/sidecar/catena.spec
+      - name: Smoke test
+        run: |
+          exe=dist/catena/catena; [ -f "$exe.exe" ] && exe="$exe.exe"
+          python packaging/sidecar/smoke.py "$exe"
+      - name: Archive
+        run: |
+          version=$(sed -n 's/^__version__ = "\(.*\)"/\1/p' src/catena/__init__.py)
+          name="catena-sidecar-$version-${{ matrix.target }}"
+          cd dist
+          if [ "${{ runner.os }}" = "Windows" ]; then 7z a -tzip "../$name.zip" catena >/dev/null
+          else tar czf "../$name.tar.gz" catena; fi
+      - uses: actions/upload-artifact@v4
+        with:
+          name: sidecar-${{ matrix.target }}
+          path: catena-sidecar-*
