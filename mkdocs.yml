@@ -93,6 +93,7 @@ nav:
     - catena-app:
       - Overview: 'app/index.md'
       - Design: 'app/design.md'
+      - Roadmap: 'app/roadmap.md'
     - Examples:
       - 1 · Submit a Job with SlurmJob: 'examples/example1.md'
       - 2a · Job Manifests: 'examples/example2a.md'
