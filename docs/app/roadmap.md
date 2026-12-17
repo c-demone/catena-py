@@ -106,6 +106,8 @@ explorer and the pipeline strip are the app's.
 
 ## After 1.0
 
+- **v1.1, with catena 1.1:** quantum services on the Clusters page; a step that runs on a QPU in
+  the editor; the provider's job, shots and cost in the monitor
 - The assistant proposes changes for you to approve: a retry with more memory, a code fix
 - An authoring assistant that adds steps to the canvas and writes their scripts
 - Questions about Lux data in plain language, answered with a query and a chart
