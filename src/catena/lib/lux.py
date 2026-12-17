@@ -7,6 +7,9 @@ it only tells each task where its inputs and outputs live via env vars:
     LUX_ROOT, LUX_RUN, LUX_TASK
     LUX_IN_<NAME>  = <root>/<run>/<producer>/<output>
     LUX_OUT_<NAME> = <root>/<run>/<task>/<name>
+
+An input whose producer was not run this time (its outputs are reused from an
+earlier run) points into that run's folder instead.
 """
 import os
 import time
@@ -32,15 +35,25 @@ def parse_ref(ref: str):
     return task, output
 
 
+def run_folder(root: str, run_id: str) -> PurePosixPath:
+    """<root>/<run>, as a POSIX path (cluster paths are POSIX even on Windows)."""
+    return PurePosixPath(str(root).replace("\\", "/")) / run_id
+
+
 def task_env(root: str, run_id: str, task: str,
              inputs: Optional[Dict[str, str]],
-             outputs: Optional[Dict[str, dict]]) -> Dict[str, str]:
-    # cluster paths are POSIX even when catena runs on Windows
-    run_dir = PurePosixPath(str(root).replace("\\", "/")) / run_id
+             outputs: Optional[Dict[str, dict]],
+             sources: Optional[Dict[str, str]] = None) -> Dict[str, str]:
+    """
+    The Lux variables of one task. `sources` maps a producer that is not run this
+    time to the run folder (<root>/<run>) whose outputs are reused.
+    """
+    run_dir = run_folder(root, run_id)
     env = {"LUX_ROOT": str(root), "LUX_RUN": run_id, "LUX_TASK": task}
     for name, ref in (inputs or {}).items():
         producer, output = parse_ref(ref)
-        env[f"LUX_IN_{name.upper()}"] = str(run_dir / producer / output)
+        folder = PurePosixPath((sources or {}).get(producer) or run_dir)
+        env[f"LUX_IN_{name.upper()}"] = str(folder / producer / output)
     for name in (outputs or {}):
         env[f"LUX_OUT_{name.upper()}"] = str(run_dir / task / name)
     return env
@@ -61,6 +74,7 @@ EV_STARTED = ('"\\"host\\":\\"$(hostname)\\",\\"slurm_job_id\\":\\"${SLURM_JOB_I
 EV_EXIT = ('"\\"exit_code\\":$rc,\\"seconds\\":$(awk -v a="$catena_t0" -v b="$(date +%s.%N)" '
            '\'BEGIN{printf "%.3f", b-a}\')"')
 EV_RC = '"\\"exit_code\\":$rc"'
+ATTEMPT_FIELDS = '"\\"attempt\\":$catena_attempt,\\"exit_code\\":$rc"'
 EV_MISSING = '"\\"output\\":\\"$1\\""'
 EV_SEALED = ('"\\"output\\":\\"$1\\",\\"rows\\":$(sed -n \'s/.*"rows": *\\([0-9]*\\).*/\\1/p\' '
              '"$2/_lux.json" | head -1 | grep . || echo null),\\"bytes\\":$(du -sb "$2" '
@@ -111,7 +125,7 @@ SAMPLER_FUNCTION = r"""catena_sample() {
     done
 }"""
 
-SAMPLED_RUN = """"$task_script" &
+SAMPLED_RUN = """"${catena_cmd[@]}" &
 task_pid=$!
 catena_sample "$task_pid" &
 sampler_pid=$!
@@ -136,7 +150,9 @@ MODULE_INIT = (
 
 def wrap_script(script: str, task: str, outputs: Optional[Dict[str, dict]],
                 modules: Optional[List[str]] = None, login: bool = False,
-                exports: Optional[Dict[str, str]] = None, events: bool = False) -> str:
+                exports: Optional[Dict[str, str]] = None, events: bool = False,
+                retries: int = 0, retry_delay: Optional[int] = None,
+                timeout: Optional[int] = None) -> str:
     """
     Wrap a rendered job script (any language, with its own shebang) in a bash
     driver that runs on the compute node:
@@ -151,13 +167,17 @@ def wrap_script(script: str, task: str, outputs: Optional[Dict[str, dict]],
         unsealed; a declared output that is missing fails the job (exit 3),
         so afterok children never start on incomplete data
       * `events`: append what happens (started, modules_loaded, script_exited,
-        output_sealed, finished) as JSON lines to
+        attempt_failed, output_sealed, finished) as JSON lines to
         $LUX_ROOT/$LUX_RUN/_catena/events/$LUX_TASK.jsonl for the job monitor
+      * `timeout`: stop one attempt after this many seconds (exit 124)
+      * `retries`: run the script again, up to this many more times, when it
+        fails; the declared outputs of the failed attempt are removed first, and
+        the driver waits `retry_delay` seconds (default 30) between attempts
 
     With none of these the script is returned unchanged. Sealing uses the
     `lux` binary if it is on PATH, else `python3 -m lux`.
     """
-    if not (outputs or modules or login or exports or events):
+    if not (outputs or modules or login or exports or events or retries or timeout):
         return script
 
     marker = f"CATENA_SCRIPT_{uuid.uuid4().hex}"
@@ -192,16 +212,40 @@ fi
 module load {names} || {{ echo "catena: module load failed: {' '.join(modules)}" >&2; {ev('modules_failed', _jfield('modules', ' '.join(modules)))}; exit 4; }}
 {ev('modules_loaded', _jfield('modules', ' '.join(modules)))}""")
 
+    command = (f'catena_cmd=(timeout --kill-after=30 {int(timeout)} "$task_script")'
+               if timeout else 'catena_cmd=("$task_script")')
+    run_task = run_task.replace('"$task_script"\nrc=$?', '"${catena_cmd[@]}"\nrc=$?')
+    attempt = f"""catena_t0="$(date +%s.%N)"
+{run_task}
+{ev_exit}"""
+    if retries:
+        clear = "\n    ".join(f'rm -rf "$LUX_OUT_{name.upper()}"' for name in (outputs or {})) or ':'
+        attempt = f"""catena_attempt=1
+while :; do
+catena_t0="$(date +%s.%N)"
+{run_task}
+{ev_exit}
+[ $rc -eq 0 ] && break
+[ $catena_attempt -gt {int(retries)} ] && break
+echo "catena: attempt $catena_attempt of {int(retries) + 1} failed (exit $rc)$([ $rc -eq 124 ] && echo ', timed out'); retrying in {30 if retry_delay is None else int(retry_delay)}s" >&2
+{ev('attempt_failed', ATTEMPT_FIELDS)}
+{clear}
+sleep {30 if retry_delay is None else int(retry_delay)}
+catena_attempt=$((catena_attempt + 1))
+done"""
+    elif timeout:
+        attempt += f"""
+[ $rc -eq 124 ] && echo "catena: '{task}' timed out after {int(timeout)}s" >&2"""
+
     parts.append(f"""task_script="$(mktemp "${{TMPDIR:-/tmp}}/catena-{task}-XXXXXX")"
 trap 'rm -f "$task_script"' EXIT
 cat > "$task_script" <<'{marker}'
 {script.rstrip()}
 {marker}
 chmod +x "$task_script"
+{command}
 
-catena_t0="$(date +%s.%N)"
-{run_task}
-{ev_exit}""")
+{attempt}""")
 
     if not outputs:
         parts.append(ev('finished', '"\\"exit_code\\":$rc"'))

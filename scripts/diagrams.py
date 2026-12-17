@@ -182,8 +182,178 @@ def app(t) -> Svg:
     return s
 
 
+def label(s: Svg, x, y, text, anchor='middle'):
+    s.text(x, y, text, size=11.5, muted=True, anchor=anchor)
+
+
+def pipeline(t) -> Svg:
+    s = Svg(760, 252, 'Each task runs in its own language; outputs go to the tasks that read them', t)
+    s.title('Each task runs in its own language; outputs go to the tasks that read them')
+    s.box(40, 100, 160, 72, 'clean', ['Python'], center=True)
+    s.box(300, 60, 160, 72, 'model', ['R'], center=True)
+    s.box(560, 128, 160, 72, 'report', ['bash'], center=True, accent=True)
+    s.arrow('M200 120H248V96H298')
+    label(s, 252, 86, 'rates')
+    s.arrow('M200 152H240V184H558')
+    label(s, 400, 176, 'rates')
+    s.arrow('M460 96H520V148H558')
+    label(s, 532, 88, 'fit')
+    label(s, 380, 232, 'An arrow is a Lux output: the reader starts only after the writer succeeds.')
+    return s
+
+
+def lux_handoff(t) -> Svg:
+    s = Svg(760, 236, 'A task writes an output; the next task reads it from the shared filesystem', t)
+    s.title('A task writes an output; the next task reads it from the shared filesystem')
+    s.box(24, 76, 176, 88, 'clean · Python', ['lux.put_table(', "  'rates', table)"])
+    s.box(272, 64, 216, 112, 'shared filesystem', ['lux_root/run_id/clean/rates/',
+                                                   '  _lux.json', '  part-0.parquet'],
+          accent=True)
+    s.box(560, 76, 176, 88, 'model · R', ['arrow::open_dataset(', '  Sys.getenv(...))'])
+    s.arrow('M200 120H270')
+    label(s, 236, 54, 'LUX_OUT_RATES')
+    s.arrow('M488 120H558')
+    label(s, 524, 54, 'LUX_IN_RATES')
+    for x in (236, 524):                    # leader from the label to its arrow
+        s.parts.append(f'<line x1="{x}" x2="{x}" y1="60" y2="116" stroke="{t["border"]}"/>')
+    label(s, 380, 214, 'Arrow and Parquet: any language with an Arrow library reads it, no glue code.')
+    return s
+
+
+def remote(t) -> Svg:
+    s = Svg(760, 300, 'From your machine, catena reaches the cluster only through slurmrestd', t)
+    s.title('From your machine, catena reaches the cluster only through slurmrestd')
+    s.box(24, 72, 200, 104, 'Your machine', ['catena CLI or catena-app;', 'manifests and scripts;',
+                                             'token in the keychain'], accent=True)
+    s.box(272, 56, 464, 216, '', band=True)
+    s.text(288, 80, 'Cluster', weight=600)
+    s.box(288, 96, 136, 64, 'slurmrestd', ['HTTPS, JWT'], center=True)
+    s.box(448, 96, 120, 64, 'slurmctld', ['scheduler'], center=True)
+    s.box(592, 96, 128, 64, 'compute nodes', ['jobs run', 'in work_dir'], center=True)
+    s.box(288, 192, 136, 64, 'login node', ['ssh only'], center=True)
+    s.arrow('M224 112H286')
+    label(s, 248, 92, 'HTTPS')
+    label(s, 248, 106, '+ token')
+    s.arrow('M424 128H446')
+    s.arrow('M568 128H590')
+    s.arrow('M224 160V224H286', dashed=True)
+    label(s, 120, 228, 'or an ssh tunnel')
+    s.arrow('M356 192V162', dashed=True)
+    return s
+
+
+def dependencies(t) -> Svg:
+    s = Svg(760, 236, 'afterok waits for success; afterany runs whatever happened', t)
+    s.title('afterok waits for success; afterany runs whatever happened')
+    s.box(40, 72, 160, 64, 'extract', ['job 100'], center=True)
+    s.box(300, 72, 160, 64, 'load', ['job 101'], center=True)
+    s.box(560, 140, 160, 64, 'cleanup', ['job 102'], center=True, accent=True)
+    s.arrow('M200 104H298')
+    label(s, 249, 94, 'afterok')
+    s.arrow('M120 136V172H558', dashed=True)
+    label(s, 330, 164, 'afterany')
+    s.arrow('M460 104H520V156H558', dashed=True)
+    label(s, 532, 94, 'afterany')
+    return s
+
+
+def signin(t) -> Svg:
+    s = Svg(760, 484, 'A team server checks every sign-in and submits as the real Slurm user', t)
+    s.title('A team server checks every sign-in and submits as the real Slurm user')
+    cols = {'U': 96, 'I': 288, 'S': 480, 'R': 672}
+    names = {'U': 'catena-app', 'I': 'Identity provider', 'S': 'catena serve', 'R': 'slurmrestd'}
+    for k, x in cols.items():
+        s.box(x - 80, 56, 160, 44, names[k], center=True, accent=(k == 'S'))
+        s.parts.append(f'<line x1="{x}" x2="{x}" y1="100" y2="464" stroke="{t["border"]}" '
+                       f'stroke-dasharray="4 3"/>')
+    steps = [('U', 'I', 'sign in (code + PKCE)', False), ('I', 'U', 'access token', True),
+             ('U', 'S', 'POST /runs, Bearer token', False), ('S', 'I', 'signing keys (cached)', False),
+             ('S', 'S', 'validate: alice is Slurm user asmith', False),
+             ('S', 'R', 'check account asmith exists', False),
+             ('S', 'R', 'submit jobs as asmith', False), ('S', 'U', 'run, owned by alice', True)]
+    y = 136
+    for a, b, text, back in steps:
+        if a == b:
+            x = cols[a]
+            s.arrow(f'M{x} {y - 6}H{x + 36}V{y + 14}H{x + 2}')
+            label(s, x + 44, y + 8, text, anchor='start')
+        else:
+            x1, x2 = cols[a], cols[b]
+            d = 1 if x2 > x1 else -1
+            s.arrow(f'M{x1 + 4 * d} {y}H{x2 - 6 * d}', dashed=back)
+            label(s, (x1 + x2) / 2, y - 8, text)
+        y += 42
+    return s
+
+
+def test_cluster(t) -> Svg:
+    s = Svg(760, 296, 'The test cluster is one container: a full Slurm with slurmrestd', t)
+    s.title('The test cluster is one container: a full Slurm with slurmrestd')
+    s.box(24, 196, 160, 64, 'repo on the host', ['mounted at /data'], center=True)
+    s.box(208, 56, 528, 220, '', band=True)
+    s.text(224, 80, 'catena-slurm container', weight=600)
+    s.box(224, 196, 152, 64, 'catena CLI', ["user 'catena'"], center=True, accent=True)
+    s.box(224, 96, 152, 64, 'slurmrestd', [':6820, JWT'], center=True)
+    s.box(400, 96, 136, 64, 'slurmctld', ['scheduler'], center=True)
+    s.box(560, 96, 160, 64, 'slurmd', ["node 'slurm'"], center=True)
+    s.box(560, 196, 160, 64, 'job output', ['~/lux/<run>/...'], center=True)
+    s.arrow('M184 228H222')
+    s.arrow('M300 196V162')
+    label(s, 308, 184, 'HTTP', anchor='start')
+    s.arrow('M376 128H398')
+    s.arrow('M536 128H558')
+    s.arrow('M640 160V194')
+    return s
+
+
+def internals(t) -> Svg:
+    steps = [('catena run manifest.yml', '__main__.py'),
+             ('Manifest.load()', 'YAML → JobManifest → definitions; --only / --from-run'),
+             ('TaskDAG', 'validate references, outputs and cycles'),
+             ('Manifest.build_jobs()', 'one SlurmJob per job that runs; reused jobs left out'),
+             ('JobScript and lux.wrap_script', 'render the script; add the driver (modules, retries, Lux)'),
+             ('Jobs.submit()', 'topological order'),
+             ('SlurmJob.submit()', '--dependency from parent ids; POST job/submit'),
+             ('Manifest.save_run()', 'run store: ~/.catena/catena.db'),
+             ('Run.refresh()', 'poll states; cancel and mark SKIPPED after a failed parent')]
+    s = Svg(760, 92 + 64 * len(steps), 'What happens between `catena run` and Slurm', t)
+    s.title('What happens between `catena run` and Slurm')
+    for i, (name, line) in enumerate(steps):
+        y = 56 + 64 * i
+        s.box(120, y, 520, 48, '', accent=(i == 0))
+        s.text(140, y + 21, name, weight=600)
+        s.text(140, y + 38, line, size=11.5, muted=True)
+        if i < len(steps) - 1:
+            s.arrow(f'M380 {y + 48}V{y + 62}')
+    return s
+
+
+def retry(t) -> Svg:
+    s = Svg(760, 332, 'A retry runs what failed and everything after it; finished work is reused', t)
+    s.title('A retry runs what failed and everything after it; finished work is reused')
+    s.text(24, 92, 'run r1', weight=600)
+    s.text(24, 228, 'catena retry r1', weight=600)
+    label(s, 24, 246, 'new run r2', anchor='start')
+    row1 = [('clean', '✓ COMPLETED', False), ('stats', '× FAILED', False),
+            ('report', '– SKIPPED', False)]
+    row2 = [('clean', '↺ REUSED from r1', False), ('stats', '✓ COMPLETED', True),
+            ('report', '✓ COMPLETED', True)]
+    for row, y in ((row1, 64), (row2, 200)):
+        for i, (name, state, acc) in enumerate(row):
+            x = 176 + 196 * i
+            s.box(x, y, 168, 64, name, [state], center=True, accent=acc, dashed=(row is row2 and i == 0))
+            if i < 2:
+                s.arrow(f'M{x + 168} {y + 32}H{x + 194}')
+    s.arrow('M260 128V198', dashed=True)
+    label(s, 268, 164, "outputs read in place from r1's folder; nothing copied", anchor='start')
+    label(s, 380, 312, 'Fix the script, then retry: only stats and report are submitted to Slurm.')
+    return s
+
+
 DIAGRAMS: Dict[str, Callable[[Dict[str, str]], Svg]] = {
-    'system': system, 'identity': identity, 'app': app}
+    'system': system, 'identity': identity, 'app': app, 'pipeline': pipeline,
+    'lux-handoff': lux_handoff, 'remote': remote, 'dependencies': dependencies,
+    'signin': signin, 'test-cluster': test_cluster, 'internals': internals, 'retry': retry}
 
 
 def main() -> None:

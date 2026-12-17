@@ -55,12 +55,8 @@ hide:
 
 </div>
 
-```mermaid
-flowchart LR
-    A[clean<br/><small>Python</small>] -- rates --> B[model<br/><small>R</small>]
-    A -- rates --> C[report<br/><small>bash</small>]
-    B -- fit --> C
-```
+![Each task runs in its own language; outputs go to the tasks that read them](images/diagrams/pipeline-light.svg#only-light)
+![Each task runs in its own language; outputs go to the tasks that read them](images/diagrams/pipeline-dark.svg#only-dark)
 
 📝 **Note**: catena talks to `slurmrestd` and generates JWTs with `scontrol token`, so it runs on a machine that is part of the cluster (a login or head node). `catena plan` works anywhere.
 
@@ -73,7 +69,7 @@ No cluster at hand? [Try it on your laptop](try-it.md) with the Docker Slurm clu
 <div class="termy">
 
 ```console
-$ pip install "catena[all] @ git+https://github.com/c-demone/catena-py@v0.6.2"
+$ pip install "catena[all] @ git+https://github.com/c-demone/catena-py@v0.7.0"
 ---> 100%
 ```
 </div>

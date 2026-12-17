@@ -162,7 +162,8 @@ def test_store_upgrades_a_v1_database(tmp_path):
     store = RunStore(path)
     assert 'owner' in store._columns('runs') and 'owner' in store._columns('sessions')
     assert store.get_run('old')['owner'] is None
-    assert store._q("SELECT value FROM meta WHERE key='schema'").fetchone()['value'] == '2'
+    assert 'parent_run' in store._columns('runs') and 'reused_from' in store._columns('jobs')
+    assert store._q("SELECT value FROM meta WHERE key='schema'").fetchone()['value'] == '3'
     RunStore(path)                                    # opening again changes nothing
 
 

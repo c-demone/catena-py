@@ -17,12 +17,15 @@ import type { components } from "./schema";
 
 export type ManifestIn = components["schemas"]["ManifestIn"];
 export type RunIn = components["schemas"]["RunIn"];
+export type RetryIn = components["schemas"]["RetryIn"];
 export type SessionIn = components["schemas"]["SessionIn"];
 
 export type JobState =
   | "PENDING" | "CONFIGURING" | "RUNNING" | "COMPLETING" | "COMPLETED"
   | "FAILED" | "TIMEOUT" | "OUT_OF_MEMORY" | "NODE_FAIL" | "CANCELLED"
-  | "SKIPPED" | "PREEMPTED" | string;
+  | "SKIPPED" | "PREEMPTED"
+  | "REUSED"                 // not run: outputs taken from an earlier run (reused_from)
+  | string;
 
 export type EdgeKind = "afterok" | "afterany" | "afternotok" | "after" | "aftercorr" | "singleton" | "data";
 
@@ -61,6 +64,7 @@ export interface RunSummary {
   submitted: number;          // epoch seconds
   finished: number | null;
   status: "RUNNING" | "COMPLETED" | "FAILED" | "CANCELLED" | "UNKNOWN";
+  parent_run: string | null;  // a retry or partial run: the run it reuses outputs from
   counts: Record<string, number>;
   refresh_error?: string;
 }
@@ -68,6 +72,7 @@ export interface RunSummary {
 export interface DagNodeData {
   state: JobState | null;
   jobid: string | null;
+  reused_from: string | null; // state REUSED: the run whose outputs this job uses
   outputs: string[];
   exit_code: number | null;
   reason: string | null;
@@ -345,6 +350,8 @@ export class Catena {
   submit(r: RunIn) { return this.req<RunSummary>("POST", "/runs", r); }
   run(id: string, refresh = true) { return this.req<RunDetail>("GET", `/runs/${id}?refresh=${refresh}`); }
   cancel(id: string) { return this.req<{ cancelled: string[] }>("POST", `/runs/${id}/cancel`); }
+  /** A new run of what didn't complete (and everything after it), reusing the rest. */
+  retry(id: string, r: RetryIn = {}) { return this.req<RunSummary>("POST", `/runs/${id}/retry`, r); }
   timeline(id: string) { return this.req<TimelineRow[]>("GET", `/runs/${id}/timeline`); }
   events(id: string, opts: { job?: string; after?: number } = {}) {
     const q = new URLSearchParams();

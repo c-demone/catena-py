@@ -20,21 +20,8 @@ c.demone@hotmail.com.
 
 ## How it works
 
-```mermaid
-sequenceDiagram
-  participant U as catena-app
-  participant I as Identity provider
-  participant S as catena serve + enterprise
-  participant R as slurmrestd
-  U->>I: sign in (authorization code + PKCE)
-  I-->>U: access token
-  U->>S: POST /api/v1/runs, Bearer token
-  S->>I: signing keys (cached)
-  S->>S: validate token, user = alice, Slurm user = asmith
-  S->>R: check account asmith exists
-  S->>R: submit jobs as asmith (operator token or asmith's own)
-  S-->>U: run, owned by alice
-```
+![A team server checks every sign-in and submits as the real Slurm user](images/diagrams/signin-light.svg#only-light)
+![A team server checks every sign-in and submits as the real Slurm user](images/diagrams/signin-dark.svg#only-dark)
 
 - **Sign-in.** catena-app signs the user in with the identity provider. The server only
   validates the access token (signature, issuer, audience, expiry); it never sees a

@@ -1,5 +1,21 @@
 # Changelog
 
+## 0.7.0 – 2026-12-17
+
+Day-to-day operations. Full change record: [v0.7.0 change record](https://c-demone.github.io/catena-py/changes/v0.7.0/).
+
+### Added
+- `catena cancel RUN`: cancels every unfinished job and ends the run as `CANCELLED`; `Run.cancel()`
+- `catena retry RUN`: a new run of what didn't complete and everything after it; completed jobs are `REUSED` and their outputs read in place from the earlier run. `--manifest` if the file moved; `POST /runs/{id}/retry`; `Manifest.retry_of()`
+- `catena run --only JOBS --from-run RUN|latest [--downstream]`: run part of a manifest against the outputs of an earlier run, with a clear message when an input isn't available
+- Job options `retries`, `retry_delay` and `timeout`: attempts inside the same Slurm job, outputs cleared between them, an `attempt_failed` event for each; a timed-out attempt exits 124
+- Run store schema 3: runs record `parent_run`, jobs `reused_from` (upgraded in place)
+- TypeScript client: `retry()`, the `REUSED` state, `parent_run`, `reused_from`
+
+### Docs
+- New *Guide → Re-running and recovering*
+- Every diagram is an SVG drawn in `scripts/diagrams.py`, light and dark; Mermaid is no longer used or configured
+
 ## 0.6.2 – 2026-12-17
 
 What catena-app needs from catena. Full change record: [v0.6.2 change record](https://c-demone.github.io/catena-py/changes/v0.6.2/).

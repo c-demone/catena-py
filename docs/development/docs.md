@@ -57,7 +57,7 @@ Publish from `main` after a release is merged, so the site matches the released 
 | --- | --- |
 | `mkdocs.yml` | navigation (`nav:`), theme, palette, extensions, plugins |
 | `docs/*.md` | pages; folders become sections |
-| `docs/css/catena.css` | the catena theme: colours, header stripe, hero, cards, Mermaid colours |
+| `docs/css/catena.css` | the catena theme: colours, header stripe, hero, cards, diagram sizing |
 | `docs/css/termynal.css`, `docs/js/termynal.js`, `docs/js/custom.js` | animated terminal blocks |
 | `docs/img/` | logo, icon and diagrams |
 
@@ -86,14 +86,18 @@ Publish from `main` after a release is merged, so the site matches the released 
         content
     ```
 
-=== "Mermaid"
+=== "Diagram"
 
-    ````markdown
-    ```mermaid
-    flowchart LR
-        A[clean] -- rates --> B[model]
+    ```markdown
+    ![What the reader should take from it](../images/diagrams/name-light.svg#only-light)
+    ![What the reader should take from it](../images/diagrams/name-dark.svg#only-dark)
     ```
-    ````
+
+    Diagrams are SVG files drawn in `scripts/diagrams.py`, in the design system's
+    colours, one light and one dark. Don't use Mermaid or other diagram code blocks:
+    they can't follow the design system and render differently on GitHub and on the
+    site. Add a function to `DIAGRAMS`, run `python scripts/diagrams.py`, and commit
+    both SVGs.
 
 === "Include a file"
 
@@ -142,5 +146,6 @@ Two kinds, both in the Catena Design System's colours:
   `scripts/diagrams.py`: edit the drawing there and run it, then embed both versions:
   `![…](images/diagrams/system-light.svg#only-light)` and the same with `-dark` and
   `#only-dark`.
-- **Mermaid** for small, quick diagrams in a page (a pipeline's shape, a sequence).
-  `docs/css/catena.css` gives them the design system's colours and type.
+- **No Mermaid**, even for small diagrams: it can't follow the design system and looks
+  different on GitHub and on the site. A small diagram is a short function in
+  `scripts/diagrams.py` too (see `dependencies` or `retry` for examples).

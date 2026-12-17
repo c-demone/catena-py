@@ -33,7 +33,6 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import PlainTextResponse, StreamingResponse
 
 from .. import __version__
-from ..executors import FINAL_STATES
 from ..graph import graph_to_yaml, manifest_to_graph, yaml_to_graph
 from ..lib.credentials import CredentialError
 from ..identity import (AuthenticationError, Authenticator, can_see, current, set_current,
@@ -44,7 +43,8 @@ from ..store import open_store
 API = '/api/v1'
 
 
-from .schemas import ClusterIn, GraphIn, ManifestIn, RunIn, SessionIn, TokenIn  # noqa: E402
+from .schemas import (ClusterIn, GraphIn, ManifestIn, RetryIn, RunIn, SessionIn,  # noqa: E402
+                      TokenIn)
 
 
 # ---------- helpers ----------
@@ -126,8 +126,13 @@ def _manifest(body: ManifestIn, run_id: Optional[str] = None):
         raise HTTPException(403, "this server uses its own cluster configuration; "
                                  "give the cluster by name")
     path, cleanup = _manifest_file(body)
+    partial = {}
+    if isinstance(body, RunIn):
+        if body.downstream and not body.only:
+            raise HTTPException(422, "`downstream` needs `only` (the jobs to start from)")
+        partial = dict(only=body.only, downstream=body.downstream, from_run=body.from_run)
     m = Manifest(str(path), _submit=False, run_id=run_id, lux_root=body.lux_root,
-                 cluster=body.cluster)
+                 cluster=body.cluster, **partial)
     return m, path, cleanup
 
 
@@ -152,6 +157,7 @@ def _dag(run: Run) -> Dict[str, Any]:
     for j in run.jobs:
         d = j.stored_details()
         nodes.append({'id': j.name, 'data': {'state': j.state, 'jobid': j.jobid,
+                                             'reused_from': j.reused_from,
                                              'outputs': j.row.get('outputs') or [],
                                              'exit_code': d.exit_code if d else None,
                                              'reason': d.reason if d else None}})
@@ -506,9 +512,7 @@ def create_app(token: Optional[str] = None, poll: float = 5.0,
         owner = p.name if p is not None and not p.is_admin else None
         return open_store().list_runs(limit, owner=owner)
 
-    @app.post(f'{API}/runs', tags=['runs'], dependencies=secured, status_code=201)
-    def submit(body: RunIn):
-        m, _, cleanup = _manifest(body, run_id=body.run_id)
+    def _open_and_submit(m, cleanup=None):
         try:
             m.open()
             if POLICY['multi_user'] and not m.remote:
@@ -525,6 +529,32 @@ def create_app(token: Optional[str] = None, poll: float = 5.0,
                 cleanup.unlink(missing_ok=True)
         return _summary(_run(m.run_id))
 
+    @app.post(f'{API}/runs', tags=['runs'], dependencies=secured, status_code=201)
+    def submit(body: RunIn):
+        """Submit a manifest, or part of it (`only`) reusing an earlier run's outputs."""
+        m, _, cleanup = _manifest(body, run_id=body.run_id)
+        return _open_and_submit(m, cleanup)
+
+    @app.post(f'{API}/runs/{{run_id}}/retry', tags=['runs'], dependencies=secured,
+              status_code=201)
+    def retry(run_id: str, body: Optional[RetryIn] = None):
+        """A new run of every job that didn't complete and every job after it; completed
+        jobs are reused (state REUSED), so nothing finished runs twice."""
+        from ..jobs.factory import Manifest
+        body = body or RetryIn()
+        run = _run(run_id, refresh=True)
+        path, cleanup = None, None
+        if body.path or body.yaml is not None:
+            path, cleanup = _manifest_file(ManifestIn(path=body.path, yaml=body.yaml,
+                                                      base_dir=body.base_dir))
+        try:
+            m = Manifest.retry_of(run, manifest=str(path) if path else None, run_id=body.run_id)
+        except FileNotFoundError as e:
+            if cleanup:
+                cleanup.unlink(missing_ok=True)
+            raise HTTPException(404, f"{e} (or send it as `yaml`)")
+        return _open_and_submit(m, cleanup)
+
     @app.get(f'{API}/runs/{{run_id}}', tags=['runs'], dependencies=secured)
     def run_detail(run_id: str, refresh: bool = True):
         run = _run(run_id, refresh)
@@ -532,20 +562,11 @@ def create_app(token: Optional[str] = None, poll: float = 5.0,
 
     @app.post(f'{API}/runs/{{run_id}}/cancel', tags=['runs'], dependencies=secured)
     def cancel(run_id: str):
-        run = _run(run_id, refresh=True)
-        cancelled = []
-        for j in run.jobs:
-            if j.jobid is not None and j.state not in FINAL_STATES:
-                try:
-                    run.executor.cancel(j.jobid)
-                except Exception as e:
-                    raise HTTPException(502, f"cancelling {j.name}: {e}")
-                run.store.record_state(run.run_id, j.name, 'CANCELLED')
-                cancelled.append(j.name)
-        run.store.add_event(run.run_id, None, 'run_cancelled', {'jobs': cancelled})
-        run.reload()
-        if run.done:
-            run.store.finish_run(run.run_id, 'CANCELLED')
+        run = _run(run_id)
+        try:
+            cancelled = run.cancel()
+        except Exception as e:
+            raise HTTPException(502, f"cancelling run {run_id}: {e}")
         return {'cancelled': cancelled}
 
     @app.get(f'{API}/runs/{{run_id}}/timeline', tags=['monitor'], dependencies=secured)
