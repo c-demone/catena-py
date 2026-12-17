@@ -89,6 +89,9 @@ nav:
       - HTTP API: 'serve.md'
       - Enterprise Edition: 'enterprise.md'
       - Command Line: 'cli.md'
+    - catena-app:
+      - Overview: 'app/index.md'
+      - Design: 'app/design.md'
     - Examples:
       - 1 · Submit a Job with SlurmJob: 'examples/example1.md'
       - 2a · Job Manifests: 'examples/example2a.md'
@@ -114,6 +117,7 @@ nav:
       - Roadmap: 'roadmap.md'
       - Changelog: 'changelog.md'
       - License: 'license.md'
+      - Change Record v0.6.2: 'changes/v0.6.2.md'
       - Change Record v0.6.1: 'changes/v0.6.1.md'
       - Change Record v0.6.0: 'changes/v0.6.0.md'
       - Change Record v0.5.2: 'changes/v0.5.2.md'

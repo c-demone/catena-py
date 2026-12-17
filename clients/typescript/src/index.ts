@@ -166,6 +166,44 @@ export interface JobMetrics {
   samples: MetricSample[];
 }
 
+/** A cluster profile as the Clusters page edits it (POST/PUT /clusters). */
+export interface ClusterProfile {
+  name?: string;
+  api_host: string;
+  api_port?: string;
+  api_proto?: string;
+  api_version?: string;
+  auth?: "scontrol" | "token" | "oidc";
+  user?: string;
+  oidc_user_claim?: string;
+  identity?: "shared" | "impersonate" | "per_user";
+  verify_user?: "auto" | "always" | "never";
+  token_lifespan?: number;
+  tls_verify?: boolean | string;
+  ssh_tunnel?: string;
+  ssh_files?: string;
+  work_dir?: string;
+  log_dir?: string;
+}
+
+/** A cluster in GET /clusters, with what sign-in is stored for it. */
+export interface ClusterInfo extends ClusterProfile {
+  name: string;
+  backend: string;
+  remote: boolean;
+  credential: { kind: string; stored: boolean | null; expires: number | null; expired?: boolean };
+}
+
+/** One step of the connection test. ok: true, false, or null (couldn't tell). */
+export interface ClusterTestStep { step: string; ok: boolean | null; detail: string }
+export interface ClusterTest {
+  ok: boolean;
+  steps: ClusterTestStep[];
+  suggested_version: string | null;
+  user: string | null;
+  partitions: string[];
+}
+
 export interface NodeUsage {
   name: string;
   state: string | null;
@@ -272,7 +310,28 @@ export class Catena {
   deleteCredential(cluster: string) {
     return this.req<void>("DELETE", `/me/credentials/${encodeURIComponent(cluster)}`);
   }
-  clusters() { return this.req<Array<Record<string, unknown>>>("GET", "/clusters"); }
+  clusters() { return this.req<ClusterInfo[]>("GET", "/clusters"); }
+  addCluster(profile: ClusterProfile & { name: string }) {
+    return this.req<ClusterProfile>("POST", "/clusters", profile);
+  }
+  saveCluster(name: string, profile: ClusterProfile) {
+    return this.req<ClusterProfile>("PUT", `/clusters/${encodeURIComponent(name)}`, profile);
+  }
+  removeCluster(name: string) { return this.req<void>("DELETE", `/clusters/${encodeURIComponent(name)}`); }
+  /** The step-by-step connection test: a saved cluster by name, or a profile before saving. */
+  testCluster(nameOrProfile: string | ClusterProfile) {
+    return typeof nameOrProfile === "string"
+      ? this.req<ClusterTest>("POST", `/clusters/${encodeURIComponent(nameOrProfile)}/test`)
+      : this.req<ClusterTest>("POST", "/clusters/test", nameOrProfile);
+  }
+  /** Keep a Slurm token, or a sign-in token for auth: oidc, for a cluster (desktop servers). */
+  storeClusterToken(name: string, token: string) {
+    return this.req<{ stored: boolean; expires: number | null }>(
+      "PUT", `/clusters/${encodeURIComponent(name)}/token`, { token });
+  }
+  forgetClusterToken(name: string) {
+    return this.req<void>("DELETE", `/clusters/${encodeURIComponent(name)}/token`);
+  }
   checkCluster(name: string) { return this.req<Record<string, unknown>>("GET", `/clusters/${encodeURIComponent(name)}/check`); }
 
   // manifests

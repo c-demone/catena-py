@@ -1,5 +1,22 @@
 # Changelog
 
+## 0.6.2 – 2026-12-17
+
+What catena-app needs from catena. Full change record: [v0.6.2 change record](https://c-demone.github.io/catena-py/changes/v0.6.2/).
+
+### Added
+- Managing clusters over the API: `POST /clusters`, `PUT` and `DELETE /clusters/{name}` (written to the server's config, admins only on team servers), and `PUT` / `DELETE /clusters/{name}/token` to keep a cluster's token in the keychain
+- The connection test, step by step: `POST /clusters/test` (before saving) and `POST /clusters/{name}/test` report sign-in, slurmrestd, API version (with the one to use if yours isn't served), controller, Slurm account and partitions
+- `auth: oidc`: for a slurmrestd that trusts your organisation's identity provider, catena sends the sign-in token itself; on a team server, each user's own sign-in. `oidc_user_claim` picks the Slurm user
+- `catena serve --port 0 --ready-json`: any free port and one JSON line with the address and token once it's up, for catena-app's sidecar
+- A frozen catena for catena-app on every release: Linux x64, macOS arm64 and x64, Windows x64, each smoke-tested
+- TypeScript client: `addCluster`, `saveCluster`, `removeCluster`, `testCluster`, `storeClusterToken`, `forgetClusterToken`, typed `clusters()`
+
+### Docs
+- One documentation site for everything: a *catena-app* section (overview, design) next to the guide
+- Diagrams redrawn by hand in the design system's colours, light and dark (`scripts/diagrams.py`); Mermaid diagrams use the design system's colours and type
+- Clusters: `auth: oidc` and managing clusters from the app or the API; HTTP API: the sidecar
+
 ## 0.6.1 – 2026-12-16
 
 Full change record: [v0.6.1 change record](https://c-demone.github.io/catena-py/changes/v0.6.1/).

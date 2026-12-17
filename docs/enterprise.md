@@ -50,6 +50,11 @@ sequenceDiagram
 - **The server's own files stay out of reach.** A multi-user server runs only remote
   profiles, so every file a job writes is written on the cluster as that user.
 
+How a sign-in reaches Slurm, next to the two desktop setups:
+
+![Every sign-in ends at a real Slurm account](images/diagrams/identity-light.svg#only-light)
+![Every sign-in ends at a real Slurm account](images/diagrams/identity-dark.svg#only-dark)
+
 ## Deploying
 
 One container behind your HTTPS load balancer, Postgres, and your identity provider.
