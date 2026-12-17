@@ -14,6 +14,31 @@ FINAL_STATES = frozenset({'COMPLETED', 'FAILED', 'CANCELLED', 'TIMEOUT',
                           'DEADLINE', 'SKIPPED', 'REUSED'})
 # states whose outputs children can use
 SUCCESS_STATES = frozenset({'COMPLETED', 'REUSED'})
+# the state an array shows when its tasks ended differently: the first of these present
+ARRAY_FAILURES = ('FAILED', 'OUT_OF_MEMORY', 'TIMEOUT', 'NODE_FAIL', 'BOOT_FAIL',
+                  'DEADLINE', 'PREEMPTED', 'CANCELLED')
+
+
+def array_state(states: List[Optional[str]]) -> Optional[str]:
+    """
+    One state for a job array from its tasks' states: RUNNING while any task runs
+    or some have finished and others wait, PENDING before any starts, COMPLETED when
+    every task completed, else the worst way a task ended (FAILED first).
+    """
+    states = [s for s in states if s]
+    if not states:
+        return None
+    unfinished = [s for s in states if s not in FINAL_STATES]
+    if unfinished:
+        if any(s != 'PENDING' for s in unfinished) or len(unfinished) < len(states):
+            return 'RUNNING'
+        return 'PENDING'
+    if all(s in SUCCESS_STATES for s in states):
+        return 'COMPLETED'
+    for s in ARRAY_FAILURES:
+        if s in states:
+            return s
+    return next(s for s in states if s not in SUCCESS_STATES)
 
 
 @dataclass
@@ -48,6 +73,18 @@ class JobDetails:
     account: Optional[str] = None
     usage: Optional[Usage] = None
     source: str = 'scheduler'                 # 'scheduler' or 'accounting'
+    # a job array: one entry per task, {index, state, exit_code, job_id, nodes,
+    # start_time, end_time}; the fields above summarise the whole array
+    array_tasks: Optional[List[Dict[str, Any]]] = None
+
+    def array_counts(self) -> Optional[Dict[str, int]]:
+        """{state: number of tasks} for a job array, else None."""
+        if not self.array_tasks:
+            return None
+        out: Dict[str, int] = {}
+        for t in self.array_tasks:
+            out[t.get('state') or 'UNKNOWN'] = out.get(t.get('state') or 'UNKNOWN', 0) + 1
+        return out
 
     def to_dict(self) -> Dict[str, Any]:
         return asdict(self)
@@ -113,8 +150,10 @@ class Executor(ABC):
 
 
 def expand_log_path(path: Optional[str], job_id=None, name: Optional[str] = None,
-                    user: Optional[str] = None) -> Optional[str]:
-    """Fill in the Slurm filename patterns catena uses: %j %x %u %%."""
+                    user: Optional[str] = None, array_job=None,
+                    task=None) -> Optional[str]:
+    """Fill in the Slurm filename patterns catena uses: %j %x %u %A %a %%.
+    A pattern with no value (%a without a task) is left as it is."""
     if not path:
         return path
     out, i = [], 0
@@ -122,7 +161,8 @@ def expand_log_path(path: Optional[str], job_id=None, name: Optional[str] = None
         c = path[i]
         if c == '%' and i + 1 < len(path):
             nxt = path[i + 1]
-            rep = {'j': job_id, 'x': name, 'u': user, '%': '%'}.get(nxt)
+            rep = {'j': job_id, 'x': name, 'u': user, '%': '%',
+                   'A': array_job if array_job is not None else job_id, 'a': task}.get(nxt)
             if rep is not None:
                 out.append(str(rep))
                 i += 2

@@ -1,5 +1,6 @@
 ---
-# Smoke test for the dev test cluster: Python -> Python -> bash, data through Lux.
+# Smoke test for the dev test cluster: Python -> Python -> bash, data through Lux,
+# and a job array (a three-task parameter sweep) reading the same data.
 # Run inside the container as the 'catena' user:  catena run pipeline.yml --wait
 version: 1.0
 cluster_profile: dev
@@ -30,4 +31,12 @@ jobs:
         rates: clean.rates
         summary: stats.summary
       outputs: {report: {kind: blob}}
+      job: *tiny
+
+  - sweep:
+      job_script: scripts/sweep.py
+      inputs: {rates: clean.rates}
+      array: {scale: [0.5, 1, 2]}
+      array_parallel: 2
+      outputs: {scaled: {kind: table}}
       job: *tiny

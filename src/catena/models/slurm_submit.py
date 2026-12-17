@@ -153,6 +153,7 @@ class SlurmSubmit(ExtendedBaseModel):
     """
     name: str
     account: Optional[str] = None
+    array: Optional[str] = None     # sbatch --array, set by catena from the manifest
     comment: Optional[str] = None
     # where the job starts on the cluster (default: the manifest's folder)
     current_directory: Optional[str] = None

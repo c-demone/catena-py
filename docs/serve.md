@@ -7,7 +7,7 @@ directly. It covers clusters, manifests, runs, the job monitor, live updates and
 code-server sessions.
 
 ```console
-$ pip install "catena[serve] @ git+https://github.com/c-demone/catena-py@v0.7.0"
+$ pip install "catena[serve] @ git+https://github.com/c-demone/catena-py@v0.7.1"
 $ catena serve
 ╭──────────────────────────────────────────────────────────────╮
 │ catena serve 0.5.0 on http://127.0.0.1:8765                  │
@@ -66,7 +66,7 @@ All under `/api/v1`.
 | **Monitor** | `GET /runs/{id}/timeline` | one row per job: times, node, exit, CPU, peak memory |
 | | `GET /runs/{id}/events` | `?job=`, `?after=<event id>` for new ones only |
 | | `GET /runs/{id}/jobs/{job}` | details, dependencies, inputs, outputs, log paths |
-| | `GET /runs/{id}/jobs/{job}/logs` | text; `?stream=err`, `?offset=` for new text only |
+| | `GET /runs/{id}/jobs/{job}/logs` | text; `?stream=err`, `?offset=` for new text only, `?task=` for one task of a [job array](arrays.md) |
 | | `GET /runs/{id}/jobs/{job}/metrics` | the job's resource samples (CPU, memory, GPU) and allocation; `?after=<ts>` for new ones |
 | | `GET /runs/{id}/outputs` | every Lux output: sealed, kind, rows, schema |
 | | `GET /runs/{id}/outputs/{job}/{output}/preview` | first rows of a table (`?rows=`) |
@@ -85,7 +85,7 @@ catena-app starts its own `catena serve` and needs to know when it's up and wher
 
 ```console
 $ catena serve --port 0 --ready-json
-{"event": "ready", "url": "http://127.0.0.1:53817", "api": "http://127.0.0.1:53817/api/v1", "token": "…", "version": "0.7.0", "plugins": []}
+{"event": "ready", "url": "http://127.0.0.1:53817", "api": "http://127.0.0.1:53817/api/v1", "token": "…", "version": "0.7.1", "plugins": []}
 ```
 
 `--port 0` takes any free port; `--ready-json` prints that one line on stdout once the
@@ -122,6 +122,13 @@ call `catena.identity.set_vault()`, set `catena.server.app.POLICY['workspaces']`
 (`/srv/catena/{user}`), and add routes with `app.state.secured` as their dependencies. A
 run store for another database registers under `catena.stores` by URL scheme and is
 picked with `CATENA_STORE=<url>`.
+
+## Webhooks
+
+On a single-user server, `catena serve` checks unfinished runs that have
+[webhooks](notifications.md) every 60 seconds (`--watch SECONDS`; `--watch 0` turns
+it off), so they're sent when the run ends even if no client is watching. `${VAR}`
+in a webhook URL is read from the server's environment.
 
 ## Live updates
 

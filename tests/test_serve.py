@@ -38,7 +38,7 @@ def submitted(api, fake_cluster, tmp_path, run_id='s1'):
 def test_graph_round_trip_of_the_example():
     manifest = yaml.safe_load(EXAMPLE.read_text())
     graph = manifest_to_graph(manifest)
-    assert [n['id'] for n in graph['nodes']] == ['clean', 'stats', 'report']
+    assert [n['id'] for n in graph['nodes']] == ['clean', 'stats', 'report', 'sweep']
     data = {(e['source'], e.get('sourceHandle'), e['target'], e.get('targetHandle'))
             for e in graph['edges'] if e['kind'] == 'data'}
     assert ('clean', 'rates', 'report', 'rates') in data and ('stats', 'summary', 'report', 'summary') in data

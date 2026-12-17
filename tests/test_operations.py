@@ -335,4 +335,4 @@ def test_options_without_retries_leave_the_driver_unchanged():
     from catena.lib.lux import wrap_script
     assert wrap_script('#!/bin/bash\necho hi\n', 't', None) == '#!/bin/bash\necho hi\n'
     wrapped = wrap_script('#!/bin/bash\necho hi\n', 't', None, timeout=60)
-    assert 'timeout --kill-after=30 60 "$task_script"' in wrapped and 'catena_attempt' not in wrapped
+    assert 'timeout --kill-after=30 60 "${catena_cmd[@]}"' in wrapped and 'catena_attempt' not in wrapped

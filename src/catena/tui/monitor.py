@@ -259,8 +259,11 @@ class MonitorApp(App):
             start = d.start_time if d else self._started(j.name)
             end = d.end_time if d else None
             elapsed = ((end or now) - start) if start else None
+            counts = j.task_counts()
             out.append({'name': j.name, 'parents': parents, 'state': j.state,
-                        'jobid': j.jobid, 'elapsed': elapsed})
+                        'jobid': j.jobid, 'elapsed': elapsed,
+                        'tasks': ((counts.get('COMPLETED', 0), j.array.get('count'))
+                                  if counts else None)})
         return out
 
     def _started(self, name: str) -> Optional[float]:

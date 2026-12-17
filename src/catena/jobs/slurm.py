@@ -159,6 +159,9 @@ class SlurmJob:
                  retries: Optional[int] = None,
                  retry_delay: Optional[int] = None,
                  timeout: Optional[int] = None,
+                 array: Any = None,
+                 array_parallel: Optional[int] = None,
+                 container: Any = None,
                  **kwargs
                 ):
         
@@ -248,18 +251,26 @@ class SlurmJob:
 
         # the bash driver: login shell (remote), modules, env, Lux sealing
         self.retries, self.retry_delay, self.timeout = retries, retry_delay, timeout
+        from ..models.job_manifest import ArraySpec, ContainerSpec, array_spec
+        self.array = array if isinstance(array, ArraySpec) else array_spec(array, array_parallel)
+        self.container = (ContainerSpec(image=container) if isinstance(container, str)
+                          else ContainerSpec(**container) if isinstance(container, dict)
+                          else container)
         self.script = lux.wrap_script(self.script, self.name, self.outputs,
                                       modules=env_modules, login=remote,
                                       exports=env_extra if remote else None,
                                       # jobs of a manifest run report events to the monitor
                                       events='LUX_RUN' in (env_extra or {}),
                                       retries=retries or 0, retry_delay=retry_delay,
-                                      timeout=timeout)
+                                      timeout=timeout, array=self.array,
+                                      container=self.container)
 
         # build request
         self.request = SlurmModel(job=self.job_options(environment=self.environment, 
                                             name=self.name, **kwargs),
                                 script=self.script)
+        if self.array is not None:
+            self.request.job.array = self.array.slurm
         self.jobid = None
         self.monitor_polls = 0
         self.job_monitor = {}

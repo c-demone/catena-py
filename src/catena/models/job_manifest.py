@@ -1,6 +1,6 @@
 # SPDX-FileCopyrightText: 2022-2026 Chris Demone
 # SPDX-License-Identifier: AGPL-3.0-only
-from pydantic import field_validator, BaseModel, ConfigDict, RootModel
+from pydantic import field_validator, model_validator, BaseModel, ConfigDict, RootModel
 from typing import (List, Optional, 
                     Dict, Any, Literal, Union)
 from collections import namedtuple
@@ -45,6 +45,140 @@ def parse_duration(value: Union[int, str], allow_zero: bool = False) -> int:
     if seconds < 0 or (seconds == 0 and not allow_zero):
         raise ValueError(f"a duration must be positive, not {value!r}")
     return seconds
+
+
+IDENTIFIER = r'[A-Za-z_][A-Za-z0-9_]*'
+MAX_ARRAY_TASKS = 10000
+
+
+class ArraySpec(BaseModel):
+    """
+    A job array, worked out from the manifest's `array:` (see `array_spec`).
+
+    Attributes:
+        indices: the array task ids Slurm runs (SLURM_ARRAY_TASK_ID)
+        params: for a parameter sweep, the parameters of each task, by index
+        slurm: the value of sbatch --array, with the %limit when array_parallel is set
+    """
+    indices: List[int]
+    params: Optional[Dict[int, Dict[str, Any]]] = None
+    slurm: str
+
+    @property
+    def count(self) -> int:
+        return len(self.indices)
+
+
+def _expand_range(text: str) -> List[int]:
+    """Slurm's --array syntax: '0-9', '1,3,5-7', '0-15:4'."""
+    import re
+    out: List[int] = []
+    for part in text.replace(' ', '').split(','):
+        m = re.fullmatch(r'(\d+)(?:-(\d+)(?::(\d+))?)?', part)
+        if not m:
+            raise ValueError(f"array: can't read {text!r}; use a count (8), a range "
+                             f"('0-9', '1,3,5-7', '0-15:4') or parameters to sweep")
+        start = int(m.group(1))
+        end = int(m.group(2)) if m.group(2) is not None else start
+        step = int(m.group(3) or 1)
+        if end < start or step < 1:
+            raise ValueError(f"array: bad range {part!r} in {text!r}")
+        out.extend(range(start, end + 1, step))
+    return sorted(set(out))
+
+
+def array_spec(value: Any, parallel: Optional[int] = None) -> Optional[ArraySpec]:
+    """
+    The job array a manifest asks for:
+
+        array: 8                          # tasks 0-7
+        array: "1-20:2"                   # Slurm's own range syntax
+        array:                            # a sweep: every combination (here 6 tasks)
+          lr: [0.1, 0.01]
+          seed: [1, 2, 3]
+        array:                            # a sweep: these combinations
+          - {lr: 0.1, seed: 1}
+          - {lr: 0.01, seed: 7}
+
+    `parallel` caps how many tasks run at once (sbatch --array=...%N).
+    """
+    import itertools
+    import re
+    if value is None:
+        if parallel is not None:
+            raise ValueError("array_parallel is set but the job has no array")
+        return None
+    params = None
+    if isinstance(value, bool):
+        raise ValueError(f"array: not a count or range: {value!r}")
+    if isinstance(value, int) or (isinstance(value, str) and value.strip().isdigit()):
+        n = int(value)
+        if n < 1:
+            raise ValueError("array: needs at least one task")
+        indices = list(range(n))
+    elif isinstance(value, str):
+        indices = _expand_range(value)
+    elif isinstance(value, dict):
+        if not value:
+            raise ValueError("array: give at least one parameter to sweep")
+        names = list(value)
+        lists = []
+        for name, values in value.items():
+            if not isinstance(values, list) or not values:
+                raise ValueError(f"array: parameter '{name}' needs a list of values, "
+                                 f"e.g. {name}: [1, 2, 3]")
+            lists.append(values)
+        combos = [dict(zip(names, c)) for c in itertools.product(*lists)]
+        params = dict(enumerate(combos))
+        indices = list(params)
+    elif isinstance(value, list):
+        if not value or not all(isinstance(v, dict) and v for v in value):
+            raise ValueError("array: a list must hold one mapping of parameters per task")
+        params = dict(enumerate(dict(v) for v in value))
+        indices = list(params)
+    else:
+        raise ValueError(f"array: can't read {value!r}")
+    for combo in (params or {}).values():
+        for name, v in combo.items():
+            if not re.fullmatch(IDENTIFIER, str(name)):
+                raise ValueError(f"array: parameter name {name!r} must be a letter or _ "
+                                 f"followed by letters, digits or _")
+            if not isinstance(v, (str, int, float, bool)) and v is not None:
+                raise ValueError(f"array: parameter '{name}' must be a string, number or "
+                                 f"boolean, not {v!r}")
+    if len(indices) > MAX_ARRAY_TASKS:
+        raise ValueError(f"array: {len(indices)} tasks is more than {MAX_ARRAY_TASKS}")
+    if isinstance(value, str) and not value.strip().isdigit():
+        slurm = value.replace(' ', '')
+    elif params is None:
+        slurm = f"0-{len(indices) - 1}"
+    else:
+        slurm = f"0-{len(indices) - 1}"
+    if parallel is not None:
+        if parallel < 1:
+            raise ValueError("array_parallel must be at least 1")
+        slurm += f"%{int(parallel)}"
+    return ArraySpec(indices=indices, params=params, slurm=slurm)
+
+
+class ContainerSpec(BaseModel):
+    """
+    Run the job's script in a container with Apptainer (or Singularity).
+
+    Attributes:
+        image: a .sif file on the cluster, or any URI Apptainer reads
+            (docker://python:3.12, oras://..., library://...)
+        bind: extra folders to bind: '/scratch' or '/data:/data:ro'. The script's
+            folder, the Lux root and Apptainer's defaults (home, the working
+            directory, /tmp) are bound already.
+        gpu: pass the node's NVIDIA GPUs through (--nv)
+        options: more `apptainer exec` options, e.g. ['--cleanenv']
+    """
+    model_config = ConfigDict(extra='forbid')
+    image: str
+    bind: Optional[List[str]] = None
+    gpu: bool = False
+    options: Optional[List[str]] = None
 
 
 class LuxOutput(BaseModel):
@@ -102,6 +236,15 @@ class JobOptions(SlurmSubmit):
         timeout: stop one attempt after this long ('90s', '30m', '2h', '1h30m', or
             seconds) and count it as failed (exit 124). Slurm's `time_limit` still
             caps the whole job, every attempt included.
+
+        array: run the job as a Slurm job array: a count (8), a range ('1-20:2'),
+            or parameters to sweep (`{lr: [0.1, 0.01], seed: [1, 2]}`, every
+            combination, or a list of mappings). See `array_spec`.
+
+        array_parallel: at most this many array tasks at once.
+
+        container: run the script in this image with Apptainer: an image
+            ('docker://python:3.12' or a .sif path) or a `ContainerSpec` mapping.
     """
     name: Optional[str] = None
     env_modules: Optional[List[str]] = None
@@ -115,6 +258,24 @@ class JobOptions(SlurmSubmit):
     retries: Optional[int] = None
     retry_delay: Optional[Union[int, str]] = None
     timeout: Optional[Union[int, str]] = None
+    array: Optional[Union[int, str, Dict[str, List[Any]], List[Dict[str, Any]]]] = None
+    array_parallel: Optional[int] = None
+    container: Optional[Union[str, ContainerSpec]] = None
+
+    @field_validator('container')
+    @classmethod
+    def container_image(cls, v):
+        if isinstance(v, str):
+            if not v.strip():
+                raise ValueError('container: give an image, e.g. docker://python:3.12')
+            return ContainerSpec(image=v.strip())
+        return v
+
+    @field_validator('array', mode='before')
+    @classmethod
+    def array_readable(cls, v):
+        array_spec(v)                     # fail early with a clear message
+        return v
 
     @field_validator('retries')
     @classmethod
@@ -149,7 +310,7 @@ class JobOptions(SlurmSubmit):
 # options that catena handles itself; the rest are sbatch options
 EXT_OPTS = ['env_modules', 'job_script', 'env_extra', 'job_script_args',
             'command', 'dependencies', 'inputs', 'outputs',
-            'retries', 'retry_delay', 'timeout']
+            'retries', 'retry_delay', 'timeout', 'array', 'array_parallel', 'container']
 
 
 class JobDefinition(JobOptions):
@@ -175,6 +336,38 @@ class Job(RootModel[Dict[str, JobDefinition]]):
     pass
 
 
+class NotifySpec(BaseModel):
+    """
+    A webhook to call when a run ends.
+
+    Attributes:
+        url: where to POST; `${VAR}` is replaced from the environment of the catena
+            process that sees the run end, so secrets stay out of the manifest
+        on: which endings to send: completed, failed, cancelled (default: all)
+        format: 'json' (everything, plus a `text` line), 'slack' ({"text": ...},
+            also Mattermost and Teams workflows) or 'discord' ({"content": ...})
+    """
+    model_config = ConfigDict(extra='forbid')
+    url: str
+    on: List[Literal['completed', 'failed', 'cancelled']] = ['completed', 'failed', 'cancelled']
+    format: Literal['json', 'slack', 'discord'] = 'json'
+
+    @model_validator(mode='before')
+    @classmethod
+    def yaml_on(cls, data):
+        # YAML 1.1 reads a bare `on:` key as the boolean true
+        if isinstance(data, dict) and True in data and 'on' not in data:
+            data = {('on' if k is True else k): v for k, v in data.items()}
+        return data
+
+    @field_validator('url')
+    @classmethod
+    def http_url(cls, v):
+        if not (v.startswith('http://') or v.startswith('https://') or v.startswith('${')):
+            raise ValueError(f"notify url must start with https:// (or be ${{VAR}}), not {v!r}")
+        return v
+
+
 class JobManifest(ExtendedBaseModel):
     """
     Model for parsing job manifests: describes the expected layout of a job manifest
@@ -198,6 +391,12 @@ class JobManifest(ExtendedBaseModel):
     lux_root: Optional[str] = None
     job_options: Optional[List[JobOptions]] = None
     jobs: Optional[List[Job]] = None
+    notify: Optional[Union[NotifySpec, List[NotifySpec]]] = None
+
+    def notifications(self) -> List[NotifySpec]:
+        if self.notify is None:
+            return []
+        return self.notify if isinstance(self.notify, list) else [self.notify]
 
 
     def expand_jobs(self) -> List[JobDefinition]:

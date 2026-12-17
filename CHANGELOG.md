@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.7.1 – 2026-12-17
+
+Job arrays, containers, the local executor and webhooks. Full change record: [v0.7.1 change record](https://c-demone.github.io/catena-py/changes/v0.7.1/).
+
+### Added
+- Job arrays: `array:` (a count, a Slurm range, or parameters to sweep) and `array_parallel:`. Each task gets `CATENA_ARRAY_INDEX`, `CATENA_ARRAY_COUNT`, `CATENA_PARAM_<NAME>` and `CATENA_PARAMS`, and writes its own part of each output; the last task seals the whole output. The array is one node whose state combines its tasks'; `catena status` and the monitor show tasks done, `catena show` lists them, `catena logs --task N` and `?task=N` pick a task's log
+- Containers: `container:` runs the script with `apptainer exec` (or `singularity`), with `gpu`, `bind` and `options`; exit 5 when there's no Apptainer
+- The local executor: `--cluster local` (or `cluster_profile: local`, or a profile with `backend: local`) runs jobs on this machine under a detached supervisor, with dependencies, arrays, retries, events and measured CPU time and memory; needs no catena config
+- Webhooks: `notify:` (`url` with `${VAR}`, `on`, `format: json | slack | discord`), sent once when a run ends; `catena serve --watch` checks unfinished runs that have them
+- Run store schema 4: webhooks per run, array size, parameters and task states per job
+- The real-Slurm CI example runs a three-task sweep
+- TypeScript client: `ArrayTask`, `JobDetails.array_tasks`, `DagNodeData.array`, `task` for logs
+
 ## 0.7.0 – 2026-12-17
 
 Day-to-day operations. Full change record: [v0.7.0 change record](https://c-demone.github.io/catena-py/changes/v0.7.0/).

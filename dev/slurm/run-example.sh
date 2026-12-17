@@ -18,4 +18,9 @@ echo "report written by the last job:"
 cat "$latest/report/report/report.txt"
 
 echo
+echo "the sweep, one row per array task:"
+python3 -c "import pyarrow.dataset as ds, sys; t = ds.dataset(sys.argv[1]).to_table(); assert t.num_rows == 3, t; print(t.sort_by('task'))" \
+    "$latest/sweep/scaled"
+
+echo
 catena show "$(basename "$latest")"

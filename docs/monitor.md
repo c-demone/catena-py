@@ -12,7 +12,7 @@ the UI all read the same store.
 The interactive terminal monitor: one run, live.
 
 ```console
-$ pip install "catena[monitor] @ git+https://github.com/c-demone/catena-py@v0.7.0"
+$ pip install "catena[monitor] @ git+https://github.com/c-demone/catena-py@v0.7.1"
 $ catena monitor              # the latest run; or a run id / prefix
 ```
 

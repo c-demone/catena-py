@@ -3,7 +3,7 @@
  "info": {
   "title": "catena",
   "description": "HTTP API of catena: pipelines, runs and the job monitor.",
-  "version": "0.7.0"
+  "version": "0.7.1"
  },
  "paths": {
   "/api/v1/health": {
@@ -1310,6 +1310,7 @@
      "monitor"
     ],
     "summary": "Logs",
+    "description": "A job's stdout or stderr; for a job array, one task's (`task`, default the\nfirst that failed, else the first).",
     "operationId": "logs_api_v1_runs__run_id__jobs__job__logs_get",
     "parameters": [
      {
@@ -1349,6 +1350,22 @@
        "type": "integer",
        "default": 0,
        "title": "Offset"
+      }
+     },
+     {
+      "name": "task",
+      "in": "query",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "integer"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "Task"
       }
      }
     ],
@@ -1585,6 +1602,22 @@
        "minimum": 0.5,
        "default": 2.0,
        "title": "Interval"
+      }
+     },
+     {
+      "name": "task",
+      "in": "query",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "integer"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "Task"
       }
      }
     ],

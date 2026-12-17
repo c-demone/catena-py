@@ -12,13 +12,14 @@ Installing catena adds a `catena` command (also available as `python -m catena`)
 | `catena run MANIFEST --only JOBS --from-run RUN` | run only these jobs, reusing the outputs of an earlier run for the rest; `--downstream` adds every job after them ([how](operations.md#run-part-of-a-manifest)) |
 | `catena retry RUN [--wait]` | a new run of what didn't complete, and everything after it, reusing the jobs that did ([how](operations.md#retry-from-the-failed-step)) |
 | `catena cancel RUN` | cancel every unfinished job of a run |
+| `catena run MANIFEST --cluster local` | run on this machine instead of a cluster ([how](local.md)) |
 | `catena status RUN [--watch]` | current state of each job in a recorded run |
 | `catena runs [--limit N]` | recent runs, their status and progress |
 | `catena show RUN` | timeline, nodes, exit codes, CPU time and peak memory ([job monitor](monitor.md)) |
 | `catena events RUN [--job J] [--json]` | everything that happened in a run |
-| `catena logs RUN JOB [--err] [-f]` | a job's stdout or stderr, optionally following it |
+| `catena logs RUN JOB [--err] [-f] [--task N]` | a job's stdout or stderr, optionally following it; `--task` picks a [job array](arrays.md)'s task |
 | `catena monitor [RUN]` | interactive terminal monitor ([job monitor](monitor.md#catena-monitor)); needs `catena[monitor]` |
-| `catena serve [--port 8765]` | the HTTP API ([HTTP API](serve.md)); needs `catena[serve]` |
+| `catena serve [--port 8765] [--watch 60]` | the HTTP API ([HTTP API](serve.md)); needs `catena[serve]`. `--watch` checks unfinished runs with [webhooks](notifications.md) |
 | `catena session start\|list\|connect\|stop` | code-server on the cluster ([sessions](serve.md#code-server-sessions)) |
 | `catena lux inspect PATH` | print a Lux object's `_lux.json` |
 | `catena lux seal PATH` | seal a directory as a Lux object |

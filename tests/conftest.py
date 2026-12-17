@@ -78,17 +78,41 @@ class FakeSlurm:
             path.write_text(script)
             path.chmod(path.stat().st_mode | stat.S_IEXEC)
             record['start'] = _time.time()
-            proc = subprocess.run([str(path)], env=environment, cwd=self.workdir,
-                                  capture_output=True, text=True)
-            record.update(state='COMPLETED' if proc.returncode == 0 else 'FAILED',
-                          returncode=proc.returncode, stdout=proc.stdout, stderr=proc.stderr,
-                          end=_time.time())
-            # write the logs where the job asked, like slurmstepd does
-            for key, text in (('standard_output', proc.stdout), ('standard_error', proc.stderr)):
-                target = job.get(key)
-                if target and Path(target.replace('%j', str(jobid))).parent.is_dir():
-                    Path(target.replace('%j', str(jobid))).write_text(text)
+            if job.get('array'):
+                from catena.executors.slurm import expand_tasks
+                record['tasks'] = {}
+                for i in expand_tasks(job['array']):
+                    env = {**environment, 'SLURM_ARRAY_TASK_ID': str(i),
+                           'SLURM_ARRAY_JOB_ID': str(jobid)}
+                    proc = subprocess.run([str(path)], env=env, cwd=self.workdir,
+                                          capture_output=True, text=True)
+                    record['tasks'][i] = {'state': 'COMPLETED' if proc.returncode == 0 else 'FAILED',
+                                          'returncode': proc.returncode}
+                    self._write_logs(job, proc, jobid, i)
+                codes = [t['returncode'] for t in record['tasks'].values()]
+                record.update(state='COMPLETED' if not any(codes) else 'FAILED',
+                              returncode=next((c for c in codes if c), 0), end=_time.time())
+            else:
+                proc = subprocess.run([str(path)], env=environment, cwd=self.workdir,
+                                      capture_output=True, text=True)
+                record.update(state='COMPLETED' if proc.returncode == 0 else 'FAILED',
+                              returncode=proc.returncode, stdout=proc.stdout, stderr=proc.stderr,
+                              end=_time.time())
+                self._write_logs(job, proc, jobid)
         return FakeResponse({'job_id': jobid, 'errors': []})
+
+    @staticmethod
+    def _write_logs(job, proc, jobid, task=None):
+        """Write the logs where the job asked, like slurmstepd does."""
+        for key, text in (('standard_output', proc.stdout), ('standard_error', proc.stderr)):
+            target = job.get(key)
+            if not target:
+                continue
+            target = target.replace('%j', str(jobid)).replace('%A', str(jobid))
+            if task is not None:
+                target = target.replace('%a', str(task))
+            if Path(target).parent.is_dir():
+                Path(target).write_text(text)
 
     accounting = True        # False: a cluster without slurmdbd
     slurm_users = None       # accounts the accounting API knows (None: everyone)
@@ -119,6 +143,8 @@ class FakeSlurm:
             return FakeResponse({'jobs': [], 'errors': [{'error': 'Invalid job id specified'}]})
         n = lambda v: {'set': v is not None, 'infinite': False, 'number': int(v or 0)}
         job = rec['body']['job']
+        if rec.get('tasks') is not None:
+            return self._array_get(url, jobid, rec, job, n)
         if '/slurmdb/' in url:
             if not self.accounting:
                 return FakeResponse(None, status=404)
@@ -143,9 +169,39 @@ class FakeSlurm:
             'standard_error': job.get('standard_error'),
             'user_name': 'tester'}]})
 
+    def _array_get(self, url, jobid, rec, job, n):
+        """A job array: one record per task, as slurmctld and slurmdbd return them."""
+        if '/slurmdb/' in url:
+            if not self.accounting:
+                return FakeResponse(None, status=404)
+            return FakeResponse({'jobs': [{
+                'job_id': jobid * 1000 + i, 'array_job_id': n(jobid), 'array_task_id': n(i),
+                'name': rec['name'], 'nodes': 'fake-node',
+                'state': {'current': [t['state']], 'reason': 'None'},
+                'time': {'submission': int(rec['submit']), 'start': int(rec['start']),
+                         'end': int(rec['end']), 'elapsed': 1,
+                         'total': {'seconds': 0, 'microseconds': 0}},
+                'exit_code': {'return_code': n(t['returncode']), 'status': ['SUCCESS']},
+                'steps': [{'time': {'total': {'seconds': 2, 'microseconds': 0}},
+                           'tres': {'requested': {'max': [{'type': 'mem', 'count': (10 + i) * 2**20}]}}}],
+                'stdout': job.get('standard_output'),
+            } for i, t in rec['tasks'].items()]})
+        return FakeResponse({'jobs': [{
+            'job_id': jobid * 1000 + i, 'array_job_id': n(jobid), 'array_task_id': n(i),
+            'name': rec['name'], 'job_state': [t['state']], 'state_reason': 'None',
+            'partition': 'debug', 'nodes': 'fake-node',
+            'submit_time': n(rec['submit']), 'start_time': n(rec['start']),
+            'end_time': n(rec['end']),
+            'exit_code': {'return_code': n(t['returncode']), 'signal': {'name': ''}},
+            'standard_output': job.get('standard_output'),
+            'standard_error': job.get('standard_error'), 'user_name': 'tester',
+        } for i, t in rec['tasks'].items()]})
+
     def delete(self, url, headers=None, **kw):
         jobid = int(url.rstrip('/').split('/')[-1])
         self.jobs[jobid]['state'] = 'CANCELLED'
+        for t in (self.jobs[jobid].get('tasks') or {}).values():
+            t['state'] = 'CANCELLED'
         return FakeResponse({})
 
 

@@ -1,0 +1,47 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 352" width="760" height="352" role="img" aria-label="A sweep is one job array: each task gets its parameters and writes its part" font-family="Inter, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="13">
+<title>A sweep is one job array: each task gets its parameters and writes its part</title>
+<defs><marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="#3b6496"/></marker></defs>
+<rect width="760" height="352" rx="12" fill="#10141b"/>
+<text x="24" y="34" font-size="15" font-weight="600" fill="#e6eaf0" text-anchor="start">A sweep is one job array: each task gets its parameters and writes its part</text>
+<rect x="24" y="116" width="176" height="112" rx="8" fill="#0e2a35" stroke="#18c3ef" stroke-width="2"/>
+<text x="40" y="140" font-size="13" font-weight="600" fill="#e6eaf0" text-anchor="start">sweep</text>
+<text x="40" y="156" font-size="11.5" font-weight="400" fill="#8a9aab" text-anchor="start">array:</text>
+<text x="40" y="172" font-size="11.5" font-weight="400" fill="#8a9aab" text-anchor="start">  lr: [0.1, 0.01]</text>
+<text x="40" y="188" font-size="11.5" font-weight="400" fill="#8a9aab" text-anchor="start">  layers: [2, 4]</text>
+<text x="40" y="204" font-size="11.5" font-weight="400" fill="#8a9aab" text-anchor="start">array_parallel: 2</text>
+<rect x="240" y="60" width="176" height="46" rx="8" fill="none" stroke="#3b6496" stroke-width="1.25"/>
+<text x="328.0" y="79.0" font-size="13" font-weight="600" fill="#e6eaf0" text-anchor="middle">task 0</text>
+<text x="328.0" y="97.0" font-size="11.5" font-weight="400" fill="#8a9aab" text-anchor="middle">lr=0.1 layers=2</text>
+<path d="M200 172C220 172 220 83 238 83" fill="none" stroke="#3b6496" stroke-width="1.25" marker-end="url(#a)"/>
+<path d="M416 83H446" fill="none" stroke="#3b6496" stroke-width="1.25" marker-end="url(#a)"/>
+<rect x="240" y="118" width="176" height="46" rx="8" fill="none" stroke="#3b6496" stroke-width="1.25"/>
+<text x="328.0" y="137.0" font-size="13" font-weight="600" fill="#e6eaf0" text-anchor="middle">task 1</text>
+<text x="328.0" y="155.0" font-size="11.5" font-weight="400" fill="#8a9aab" text-anchor="middle">lr=0.1 layers=4</text>
+<path d="M200 172C220 172 220 141 238 141" fill="none" stroke="#3b6496" stroke-width="1.25" marker-end="url(#a)"/>
+<path d="M416 141H446" fill="none" stroke="#3b6496" stroke-width="1.25" marker-end="url(#a)"/>
+<rect x="240" y="176" width="176" height="46" rx="8" fill="none" stroke="#3b6496" stroke-width="1.25"/>
+<text x="328.0" y="195.0" font-size="13" font-weight="600" fill="#e6eaf0" text-anchor="middle">task 2</text>
+<text x="328.0" y="213.0" font-size="11.5" font-weight="400" fill="#8a9aab" text-anchor="middle">lr=0.01 layers=2</text>
+<path d="M200 172C220 172 220 199 238 199" fill="none" stroke="#3b6496" stroke-width="1.25" marker-end="url(#a)"/>
+<path d="M416 199H446" fill="none" stroke="#3b6496" stroke-width="1.25" marker-end="url(#a)"/>
+<rect x="240" y="234" width="176" height="46" rx="8" fill="none" stroke="#3b6496" stroke-width="1.25"/>
+<text x="328.0" y="253.0" font-size="13" font-weight="600" fill="#e6eaf0" text-anchor="middle">task 3</text>
+<text x="328.0" y="271.0" font-size="11.5" font-weight="400" fill="#8a9aab" text-anchor="middle">lr=0.01 layers=4</text>
+<path d="M200 172C220 172 220 257 238 257" fill="none" stroke="#3b6496" stroke-width="1.25" marker-end="url(#a)"/>
+<path d="M416 257H446" fill="none" stroke="#3b6496" stroke-width="1.25" marker-end="url(#a)"/>
+<rect x="448" y="60" width="152" height="220" rx="8" fill="#0a0c10" stroke="#2a3340" stroke-width="1.25"/>
+<text x="464" y="84" font-size="13" font-weight="600" fill="#e6eaf0" text-anchor="start"></text>
+<text x="464" y="84" font-size="13" font-weight="600" fill="#e6eaf0" text-anchor="start">scores/</text>
+<text x="464" y="108" font-size="11.5" font-weight="400" fill="#8a9aab" text-anchor="start">task-0/  sealed</text>
+<text x="464" y="130" font-size="11.5" font-weight="400" fill="#8a9aab" text-anchor="start">task-1/  sealed</text>
+<text x="464" y="152" font-size="11.5" font-weight="400" fill="#8a9aab" text-anchor="start">task-2/  sealed</text>
+<text x="464" y="174" font-size="11.5" font-weight="400" fill="#8a9aab" text-anchor="start">task-3/  sealed</text>
+<text x="464" y="214" font-size="11.5" font-weight="600" fill="#e6eaf0" text-anchor="start">_lux.json</text>
+<text x="464" y="230" font-size="11.5" font-weight="400" fill="#8a9aab" text-anchor="start">sealed by the last</text>
+<text x="464" y="246" font-size="11.5" font-weight="400" fill="#8a9aab" text-anchor="start">task to finish</text>
+<rect x="632" y="136" width="104" height="64" rx="8" fill="none" stroke="#3b6496" stroke-width="1.25"/>
+<text x="684.0" y="164.0" font-size="13" font-weight="600" fill="#e6eaf0" text-anchor="middle">best</text>
+<text x="684.0" y="182.0" font-size="11.5" font-weight="400" fill="#8a9aab" text-anchor="middle">reads 4 rows</text>
+<path d="M600 168H630" fill="none" stroke="#3b6496" stroke-width="1.25" marker-end="url(#a)"/>
+<text x="380" y="322" font-size="11.5" font-weight="400" fill="#8a9aab" text-anchor="middle">afterok on an array waits for every task; one failed task fails the array and nothing reads a partial output.</text>
+</svg>
