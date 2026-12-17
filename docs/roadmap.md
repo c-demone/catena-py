@@ -211,6 +211,8 @@ In catena-enterprise:
 
 ## v0.7.2 — Fixes from building catena-app ✅
 
+- [x] catena-enterprise's Postgres store starts again: the job-array column `array` is a
+      reserved word in Postgres, now quoted
 - [x] `GET /runs` checks runs still marked running with their cluster, so a finished run
       doesn't stay *running* in lists (`?refresh=false` skips it); `remote` as a boolean
 - [x] `GET /clusters` returns every setting as written, so an editor that saves a profile

@@ -5,6 +5,7 @@
 Fixes found while building catena-app. Full change record: [v0.7.2 change record](https://c-demone.github.io/catena-py/changes/v0.7.2/).
 
 ### Fixed
+- The run store on Postgres (catena-enterprise) failed to start since 0.7.1: the job-array column is called `array`, a reserved word in Postgres. The store's SQL now quotes it; SQLite stores are unaffected
 - `GET /runs` checked nothing with the cluster, so a run that finished while nobody watched it stayed `RUNNING` in every list. Runs still marked running are now refreshed first: at most 10, each at most once per poll interval. `?refresh=false` gives the stored rows only
 - `GET /runs` sent `remote` as `0`/`1`; it is a boolean again
 - `GET /clusters` left out settings such as `user`, `ssh_files` and `log_dir`, so an editor that saved a profile back with `PUT` (which replaces it) dropped them. Every setting as written now comes with the resolved values
