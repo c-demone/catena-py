@@ -339,7 +339,12 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Runs */
+        /**
+         * Runs
+         * @description Recent runs, newest first. Runs still marked running are refreshed from
+         *     their cluster first (at most 10, each at most once per poll interval), so
+         *     a run that finished shows as finished; `refresh=false` skips that.
+         */
         get: operations["runs_api_v1_runs_get"];
         put?: never;
         /**
@@ -1477,6 +1482,7 @@ export interface operations {
         parameters: {
             query?: {
                 limit?: number;
+                refresh?: boolean;
             };
             header?: never;
             path?: never;

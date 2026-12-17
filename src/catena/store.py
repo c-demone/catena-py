@@ -155,7 +155,8 @@ class RunStore:
                     self._db.execute(statement)
             for table, column, kind in ADDED_COLUMNS:
                 if column not in self._columns(table):
-                    self._db.execute(f'ALTER TABLE {table} ADD COLUMN {column} {kind}')
+                    # quoted: `array` is a reserved word in Postgres
+                    self._db.execute(f'ALTER TABLE {table} ADD COLUMN "{column}" {kind}')
             self._q("DELETE FROM meta WHERE key='schema'")
             self._q("INSERT INTO meta VALUES ('schema', ?)", (str(SCHEMA_VERSION),))
             self._db.commit()
@@ -217,14 +218,15 @@ class RunStore:
             for i, job in enumerate(record.get('jobs', [])):
                 db._q("""INSERT INTO jobs (run_id, name, position, job_id,
                               depends_on, inputs, outputs, stdout, stderr, state, reused_from,
-                              array)
+                              "array")
                               VALUES (?,?,?,?,?,?,?,?,?,?,?,?)
                          ON CONFLICT (run_id, name) DO UPDATE SET position=excluded.position,
                               job_id=excluded.job_id, depends_on=excluded.depends_on,
                               inputs=excluded.inputs, outputs=excluded.outputs,
                               stdout=excluded.stdout, stderr=excluded.stderr,
                               state=excluded.state, reused_from=excluded.reused_from,
-                              array=excluded.array""",
+                              "array"=excluded."array"
+                         """,
                            (record['run_id'], job['name'], i,
                             None if job.get('jobid') is None else str(job['jobid']),
                             _dump(job.get('depends_on') or {}), _dump(job.get('inputs') or {}),

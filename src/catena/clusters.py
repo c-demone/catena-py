@@ -84,10 +84,14 @@ def validate(fields: Dict[str, Any]) -> Dict[str, Any]:
 
 def list_clusters(path: Optional[str] = None) -> List[Dict[str, Any]]:
     conf = CatenaConfig.read(str(config_path(path))) if config_path(path).is_file() else None
+    stored = (_read(config_path(path)).get('clusters') or {}) if conf else {}
     out = []
     for name in (conf.cluster_profiles() if conf else []):
         p = conf.get_profile(name)
-        out.append({'name': name, 'backend': getattr(p, 'backend', 'slurm'),
+        # every setting as written, so an editor can show it and PUT it back whole
+        # (PUT replaces the profile); then the resolved values on top
+        written = {k: v for k, v in (stored.get(name) or {}).items() if k in FIELDS}
+        out.append({**written, 'name': name, 'backend': getattr(p, 'backend', 'slurm'),
                     'api_host': getattr(p, 'api_host', None),
                     'api_port': getattr(p, 'api_port', None),
                     'api_proto': getattr(p, 'api_proto', None),

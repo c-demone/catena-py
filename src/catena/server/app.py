@@ -509,11 +509,34 @@ def create_app(token: Optional[str] = None, poll: float = 5.0,
 
     # ---- runs ----
 
+    refreshed: Dict[str, float] = {}             # run id -> when GET /runs last asked Slurm
+
     @app.get(f'{API}/runs', tags=['runs'], dependencies=secured)
-    def runs(limit: int = 20):
+    def runs(limit: int = 20, refresh: bool = True):
+        """
+        Recent runs, newest first. Runs still marked running are refreshed from
+        their cluster first (at most 10, each at most once per poll interval), so
+        a run that finished shows as finished; `refresh=false` skips that.
+        """
         p = current()
         owner = p.name if p is not None and not p.is_admin else None
-        return open_store().list_runs(limit, owner=owner)
+        store = open_store()
+        rows = store.list_runs(limit, owner=owner)
+        if refresh:
+            now = time.time()
+            live = [r['run_id'] for r in rows if r['status'] in ('RUNNING', 'UNKNOWN')
+                    and now - refreshed.get(r['run_id'], 0) >= poll][:10]
+            for run_id in live:
+                refreshed[run_id] = now
+                try:
+                    Run.load(run_id).refresh()
+                except Exception:                 # unreachable cluster: keep what's stored
+                    pass
+            if live:
+                rows = store.list_runs(limit, owner=owner)
+        for r in rows:
+            r['remote'] = bool(r.get('remote'))  # SQLite keeps it as 0/1
+        return rows
 
     def _open_and_submit(m, cleanup=None):
         try:

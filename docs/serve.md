@@ -7,7 +7,7 @@ directly. It covers clusters, manifests, runs, the job monitor, live updates and
 code-server sessions.
 
 ```console
-$ pip install "catena[serve] @ git+https://github.com/c-demone/catena-py@v0.7.1"
+$ pip install "catena[serve] @ git+https://github.com/c-demone/catena-py@v0.7.2"
 $ catena serve
 ╭──────────────────────────────────────────────────────────────╮
 │ catena serve 0.5.0 on http://127.0.0.1:8765                  │
@@ -58,7 +58,7 @@ All under `/api/v1`.
 | | `POST /manifests/plan` | graph JSON, run order, cluster, lux root |
 | | `POST /manifests/to-graph` | YAML → [graph JSON](#graph-json) |
 | | `POST /manifests/to-yaml` | graph JSON → YAML |
-| **Runs** | `GET /runs` | recent runs with status and counts (on a multi-user server: yours) |
+| **Runs** | `GET /runs` | recent runs, newest first, with how many jobs completed (on a multi-user server: yours). Runs still marked running are checked with their cluster first (`?refresh=false` skips that) |
 | | `POST /runs` | submit; returns the run summary |
 | | `GET /runs/{id}` | summary, DAG with live states, timeline (`?refresh=false` for stored data only) |
 | | `POST /runs/{id}/cancel` | cancel every unfinished job |
@@ -85,7 +85,7 @@ catena-app starts its own `catena serve` and needs to know when it's up and wher
 
 ```console
 $ catena serve --port 0 --ready-json
-{"event": "ready", "url": "http://127.0.0.1:53817", "api": "http://127.0.0.1:53817/api/v1", "token": "…", "version": "0.7.1", "plugins": []}
+{"event": "ready", "url": "http://127.0.0.1:53817", "api": "http://127.0.0.1:53817/api/v1", "token": "…", "version": "0.7.2", "plugins": []}
 ```
 
 `--port 0` takes any free port; `--ready-json` prints that one line on stdout once the

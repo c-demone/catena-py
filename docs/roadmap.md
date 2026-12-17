@@ -1,9 +1,9 @@
 # catena — Roadmap
 
-> **Current status:** v0.7.1 complete, in review (branch `v0.7.1`): job arrays, containers, the local executor, webhooks
-> **Next up:** v0.8.0 — Lux backends (with fetching a sample of cluster outputs for local runs); the v0.6.x hands-on validation is still open
+> **Current status:** v0.7.2 complete, in review (branch `release-0.7.2`): fixes found building catena-app
+> **Next up:** v0.8.0 — Lux backends (with fetching a sample of cluster outputs for local runs); the hands-on checklist runs alongside and gates v1.0
 > **Goal:** v1.0.0 — a stable backend that the catena UI and other tools build on
-> **Last updated:** 2026-12-17 (v0.7.1: job arrays, containers, local executor, webhooks)
+> **Last updated:** 2026-12-17 (v0.7.2: runs list, cluster settings, TypeScript client fixes)
 
 catena-py is the backend: everything the UI shows comes from here. A rule that runs
 through every release below: **all state, events, logs, metrics and data about a run
@@ -30,7 +30,8 @@ The UI (`catena-app`) and Lux (Rust) are separate projects with their own roadma
 | **v0.6.2** | For catena-app: cluster API and connection test, `auth: oidc`, the frozen sidecar; catena-app docs | ✅ Released |
 | **v0.6.x** | Hands-on validation of v0.2–v0.6, demos, docs pass; fixes as patches | ⏭ Next |
 | **v0.7.0** | Day-to-day operations: cancel a run, retry from the failed step, run one node (or a sub-graph) with stored upstream outputs, timeouts and retries | ✅ Released |
-| **v0.7.1** | Local executor, Slurm job arrays, Apptainer containers, webhook notifications | ✅ Done, in review |
+| **v0.7.1** | Local executor, Slurm job arrays, Apptainer containers, webhook notifications | ✅ Released |
+| **v0.7.2** | Patch: the runs list checks running runs with their cluster; every cluster setting in `GET /clusters`; TypeScript client fixes | ✅ Done, in review |
 | **v0.8.0** | Lux backends: Lux Local built in (single site, no daemon), Lux Fabric (Rust) as an optional backend; code snapshots, output samples | Planned |
 | **v0.9.0** | Release candidate: real-cluster test run, security review, docs finalized, PyPI | Planned |
 | **v1.0.0** | Stable: API v1 frozen, on PyPI, docs deployed | Goal |
@@ -208,6 +209,17 @@ In catena-enterprise:
 - [x] Container jobs: `container` runs the script through Apptainer (or Singularity)
 - [x] Notifications on run end (webhooks, sent once; `catena serve` watches runs that have them)
 
+## v0.7.2 — Fixes from building catena-app ✅
+
+- [x] catena-enterprise's Postgres store starts again: the job-array column `array` is a
+      reserved word in Postgres, now quoted
+- [x] `GET /runs` checks runs still marked running with their cluster, so a finished run
+      doesn't stay *running* in lists (`?refresh=false` skips it); `remote` as a boolean
+- [x] `GET /clusters` returns every setting as written, so an editor that saves a profile
+      back with `PUT` (which replaces it) loses nothing
+- [x] TypeScript client: `RunSummary` as each endpoint sends it (`job_count` and
+      `completed` in lists, `counts` per run); `followLogs` passes on the server's warnings
+
 ## v0.8.0 — Lux backends
 
 catena runs without the Lux data fabric. Two tiers share one contract (manifest
@@ -235,6 +247,9 @@ between them unchanged:
 - [ ] Review of credential handling, secrets and the environment allowlist
 - [ ] Docs complete: API, providers, deployment, monitoring
 - [ ] Packaging and publishing to PyPI
+- [ ] **Every hands-on check done**: the running validation checklist (each release adds
+      its checks; catena, catena-enterprise and catena-app) is ticked through, and what it
+      found is fixed. Nothing ships as 1.0 that has only been tested by machines
 
 ## v1.0.0 — Stable
 

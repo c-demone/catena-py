@@ -227,3 +227,16 @@ def test_sidecar_ready_line(tmp_path, monkeypatch, capsys):
     ready = json.loads(lines[0])
     assert ready['event'] == 'ready' and ready['token'] == 't'
     assert ready['url'].startswith('http://127.0.0.1:') and not ready['url'].endswith(':0')
+
+
+def test_listed_profiles_carry_every_setting(tmp_path, keychain):
+    """0.7.2: GET /clusters returns what PUT needs, so an editor doesn't drop settings."""
+    conf = tmp_path / 'conf.yml'
+    fields = {'api_host': 'slurm.lab', 'auth': 'token', 'user': 'alice',
+              'ssh_files': 'alice@login.lab', 'log_dir': '/scratch/alice/logs'}
+    save_cluster('lab', fields, conf, create=True)
+    listed = next(c for c in list_clusters(conf) if c['name'] == 'lab')
+    assert {k: listed[k] for k in fields} == fields
+    keep = {k: v for k, v in listed.items() if k not in ('name', 'remote', 'credential')}
+    save_cluster('lab', keep, conf)                       # saved back whole: nothing lost
+    assert yaml.safe_load(conf.read_text())['clusters']['lab']['user'] == 'alice'
