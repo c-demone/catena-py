@@ -1,9 +1,9 @@
 # catena — Roadmap
 
-> **Current status:** v0.7.2 complete, in review (branch `release-0.7.2`): fixes found building catena-app
+> **Current status:** v0.7.2 released: fixes found building catena-app
 > **Next up:** v0.8.0 — Lux backends (with fetching a sample of cluster outputs for local runs); the hands-on checklist runs alongside and gates v1.0
-> **Goal:** v1.0.0 — a stable backend that the catena UI and other tools build on
-> **Last updated:** 2026-12-17 (v0.7.2: runs list, cluster settings, TypeScript client fixes)
+> **Goal:** v1.0.0 — a stable backend on Slurm and Kubernetes that catena-app and other tools build on
+> **Last updated:** 2026-12-17 (plan to 1.0: v0.9 insights and `catena mcp`, v0.10 Kubernetes, v0.11 release candidate)
 
 catena-py is the backend: everything the UI shows comes from here. A rule that runs
 through every release below: **all state, events, logs, metrics and data about a run
@@ -31,14 +31,18 @@ The UI (`catena-app`) and Lux (Rust) are separate projects with their own roadma
 | **v0.6.x** | Hands-on validation of v0.2–v0.6, demos, docs pass; fixes as patches | ⏭ Next |
 | **v0.7.0** | Day-to-day operations: cancel a run, retry from the failed step, run one node (or a sub-graph) with stored upstream outputs, timeouts and retries | ✅ Released |
 | **v0.7.1** | Local executor, Slurm job arrays, Apptainer containers, webhook notifications | ✅ Released |
-| **v0.7.2** | Patch: the runs list checks running runs with their cluster; every cluster setting in `GET /clusters`; TypeScript client fixes | ✅ Done, in review |
+| **v0.7.2** | Patch: the runs list checks running runs with their cluster; every cluster setting in `GET /clusters`; TypeScript client fixes | ✅ Released |
 | **v0.8.0** | Lux backends: Lux Local built in (single site, no daemon), Lux Fabric (Rust) as an optional backend; code snapshots, output samples | Planned |
-| **v0.9.0** | Release candidate: real-cluster test run, security review, docs finalized, PyPI | Planned |
+| **v0.9.0** | Insights (requested vs used per job, recommendations in suggest mode) and `catena mcp` (catena's API as MCP tools for any agent) | Planned |
+| **v0.10.0** | Kubernetes executor: the same manifest runs on Slurm or Kubernetes | Planned |
+| **v0.11.0** | Release candidate: real-cluster runs on Slurm and Kubernetes, security review, docs finalized, PyPI | Planned |
 | **v1.0.0** | Stable: API v1 frozen, on PyPI, docs deployed | Goal |
 
 The apps are separate projects that build on `catena serve` and can start as soon as
 v0.5.0 is out, without waiting for 1.0: the **catena VS Code extension** and
-**catena-app** (after the Rubix canvas package). After 1.0: the Kubernetes executor.
+**catena-app**. Each catena-app version starts once the catena release it needs is
+tagged: Insights (app 0.5) and the assistant (app 0.6) need v0.9; Kubernetes in the app
+(0.7) needs v0.10.
 
 ---
 
@@ -187,7 +191,7 @@ In catena-enterprise:
       (asciinema cast and a GIF for the docs and README) of `catena run`, `catena monitor`
       and `catena serve`
 - [ ] **Docs pass**: fix what the validation finds and fill missing concepts; the docs are
-      finalized in v0.9.0
+      finalized in v0.11.0
 
 ## v0.7.0 — Operations ✅
 
@@ -241,9 +245,48 @@ between them unchanged:
       executor and previews
 - [ ] Conformance tests shared with the Lux repository: both backends pass them
 
-## v0.9.0 — Release candidate
+## v0.9.0 — Insights and `catena mcp`
 
-- [ ] Both reference pipelines on a real cluster: a public-data AI pipeline (Python, R or Julia, train, evaluate) and an HPC parameter sweep (job array, aggregate, report)
+Every run already records what each job asked for and what it used (Slurm accounting,
+since v0.4). v0.9 turns that into recommendations, and opens catena to agents.
+
+- [ ] Insights API: `GET /pipelines/{p}/insights` and `catena insights`. Per job over its
+      recent runs: CPUs, memory and time requested vs used, queue wait, core-hours, how it
+      ended. A job is recognised across runs by pipeline and job name, plus the code hash
+      and an input-size bucket from v0.8
+- [ ] Recommendations: memory, time limit, CPUs, partition, array parallelism, and skipping
+      work whose code and inputs haven't changed. The thresholds are settings
+- [ ] `optimize: off | suggest` per pipeline (suggest is the default); applying
+      recommendations automatically (`auto`) comes after 1.0
+- [ ] `catena mcp`: catena's API as MCP tools (runs, events, logs, jobs, clusters,
+      manifests, insights), acting as the signed-in user with their roles. Any MCP client
+      can use it: Claude, ChatGPT, Gemini, GitHub Copilot in VS Code or code-server.
+      Changes (submit, retry, cancel) are separate tools the client confirms. catena-app's
+      assistant is built on the same tools
+- [ ] catena's own CI runs against Postgres too (catena-enterprise's store), so a store
+      change can't break team servers again
+
+## v0.10.0 — Kubernetes executor
+
+A third executor beside Slurm and local; the cluster a run goes to picks it, and the
+manifest doesn't change. The local executor already does what Kubernetes needs from
+catena: start each job when its parents finish, retry it, measure what it used.
+
+- [ ] A job is a Kubernetes Job (one pod) in the user's namespace; job arrays become
+      Indexed Jobs
+- [ ] `container:` is the job's image (the same key as Apptainer on Slurm); CPUs, memory,
+      GPUs and time as requests, limits and `activeDeadlineSeconds`
+- [ ] Queues and quotas through Kueue
+- [ ] Lux data through a shared volume, or object storage through Lux Fabric
+- [ ] Logs from the pod, usage from the job driver's measurements, so insights work the same
+- [ ] Runs as the user's namespace and service account; Kubernetes trusts the same OIDC sign-in
+- [ ] Cluster profiles for Kubernetes (a kubeconfig context and namespace), covered by the
+      cluster API and the connection test
+- [ ] A k3s test cluster under `dev/`, beside the Slurm one; CI runs the example on it
+
+## v0.11.0 — Release candidate
+
+- [ ] Both reference pipelines on a real Slurm cluster and on Kubernetes: a public-data AI pipeline (Python, R or Julia, train, evaluate) and an HPC parameter sweep (job array, aggregate, report)
 - [ ] Review of credential handling, secrets and the environment allowlist
 - [ ] Docs complete: API, providers, deployment, monitoring
 - [ ] Packaging and publishing to PyPI
@@ -278,10 +321,11 @@ is the same server hosted for many users (v0.6.0).
 
 ## After 1.0
 
-- **Kubernetes executor** (v1.x): one Kubernetes Job per task, catena drives the DAG,
-  Lux data through object storage; the same manifest runs on Slurm or AKS. Every job is a
-  container: a startup container injects the static job driver, code and data arrive through
-  `lux-csi`, images come from the user's CI (optional `build:` later)
+- **Automatic optimization** (`optimize: auto`): recommendations applied at submit time,
+  within limits an admin sets, each change recorded as a `tuned` event and reversible
+- **Kubernetes, further**: a startup container that injects the static job driver, code and
+  data through `lux-csi`, optional `build:` for images
+- **Schedules and data-arrival triggers** in `catena serve`
 - **Rubix link**: deploy a cluster and open it in catena
 
 ## Decided
@@ -305,3 +349,7 @@ is the same server hosted for many users (v0.6.0).
   in code-server; the open-source alternative is an escape hatch, not the main workflow.
 - Every piece of run data is available through catena-py, so the UI can be a full
   job monitor.
+- Both Slurm and Kubernetes ship in 1.0 (Kubernetes in v0.10).
+- Agents reach catena through `catena mcp`, as the signed-in user. The model is a setting
+  (Claude, GPT, Gemini, Azure OpenAI, any OpenAI-compatible endpoint); the community
+  edition brings its own key, the enterprise edition lets an admin choose the providers.
