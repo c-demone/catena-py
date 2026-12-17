@@ -14,9 +14,11 @@ or a URL whose scheme a plug-in registers under the `catena.stores` entry points
 
     runs      one row per run (manifest, profile, paths, status, owner)
 
-    jobs    one row per job (Slurm id, dependencies, state, details)
-    events  append-only: run_submitted, job_submitted, state_changed,
-            details, run_finished, and the job driver's own events
+    jobs    one row per job (Slurm id, dependencies, state, details); a job
+            whose outputs were reused from an earlier run has no Slurm id,
+            state REUSED and `reused_from` = that run
+    events  append-only: run_submitted, job_submitted, job_reused, state_changed,
+            details, run_cancelled, run_finished, and the job driver's own events
 """
 from __future__ import annotations
 
@@ -29,7 +31,7 @@ from contextlib import contextmanager
 from pathlib import Path
 from typing import Any, Dict, Iterator, List, Optional
 
-SCHEMA_VERSION = 2
+SCHEMA_VERSION = 3
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT);
@@ -86,7 +88,10 @@ CREATE TABLE IF NOT EXISTS sessions (
 """
 
 # columns added since schema 1: (table, column, type); added where missing
-ADDED_COLUMNS = [('runs', 'owner', 'TEXT'), ('sessions', 'owner', 'TEXT')]
+ADDED_COLUMNS = [('runs', 'owner', 'TEXT'), ('sessions', 'owner', 'TEXT'),
+                 # 0.7: a run started from an earlier one (retry, or a sub-graph
+                 # reusing its outputs), and jobs whose outputs came from another run
+                 ('runs', 'parent_run', 'TEXT'), ('jobs', 'reused_from', 'TEXT')]
 
 
 def _locked(method):
@@ -186,40 +191,45 @@ class RunStore:
         ts = ts or time.time()
         with self._tx() as db:
             db._q("""INSERT INTO runs (run_id, manifest, profile, cluster_profile,
-                          lux_root, remote, work_dir, log_dir, submitted, status, owner)
-                          VALUES (?,?,?,?,?,?,?,?,?,?,?)
+                          lux_root, remote, work_dir, log_dir, submitted, status, owner,
+                          parent_run)
+                          VALUES (?,?,?,?,?,?,?,?,?,?,?,?)
                      ON CONFLICT (run_id) DO UPDATE SET manifest=excluded.manifest,
                           profile=excluded.profile, cluster_profile=excluded.cluster_profile,
                           lux_root=excluded.lux_root, remote=excluded.remote,
                           work_dir=excluded.work_dir, log_dir=excluded.log_dir,
                           submitted=excluded.submitted, status=excluded.status,
-                          owner=excluded.owner""",
+                          owner=excluded.owner, parent_run=excluded.parent_run""",
                        (record['run_id'], record.get('manifest'), record.get('profile'),
                         record.get('cluster_profile'), record.get('lux_root'),
                         int(bool(record.get('remote'))), record.get('work_dir'),
                         record.get('log_dir'), _submitted(record, ts), status,
-                        record.get('owner') or _owner()))
+                        record.get('owner') or _owner(), record.get('parent_run')))
             db._q("INSERT INTO events (run_id, job, ts, kind, data) VALUES (?,?,?,?,?)",
                        (record['run_id'], None, _submitted(record, ts), 'run_submitted',
                         _dump({'jobs': len(record.get('jobs', []))})))
             for i, job in enumerate(record.get('jobs', [])):
                 db._q("""INSERT INTO jobs (run_id, name, position, job_id,
-                              depends_on, inputs, outputs, stdout, stderr, state)
-                              VALUES (?,?,?,?,?,?,?,?,?,?)
+                              depends_on, inputs, outputs, stdout, stderr, state, reused_from)
+                              VALUES (?,?,?,?,?,?,?,?,?,?,?)
                          ON CONFLICT (run_id, name) DO UPDATE SET position=excluded.position,
                               job_id=excluded.job_id, depends_on=excluded.depends_on,
                               inputs=excluded.inputs, outputs=excluded.outputs,
                               stdout=excluded.stdout, stderr=excluded.stderr,
-                              state=excluded.state""",
+                              state=excluded.state, reused_from=excluded.reused_from""",
                            (record['run_id'], job['name'], i,
                             None if job.get('jobid') is None else str(job['jobid']),
                             _dump(job.get('depends_on') or {}), _dump(job.get('inputs') or {}),
                             _dump(job.get('outputs') or []), job.get('stdout'),
-                            job.get('stderr'), job.get('state')))
+                            job.get('stderr'), job.get('state'), job.get('reused_from')))
                 if job.get('jobid') is not None:
                     db._q("INSERT INTO events (run_id, job, ts, kind, data) VALUES (?,?,?,?,?)",
                                (record['run_id'], job['name'], _submitted(record, ts),
                                 'job_submitted', _dump({'job_id': job['jobid']})))
+                elif job.get('reused_from'):
+                    db._q("INSERT INTO events (run_id, job, ts, kind, data) VALUES (?,?,?,?,?)",
+                               (record['run_id'], job['name'], _submitted(record, ts),
+                                'job_reused', _dump({'from': job['reused_from']})))
 
     @_locked
     def record_state(self, run_id: str, job: str, state: Optional[str],
@@ -301,13 +311,22 @@ class RunStore:
         """Recent runs, newest first; only `owner`'s when given."""
         where, args = ('WHERE r.owner = ?', [owner]) if owner is not None else ('', [])
         cols = ('r.run_id, r.manifest, r.profile, r.cluster_profile, r.lux_root, r.remote, '
-                'r.work_dir, r.log_dir, r.submitted, r.finished, r.status, r.owner')
+                'r.work_dir, r.log_dir, r.submitted, r.finished, r.status, r.owner, '
+                'r.parent_run')
         rows = self._q(f"""
             SELECT {cols}, COUNT(j.name) AS job_count,
                    SUM(CASE WHEN j.state = 'COMPLETED' THEN 1 ELSE 0 END) AS completed
             FROM runs r LEFT JOIN jobs j ON j.run_id = r.run_id {where}
             GROUP BY {cols} ORDER BY r.submitted DESC LIMIT ?""", args + [limit])
         return [dict(r) for r in rows]
+
+    @_locked
+    def latest_run_of(self, manifest: str, owner: Optional[str] = None) -> Optional[str]:
+        """The newest run of a manifest (by its path), only among `owner`'s when given."""
+        mine, args = (' AND owner = ?', [owner]) if owner is not None else ('', [])
+        row = self._q(f"SELECT run_id FROM runs WHERE manifest = ?{mine} "
+                      "ORDER BY submitted DESC LIMIT 1", [str(manifest)] + args).fetchone()
+        return row['run_id'] if row else None
 
     @_locked
     def events(self, run_id: str, job: Optional[str] = None) -> List[Dict[str, Any]]:

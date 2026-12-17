@@ -342,8 +342,32 @@ export interface paths {
         /** Runs */
         get: operations["runs_api_v1_runs_get"];
         put?: never;
-        /** Submit */
+        /**
+         * Submit
+         * @description Submit a manifest, or part of it (`only`) reusing an earlier run's outputs.
+         */
         post: operations["submit_api_v1_runs_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/runs/{run_id}/retry": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Retry
+         * @description A new run of every job that didn't complete and every job after it; completed
+         *     jobs are reused (state REUSED), so nothing finished runs twice.
+         */
+        post: operations["retry_api_v1_runs__run_id__retry_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -689,6 +713,34 @@ export interface components {
             /** Lux Root */
             lux_root?: string | null;
         };
+        /**
+         * RetryIn
+         * @description Run again what didn't complete in a run, reusing the jobs that did. The run's own
+         *     manifest file is used unless a new `path` or the `yaml` text is given (a run
+         *     submitted as YAML text needs it: the server doesn't keep that text).
+         */
+        RetryIn: {
+            /**
+             * Path
+             * @description the manifest's path, if it moved since the run
+             */
+            path?: string | null;
+            /**
+             * Yaml
+             * @description the manifest as YAML text
+             */
+            yaml?: string | null;
+            /**
+             * Base Dir
+             * @description folder scripts are relative to (with yaml)
+             */
+            base_dir?: string | null;
+            /**
+             * Run Id
+             * @description id for the new run
+             */
+            run_id?: string | null;
+        };
         /** RunIn */
         RunIn: {
             /** Path */
@@ -709,6 +761,22 @@ export interface components {
             lux_root?: string | null;
             /** Run Id */
             run_id?: string | null;
+            /**
+             * Only
+             * @description run only these jobs; the jobs they need are reused from `from_run`
+             */
+            only?: string[] | null;
+            /**
+             * Downstream
+             * @description with `only`: also run every job after them
+             * @default false
+             */
+            downstream: boolean;
+            /**
+             * From Run
+             * @description reuse outputs of this run (id, prefix, or 'latest' for this manifest) for the jobs that don't run
+             */
+            from_run?: string | null;
         };
         /** SessionIn */
         SessionIn: {
@@ -1442,6 +1510,41 @@ export interface operations {
         requestBody: {
             content: {
                 "application/json": components["schemas"]["RunIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    retry_api_v1_runs__run_id__retry_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                run_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["RetryIn"] | null;
             };
         };
         responses: {

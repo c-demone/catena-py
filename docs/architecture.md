@@ -50,7 +50,7 @@ as their own Slurm user, and each sees their own runs. → [Enterprise edition](
 
 | What | How, today | From v0.9 |
 | --- | --- | --- |
-| catena | `pip install "catena[all] @ git+https://github.com/c-demone/catena-py@v0.6.2"` | `pip install "catena[all]"` from PyPI |
+| catena | `pip install "catena[all] @ git+https://github.com/c-demone/catena-py@v0.7.0"` | `pip install "catena[all]"` from PyPI |
 | catena-enterprise | the container image, built from its repository | an image in a private registry, for licensees |
 | catena-app | — (in development) | installers for macOS, Windows and Linux; the web app is served by an enterprise deployment |
 | TypeScript client | from `clients/typescript` | `npm install @c-demone/catena-client` |

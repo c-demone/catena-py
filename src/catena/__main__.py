@@ -38,7 +38,7 @@ console = Console()
 
 STATE_STYLE = {
     'PENDING': 'yellow', 'CONFIGURING': 'yellow', 'RUNNING': 'cyan',
-    'COMPLETING': 'cyan', 'COMPLETED': 'green', 'SKIPPED': 'dim',
+    'COMPLETING': 'cyan', 'COMPLETED': 'green', 'REUSED': 'dim green', 'SKIPPED': 'dim',
     'CANCELLED': 'magenta', 'FAILED': 'bold red', 'TIMEOUT': 'bold red',
     'OUT_OF_MEMORY': 'bold red', 'NODE_FAIL': 'bold red',
 }
@@ -130,13 +130,41 @@ def summarize(states: Dict[str, str]) -> int:
     return 0
 
 
+def _names(value: Optional[str]) -> Optional[List[str]]:
+    """'a,b c' -> ['a', 'b', 'c']; None stays None."""
+    if not value:
+        return None
+    return [n for part in value.split(',') for n in part.split() if n]
+
+
 def cmd_run(args) -> int:
     from .jobs import Manifest
     if args.dry_run:
         return cmd_plan(args)
+    if args.downstream and not args.only:
+        console.print('[bold red]✖ --downstream needs --only (the jobs to start from)[/bold red]')
+        return 1
 
     manifest = Manifest(args.manifest, _submit=False, run_id=args.run_id,
-                        lux_root=args.lux_root, cluster=args.cluster)
+                        lux_root=args.lux_root, cluster=args.cluster,
+                        only=_names(args.only), downstream=args.downstream,
+                        from_run=args.from_run)
+    return _submit_and_show(manifest, args, 'catena run')
+
+
+def cmd_retry(args) -> int:
+    from .jobs import Manifest
+    from .runs import RunNotFound
+    try:
+        run = load_run(args.run)
+        manifest = Manifest.retry_of(run, manifest=args.manifest, run_id=args.run_id)
+    except (RunNotFound, FileNotFoundError) as e:
+        console.print(f'[bold red]✖ {e}[/bold red]')
+        return 1
+    return _submit_and_show(manifest, args, f'catena retry · from {run.run_id}')
+
+
+def _submit_and_show(manifest, args, label: str) -> int:
     try:
         manifest.open()
         with console.status('submitting jobs…'):
@@ -148,15 +176,20 @@ def cmd_run(args) -> int:
         manifest.close()
 
     record = manifest.run_record()
-    title = f'catena run · {manifest.run_id}'
+    title = f'{label} · {manifest.run_id}'
     data = f"{manifest.lux_root.rstrip('/')}/{manifest.run_id}"
     text = f'run [bold]{manifest.run_id}[/bold] · data in [cyan]{data}[/cyan]'
     if manifest.remote:
         text += (f' on {manifest.cluster_profile}\nlogs in [cyan]{manifest.log_dir}[/cyan] '
                  f'[dim]({manifest.run_id}.<job>.<id>.out)[/dim]')
+    reused = [j for j in record['jobs'] if j.get('state') == 'REUSED']
+    if reused:
+        sources = sorted({j['reused_from'] for j in reused})
+        text += (f"\n[dim]reusing outputs of[/dim] {', '.join(j['name'] for j in reused)} "
+                 f"[dim]from[/dim] {', '.join(sources)}")
     console.print(Panel.fit(text, border_style='green'))
     if not args.wait:
-        console.print(jobs_table(record['jobs'], {}, title))
+        console.print(jobs_table(record['jobs'], {j['name']: j['state'] for j in reused}, title))
         console.print(f'[dim]follow with:[/dim] catena status {manifest.run_id} --watch')
         return 0
 
@@ -198,6 +231,26 @@ def cmd_status(args) -> int:
         return summarize(watch(rows, poll, title, args.poll))
     states, _ = poll({})
     console.print(jobs_table([j.row for j in run.jobs if j.jobid is not None], states, title))
+    return 0
+
+
+def cmd_cancel(args) -> int:
+    from .runs import RunNotFound
+    try:
+        run = load_run(args.run)
+    except RunNotFound as e:
+        console.print(f'[bold red]✖ {e}[/bold red]')
+        return 1
+    try:
+        with console.status(f'cancelling run {run.run_id}…'):
+            cancelled = run.cancel()
+    except Exception as e:
+        console.print(f'[bold red]✖ {e}[/bold red]')
+        return 1
+    if cancelled:
+        console.print(f'[yellow]■ cancelled {len(cancelled)} job(s):[/yellow] ' + ', '.join(cancelled))
+    else:
+        console.print('[dim]nothing to cancel: every job has finished[/dim]')
     return 0
 
 
@@ -605,13 +658,35 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument('--dry-run', action='store_true', help='same as `catena plan`')
     p.add_argument('--cluster', default=None,
                    help="cluster profile to use instead of the manifest's (name or name@config.yml)")
+    p.add_argument('--only', default=None, metavar='JOBS',
+                   help='run only these jobs (comma-separated); jobs they need are reused '
+                        'from --from-run')
+    p.add_argument('--downstream', action='store_true',
+                   help='with --only: also run every job that depends on them')
+    p.add_argument('--from-run', default=None, metavar='RUN',
+                   help="reuse outputs of this run (id, prefix, or 'latest' for this manifest) "
+                        "for the jobs that don't run")
     p.set_defaults(func=cmd_run)
+
+    p = sub.add_parser('retry', parents=[common],
+                       help='run again what failed in a run, reusing what completed')
+    p.add_argument('run', help="run id, a unique prefix of it, or 'latest'")
+    p.add_argument('--manifest', default=None,
+                   help="the manifest's path, if it has moved since the run")
+    p.add_argument('--run-id', default=None, help='id for the new run')
+    p.add_argument('--wait', action='store_true', help='watch until every job finishes')
+    p.add_argument('--poll', type=int, default=10, help='seconds between polls')
+    p.set_defaults(func=cmd_retry)
 
     p = sub.add_parser('status', parents=[common], help='show the state of a recorded run')
     p.add_argument('run', help="run id, a unique prefix of it, or 'latest'")
     p.add_argument('--watch', action='store_true')
     p.add_argument('--poll', type=int, default=10)
     p.set_defaults(func=cmd_status)
+
+    p = sub.add_parser('cancel', parents=[common], help='cancel every unfinished job of a run')
+    p.add_argument('run', help="run id, a unique prefix of it, or 'latest'")
+    p.set_defaults(func=cmd_cancel)
 
     p = sub.add_parser('runs', parents=[common], help='list recent runs')
     p.add_argument('--limit', type=int, default=20)

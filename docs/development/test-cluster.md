@@ -56,17 +56,8 @@ see [Remote execution](../remote.md#try-it-with-the-test-cluster).
 
 ## How it's put together
 
-```mermaid
-flowchart LR
-  subgraph container [catena-slurm container]
-    direction LR
-    rest[slurmrestd :6820<br/>JWT] --> ctld[slurmctld]
-    ctld --> d[slurmd<br/>node 'slurm']
-    cli[catena CLI<br/>user 'catena'] -->|HTTP| rest
-    d --> jobs[jobs write to<br/>~/lux/&lt;run&gt;]
-  end
-  host[(repo on host)] -- /data --> cli
-```
+![The test cluster is one container: a full Slurm with slurmrestd](../images/diagrams/test-cluster-light.svg#only-light)
+![The test cluster is one container: a full Slurm with slurmrestd](../images/diagrams/test-cluster-dark.svg#only-dark)
 
 | File | Role |
 | --- | --- |

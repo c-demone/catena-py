@@ -6,11 +6,14 @@ from abc import ABC, abstractmethod
 from dataclasses import asdict, dataclass, field
 from typing import Any, Dict, List, Optional
 
-# states after which a job never runs again ('SKIPPED' is catena's own: a job
-# cancelled because an afterok parent failed)
+# states after which a job never runs again. 'SKIPPED' and 'REUSED' are catena's
+# own: a job cancelled because an afterok parent failed, and a job not run because
+# its outputs were taken from an earlier run
 FINAL_STATES = frozenset({'COMPLETED', 'FAILED', 'CANCELLED', 'TIMEOUT',
                           'OUT_OF_MEMORY', 'NODE_FAIL', 'PREEMPTED', 'BOOT_FAIL',
-                          'DEADLINE', 'SKIPPED'})
+                          'DEADLINE', 'SKIPPED', 'REUSED'})
+# states whose outputs children can use
+SUCCESS_STATES = frozenset({'COMPLETED', 'REUSED'})
 
 
 @dataclass

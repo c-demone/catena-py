@@ -25,6 +25,28 @@ Attributes:
 DependencyType = Literal['after', 'afterany', 'afterok', 'afternotok', 'singleton']
 
 
+def parse_duration(value: Union[int, str], allow_zero: bool = False) -> int:
+    """Seconds from 90, '90', '90s', '30m', '2h', '1h30m' or '1d'."""
+    import re
+    if isinstance(value, bool):
+        raise ValueError(f"not a duration: {value!r}")
+    if isinstance(value, (int, float)):
+        seconds = int(value)
+    else:
+        text = str(value).strip().lower()
+        if text.isdigit():
+            seconds = int(text)
+        else:
+            parts = re.fullmatch(r'(?:(\d+)d)?(?:(\d+)h)?(?:(\d+)m)?(?:(\d+)s)?', text)
+            if not text or not parts:
+                raise ValueError(f"not a duration: {value!r} (use e.g. 90s, 30m, 2h, 1h30m)")
+            d, h, m, s = (int(x or 0) for x in parts.groups())
+            seconds = ((d * 24 + h) * 60 + m) * 60 + s
+    if seconds < 0 or (seconds == 0 and not allow_zero):
+        raise ValueError(f"a duration must be positive, not {value!r}")
+    return seconds
+
+
 class LuxOutput(BaseModel):
     """
     A data output a job produces through Lux.
@@ -69,6 +91,17 @@ class JobOptions(SlurmSubmit):
             prepended. For example, command='python -m' would result in the
             `job_script` being called as: `python -m <job_script>`. Generally,
             the default should give the right result.
+
+        retries: how many more times to run the script when it fails, inside the
+            same Slurm job (default 0). Outputs of a failed attempt are removed
+            before the next one.
+
+        retry_delay: wait between attempts: seconds, or '30s', '5m', '1h'
+            (default 30s).
+
+        timeout: stop one attempt after this long ('90s', '30m', '2h', '1h30m', or
+            seconds) and count it as failed (exit 124). Slurm's `time_limit` still
+            caps the whole job, every attempt included.
     """
     name: Optional[str] = None
     env_modules: Optional[List[str]] = None
@@ -79,6 +112,26 @@ class JobOptions(SlurmSubmit):
     dependencies: Optional[Dict[DependencyType, Union[str, List[str]]]] = None
     inputs: Optional[Dict[str, str]] = None
     outputs: Optional[Dict[str, Optional[LuxOutput]]] = None
+    retries: Optional[int] = None
+    retry_delay: Optional[Union[int, str]] = None
+    timeout: Optional[Union[int, str]] = None
+
+    @field_validator('retries')
+    @classmethod
+    def retries_not_negative(cls, v):
+        if v is not None and not 0 <= v <= 20:
+            raise ValueError('retries must be between 0 and 20')
+        return v
+
+    @field_validator('retry_delay')
+    @classmethod
+    def delay_in_seconds(cls, v):
+        return None if v is None else parse_duration(v, allow_zero=True)
+
+    @field_validator('timeout')
+    @classmethod
+    def timeout_in_seconds(cls, v):
+        return None if v is None else parse_duration(v)
 
     @field_validator('job_script')
     @classmethod
@@ -95,7 +148,8 @@ class JobOptions(SlurmSubmit):
 
 # options that catena handles itself; the rest are sbatch options
 EXT_OPTS = ['env_modules', 'job_script', 'env_extra', 'job_script_args',
-            'command', 'dependencies', 'inputs', 'outputs']
+            'command', 'dependencies', 'inputs', 'outputs',
+            'retries', 'retry_delay', 'timeout']
 
 
 class JobDefinition(JobOptions):

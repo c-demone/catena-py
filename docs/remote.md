@@ -5,18 +5,8 @@ catena can run on your laptop, a desktop or a server that is **not** part of the
 cluster, and submit pipelines to the cluster through its REST API. Nothing of catena
 needs to run on the cluster except the jobs themselves.
 
-```mermaid
-flowchart LR
-  subgraph laptop [Your machine]
-    cli[catena CLI<br/>manifests, scripts,<br/>token in keychain]
-  end
-  subgraph cluster [Cluster]
-    rest[slurmrestd] --> ctld[slurmctld] --> node[compute nodes<br/>jobs run in work_dir]
-    login[login node]
-  end
-  cli -- "HTTPS + token" --> rest
-  cli -. "or ssh tunnel" .-> login -.-> rest
-```
+![From your machine, catena reaches the cluster only through slurmrestd](images/diagrams/remote-light.svg#only-light)
+![From your machine, catena reaches the cluster only through slurmrestd](images/diagrams/remote-dark.svg#only-dark)
 
 What happens on a remote run:
 

@@ -17,6 +17,22 @@ class ManifestIn(BaseModel):
 
 class RunIn(ManifestIn):
     run_id: Optional[str] = None
+    only: Optional[List[str]] = Field(
+        None, description="run only these jobs; the jobs they need are reused from `from_run`")
+    downstream: bool = Field(False, description="with `only`: also run every job after them")
+    from_run: Optional[str] = Field(
+        None, description="reuse outputs of this run (id, prefix, or 'latest' for this "
+                          "manifest) for the jobs that don't run")
+
+
+class RetryIn(BaseModel):
+    """Run again what didn't complete in a run, reusing the jobs that did. The run's own
+    manifest file is used unless a new `path` or the `yaml` text is given (a run
+    submitted as YAML text needs it: the server doesn't keep that text)."""
+    path: Optional[str] = Field(None, description="the manifest's path, if it moved since the run")
+    yaml: Optional[str] = Field(None, description="the manifest as YAML text")
+    base_dir: Optional[str] = Field(None, description="folder scripts are relative to (with yaml)")
+    run_id: Optional[str] = Field(None, description="id for the new run")
 
 
 class GraphIn(BaseModel):

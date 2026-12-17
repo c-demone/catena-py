@@ -19,7 +19,8 @@ from typing import Any, Dict, Iterator, List, Optional
 
 from loguru import logger
 
-from .executors import FINAL_STATES, JobDetails, Usage, executor_for, expand_log_path
+from .executors import (FINAL_STATES, SUCCESS_STATES, JobDetails, Usage, executor_for,
+                        expand_log_path)
 from .store import RunStore, open_store
 
 
@@ -48,6 +49,11 @@ class RunJob:
     @property
     def depends_on(self) -> Dict[str, List[str]]:
         return self.row.get('depends_on') or {}
+
+    @property
+    def reused_from(self) -> Optional[str]:
+        """The run whose outputs this job reuses (state REUSED), else None."""
+        return self.row.get('reused_from')
 
     def stored_details(self) -> Optional[JobDetails]:
         data = self.row.get('details')
@@ -196,7 +202,7 @@ class Run:
                 continue
             if job.state not in FINAL_STATES:
                 parents = job.depends_on.get('afterok', [])
-                if any(states.get(p) in FINAL_STATES - {'COMPLETED'} for p in parents):
+                if any(states.get(p) in FINAL_STATES - SUCCESS_STATES for p in parents):
                     try:
                         self.executor.cancel(job.jobid)
                     except Exception as e:
@@ -253,6 +259,27 @@ class Run:
             self.store.add_event(self.run_id, job.name, 'details',
                                  {'exit_code': merged.exit_code, 'nodes': merged.nodes,
                                   'source': merged.source})
+
+    def cancel(self) -> List[str]:
+        """
+        Cancel every job of the run that hasn't finished: running, pending, and jobs
+        still waiting on a parent. Returns the names cancelled. The run ends as
+        CANCELLED once nothing is left running.
+        """
+        self.refresh(events=False)
+        cancelled = []
+        for job in self.jobs:
+            if job.jobid is None or job.state in FINAL_STATES:
+                continue
+            self.executor.cancel(job.jobid)
+            self.store.record_state(self.run_id, job.name, 'CANCELLED')
+            cancelled.append(job.name)
+        self.store.add_event(self.run_id, None, 'run_cancelled', {'jobs': cancelled})
+        self.reload()
+        if self.done and self.status in ('RUNNING', 'UNKNOWN'):
+            self.store.finish_run(self.run_id, 'CANCELLED')
+            self.reload()
+        return cancelled
 
     def wait(self, poll: float = 10.0, callback=None) -> Dict[str, Optional[str]]:
         while True:

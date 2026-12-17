@@ -101,17 +101,8 @@ Don't import them from core code without bringing them up to the same standard (
 
 ## How a run flows through the code
 
-```mermaid
-flowchart TD
-    A["catena run manifest.yml<br/>(__main__.py)"] --> B["Manifest.load()<br/>YAML → JobManifest → JobDefinitions"]
-    B --> C["TaskDAG<br/>validate edges, cycles"]
-    C --> D["Manifest.build_jobs()<br/>one SlurmJob per definition"]
-    D --> E["JobScript renders script<br/>lux.wrap_script adds the driver"]
-    E --> F["Jobs.submit()<br/>topological order"]
-    F --> G["SlurmJob.submit()<br/>--dependency from parent ids<br/>POST job/submit"]
-    G --> H["Manifest.save_run()<br/>~/.catena/runs/&lt;id&gt;.json"]
-    H --> I["Jobs.wait() / catena status<br/>GET job/{id}, cancel SKIPPED"]
-```
+![What happens between catena run and Slurm](../images/diagrams/internals-light.svg#only-light)
+![What happens between catena run and Slurm](../images/diagrams/internals-dark.svg#only-dark)
 
 ## Conventions
 

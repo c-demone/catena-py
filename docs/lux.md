@@ -6,20 +6,8 @@ Lux is how catena tasks hand data to each other, whatever language they're writt
 !!! note "Lux Local and Lux Fabric"
     What this page describes is **Lux Local**: built into catena, no daemon, nothing to install on the cluster beyond `pyarrow` where a job reads or writes tables. It covers a single site completely. **Lux Fabric**, the Rust Lux (planned), is an optional backend for multi-site work, cloud bursting and large data; it uses the same manifests, `LUX_*` variables and on-disk format, so pipelines move between the two unchanged. Jobs that declare no `inputs` or `outputs` don't use Lux at all.
 
-```mermaid
-flowchart LR
-    subgraph clean [clean · Python]
-      W[lux.put_table] 
-    end
-    subgraph fs [shared filesystem · lux_root/run_id]
-      D[(clean/rates/<br/>_lux.json<br/>part-0.parquet)]
-    end
-    subgraph model [model · R]
-      R[arrow::open_dataset]
-    end
-    W -- LUX_OUT_RATES --> D
-    D -- LUX_IN_RATES --> R
-```
+![A task writes an output; the next task reads it from the shared filesystem](images/diagrams/lux-handoff-light.svg#only-light)
+![A task writes an output; the next task reads it from the shared filesystem](images/diagrams/lux-handoff-dark.svg#only-dark)
 
 ## Declaring data in a manifest
 

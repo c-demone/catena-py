@@ -156,6 +156,9 @@ class SlurmJob:
                  jwt_lifespan: Optional[int] = 7200,
                  remote: bool = False,
                  pyflake: Optional[bool] = True,
+                 retries: Optional[int] = None,
+                 retry_delay: Optional[int] = None,
+                 timeout: Optional[int] = None,
                  **kwargs
                 ):
         
@@ -244,11 +247,14 @@ class SlurmJob:
             self.__set_environment(**kwargs)
 
         # the bash driver: login shell (remote), modules, env, Lux sealing
+        self.retries, self.retry_delay, self.timeout = retries, retry_delay, timeout
         self.script = lux.wrap_script(self.script, self.name, self.outputs,
                                       modules=env_modules, login=remote,
                                       exports=env_extra if remote else None,
                                       # jobs of a manifest run report events to the monitor
-                                      events='LUX_RUN' in (env_extra or {}))
+                                      events='LUX_RUN' in (env_extra or {}),
+                                      retries=retries or 0, retry_delay=retry_delay,
+                                      timeout=timeout)
 
         # build request
         self.request = SlurmModel(job=self.job_options(environment=self.environment, 

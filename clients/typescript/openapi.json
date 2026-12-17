@@ -887,6 +887,7 @@
      "runs"
     ],
     "summary": "Submit",
+    "description": "Submit a manifest, or part of it (`only`) reusing an earlier run's outputs.",
     "operationId": "submit_api_v1_runs_post",
     "requestBody": {
      "required": true,
@@ -894,6 +895,64 @@
       "application/json": {
        "schema": {
         "$ref": "#/components/schemas/RunIn"
+       }
+      }
+     }
+    },
+    "responses": {
+     "201": {
+      "description": "Successful Response",
+      "content": {
+       "application/json": {
+        "schema": {}
+       }
+      }
+     },
+     "422": {
+      "description": "Validation Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "/api/v1/runs/{run_id}/retry": {
+   "post": {
+    "tags": [
+     "runs"
+    ],
+    "summary": "Retry",
+    "description": "A new run of every job that didn't complete and every job after it; completed\njobs are reused (state REUSED), so nothing finished runs twice.",
+    "operationId": "retry_api_v1_runs__run_id__retry_post",
+    "parameters": [
+     {
+      "name": "run_id",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string",
+       "title": "Run Id"
+      }
+     }
+    ],
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "anyOf": [
+         {
+          "$ref": "#/components/schemas/RetryIn"
+         },
+         {
+          "type": "null"
+         }
+        ],
+        "title": "Body"
        }
       }
      }
@@ -2014,6 +2073,61 @@
     "title": "ManifestIn",
     "description": "A manifest by path (on this machine) or as YAML text."
    },
+   "RetryIn": {
+    "properties": {
+     "path": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Path",
+      "description": "the manifest's path, if it moved since the run"
+     },
+     "yaml": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Yaml",
+      "description": "the manifest as YAML text"
+     },
+     "base_dir": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Base Dir",
+      "description": "folder scripts are relative to (with yaml)"
+     },
+     "run_id": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Run Id",
+      "description": "id for the new run"
+     }
+    },
+    "type": "object",
+    "title": "RetryIn",
+    "description": "Run again what didn't complete in a run, reusing the jobs that did. The run's own\nmanifest file is used unless a new `path` or the `yaml` text is given (a run\nsubmitted as YAML text needs it: the server doesn't keep that text)."
+   },
    "RunIn": {
     "properties": {
      "path": {
@@ -2083,6 +2197,39 @@
        }
       ],
       "title": "Run Id"
+     },
+     "only": {
+      "anyOf": [
+       {
+        "items": {
+         "type": "string"
+        },
+        "type": "array"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Only",
+      "description": "run only these jobs; the jobs they need are reused from `from_run`"
+     },
+     "downstream": {
+      "type": "boolean",
+      "title": "Downstream",
+      "description": "with `only`: also run every job after them",
+      "default": false
+     },
+     "from_run": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "From Run",
+      "description": "reuse outputs of this run (id, prefix, or 'latest' for this manifest) for the jobs that don't run"
      }
     },
     "type": "object",

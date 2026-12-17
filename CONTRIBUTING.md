@@ -26,6 +26,9 @@ Thanks for helping. Bug reports, ideas and pull requests are all welcome.
 
     Use `Apache-2.0` for files under `src/lux/`, `examples/` and
     `dev/slurm/example/`.
+5. Diagrams in the docs are SVG files drawn in `scripts/diagrams.py` (light and
+   dark), never Mermaid or other diagram code blocks. Add a function, run
+   `python scripts/diagrams.py` and commit the SVGs.
 
 ## Contributor license agreement
 

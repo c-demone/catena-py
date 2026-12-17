@@ -33,6 +33,7 @@ _STATES = {
     'PENDING': ('state-pending', '○'), 'CONFIGURING': ('state-pending', '○'),
     'RUNNING': ('state-running', '◐'), 'COMPLETING': ('state-running', '◐'),
     'COMPLETED': ('state-completed', '✓'),
+    'REUSED': ('state-completed', '↺'),          # outputs taken from an earlier run
     'FAILED': ('state-failed', '×'), 'TIMEOUT': ('state-failed', '×'),
     'OUT_OF_MEMORY': ('state-failed', '×'), 'NODE_FAIL': ('state-failed', '×'),
     'BOOT_FAIL': ('state-failed', '×'), 'DEADLINE': ('state-failed', '×'),

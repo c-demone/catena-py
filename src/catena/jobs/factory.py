@@ -44,11 +44,16 @@ class TaskDAG(nx.DiGraph):
 
     Raises ValueError on unknown jobs, undeclared outputs, self-dependencies,
     duplicate names and cycles, so bad manifests fail before submission.
+
+    `external` names jobs that belong to the manifest but are not run this time
+    (their outputs are reused from an earlier run): links to them are left out,
+    since they are already complete. The full manifest is validated separately.
     """
 
-    def __init__(self, jobs: List[Any]):
+    def __init__(self, jobs: List[Any], external=()):
         super().__init__()
         self.jobs = list(jobs)
+        self.external = frozenset(external)
         by_name = {j.name: j for j in self.jobs}
         if len(by_name) != len(self.jobs):
             raise ValueError("job names in a manifest must be unique")
@@ -62,10 +67,13 @@ class TaskDAG(nx.DiGraph):
                     self.nodes[job.name]['singleton'] = True
                     continue
                 for parent in ([names] if isinstance(names, str) else names):
-                    self._link(by_name, parent, job, dep_type)
+                    if parent not in self.external:
+                        self._link(by_name, parent, job, dep_type)
 
             for ref in (job.inputs or {}).values():
                 producer, output = lux.parse_ref(ref)
+                if producer in self.external:
+                    continue
                 parent = self._link(by_name, producer, job, 'afterok')
                 if output not in (parent.outputs or {}):
                     raise ValueError(f"'{job.name}' reads '{ref}' but '{producer}' "
@@ -163,9 +171,10 @@ class Jobs:
         📜 Job Script Path: {job.job_script}
         """)
 
-    def build_dag(self) -> TaskDAG:
-        """Build the DAG and give every job its parent map for --dependency."""
-        self.dag = TaskDAG(self.jobs)
+    def build_dag(self, external=()) -> TaskDAG:
+        """Build the DAG and give every job its parent map for --dependency.
+        Links to `external` jobs (not run this time) are left out."""
+        self.dag = TaskDAG(self.jobs, external)
         for job in self.jobs:
             job.depmap = defaultdict(list)
             if self.dag.nodes[job.name]['singleton']:
@@ -175,7 +184,7 @@ class Jobs:
         return self.dag
 
     def submit(self, delay: Optional[int] = 0):
-        dag = self.build_dag()
+        dag = self.build_dag(self.dag.external if self.dag is not None else ())
         for name in dag.order():
             dag.get_job(name).submit(delay=delay)
         self.submitted = True
@@ -224,11 +233,29 @@ class Manifest:
         Manifest("pipeline.yml").open()                 # build jobs and submit
         Manifest("pipeline.yml", _submit=False).open()  # build jobs only
         Manifest("pipeline.yml").plan()                 # validate, no cluster needed
+
+    Retry a run from where it failed: every job that didn't complete, and every job
+    after it, runs again in a new run; completed jobs are reused:
+
+        Manifest.retry_of(Run.load("20261217-0102-ab12cd")).open()
+
+    Run part of the manifest, reusing the outputs of an earlier run for the jobs
+    that aren't run:
+
+        Manifest("pipeline.yml", only=["stats"], from_run="latest").open()
+        Manifest("pipeline.yml", only=["clean"], downstream=True).open()
+
+    `only` names the jobs to run; `downstream` adds every job that depends on them.
+    A job they need that isn't run must have completed in `from_run` (a run id, a
+    unique prefix, or 'latest' for this manifest's newest run): its outputs are read
+    from that run's folder, nothing is copied, and the job shows as REUSED.
     """
 
     def __init__(self, manifest: str, _submit: Optional[bool] = True,
                  run_id: Optional[str] = None, lux_root: Optional[str] = None,
-                 cluster: Optional[str] = None):
+                 cluster: Optional[str] = None, only: Optional[List[str]] = None,
+                 downstream: bool = False, from_run: Optional[str] = None,
+                 retry: Optional[str] = None):
         self.jobs = Jobs()
         self.manifest = manifest
         self.submitted = False
@@ -244,6 +271,14 @@ class Manifest:
         self.work_dir: Optional[str] = None
         self.log_dir: Optional[str] = None
         self._context_set = False
+        # partial runs: which jobs run, and outputs reused from earlier runs
+        self.only = list(only) if only else None
+        self.downstream = downstream
+        self.from_run = from_run
+        self.parent_run: Optional[str] = None
+        self.retry = retry                            # run id: re-run what didn't complete
+        self.selected: Optional[set] = None          # None: every job
+        self.reuse: Dict[str, Dict[str, Any]] = {}   # job -> {run, lux_root}
 
         # add custom yaml constructor for manifest
         Loader.add_constructor('!include', Loader.include)
@@ -320,7 +355,124 @@ class Manifest:
         self.lux_root = self._resolve_lux_root(self.lux_root or parsed.lux_root,
                                                self._profile(required=False))
         self.definitions = parsed.expand_jobs()
-        return TaskDAG(self.definitions)
+        dag = TaskDAG(self.definitions)
+        self._select(dag)
+        return dag
+
+    @classmethod
+    def retry_of(cls, run, manifest: Optional[str] = None, run_id: Optional[str] = None,
+                 _submit: bool = False) -> 'Manifest':
+        """
+        A manifest set up to retry `run` (a catena.runs.Run): same manifest file
+        (as it is now, so fixes apply), cluster profile and Lux root.
+        """
+        record = run.record
+        path = manifest or record.get('manifest')
+        if not path or not Path(path).is_file():
+            raise FileNotFoundError(f"the manifest of run {run.run_id} is no longer at {path}; "
+                                    f"give its new path")
+        return cls(str(path), _submit=_submit, run_id=run_id, lux_root=record.get('lux_root'),
+                   cluster=record.get('profile'), retry=run.run_id)
+
+    # ---------- partial runs ----------
+
+    def _select(self, dag: TaskDAG) -> None:
+        """
+        Work out which jobs run (`only`, plus descendants with `downstream`) and,
+        for the jobs they need that don't run, which earlier run's outputs to use.
+        Raises ValueError with what to do when a needed job has no usable outputs.
+        """
+        if self.retry:
+            self.from_run = self.retry
+            rows = {j['name']: j for j in self._source_run()['jobs']}
+            self.only = [n for n in dag.order()
+                         if (rows.get(n) or {}).get('state') not in ('COMPLETED', 'REUSED')]
+            self.downstream = True
+            if not self.only:
+                raise ValueError(f"nothing to retry: every job of run {self.retry} completed")
+        if self.only is None:
+            if self.from_run:
+                raise ValueError("--from-run reuses outputs for the jobs you don't run: "
+                                 "name the jobs to run with --only")
+            self.selected, self.reuse = None, {}
+            return
+        unknown = [n for n in self.only if n not in dag]
+        if unknown:
+            raise ValueError(f"no job named {', '.join(map(repr, unknown))} in the manifest "
+                             f"(jobs: {', '.join(dag.order())})")
+        selected = set(self.only)
+        if self.downstream:
+            for name in list(selected):
+                selected |= nx.descendants(dag, name)
+        needed = set().union(*(nx.ancestors(dag, n) for n in selected)) - selected
+        self.selected = selected
+        self.reuse = {}
+        if not needed and not self.from_run:
+            return
+        if not self.from_run:
+            raise ValueError(f"{', '.join(sorted(needed))} must run first: add them to --only, "
+                             f"or reuse their outputs with --from-run <run> (or 'latest')")
+        source = self._source_run()
+        self.parent_run = source['run_id']
+        rows = {j['name']: j for j in source['jobs']}
+        from ..store import open_store
+        store = open_store()
+        missing = []
+        for name in dag.order():
+            if name in selected:
+                continue
+            row = rows.get(name) or {}
+            usable = row.get('state') in ('COMPLETED', 'REUSED')
+            if not usable:
+                if name in needed:
+                    missing.append(f"{name} ({row.get('state') or 'not in that run'})")
+                continue
+            run = row.get('reused_from') or source['run_id']
+            origin = store.get_run(run) if run != source['run_id'] else source
+            self.reuse[name] = {'run': run,
+                                'lux_root': (origin or source).get('lux_root') or source['lux_root']}
+        if missing:
+            raise ValueError(f"run {source['run_id']} has no outputs to reuse for: "
+                             f"{', '.join(missing)}; add them to --only to run them again")
+
+    def _source_run(self) -> Dict[str, Any]:
+        """The run given by from_run, as a stored record."""
+        from ..identity import current
+        from ..store import open_store
+        store = open_store()
+        p = current()
+        owner = p.name if p is not None and not p.is_admin else None
+        if self.from_run == 'latest':
+            run_id = store.latest_run_of(str(self.manifest), owner=owner)
+            if run_id is None:
+                raise ValueError(f"no earlier run of {self.manifest} to reuse outputs from")
+        else:
+            run_id = store.find_run(self.from_run, owner=owner)
+            if run_id is None:
+                raise ValueError(f"no recorded run {self.from_run!r} to reuse outputs from")
+        return store.get_run(run_id)
+
+    def runs(self, name: str) -> bool:
+        """Whether job `name` is run (not skipped or reused) this time."""
+        return self.selected is None or name in self.selected
+
+    def _check_reused_outputs(self) -> None:
+        """On the cluster's own filesystem, check every reused input is still there."""
+        if self.remote or not self.reuse:
+            return
+        for jobdef in self.definitions:
+            if not self.runs(jobdef.name):
+                continue
+            for local, ref in (jobdef.inputs or {}).items():
+                producer, output = lux.parse_ref(ref)
+                src = self.reuse.get(producer)
+                if src is None:
+                    continue
+                path = Path(str(lux.run_folder(src['lux_root'], src['run']))) / producer / output
+                if not (path / '_lux.json').is_file():
+                    raise ValueError(f"'{jobdef.name}' reads {ref} from run {src['run']}, but "
+                                     f"{path} is gone or incomplete; run '{producer}' again "
+                                     f"(add it to --only)")
 
     def plan(self) -> TaskDAG:
         """Validate the manifest and return its DAG without touching the cluster."""
@@ -359,8 +511,10 @@ class Manifest:
         return root
 
     def lux_env(self, jobdef) -> Dict[str, str]:
+        sources = {name: str(lux.run_folder(src['lux_root'], src['run']))
+                   for name, src in self.reuse.items()}
         return lux.task_env(self.lux_root, self.run_id, jobdef.name,
-                            jobdef.inputs, jobdef.outputs)
+                            jobdef.inputs, jobdef.outputs, sources=sources)
 
     def build_jobs(self):
         """Create a SlurmJob per definition (needs the catena config and scontrol)."""
@@ -369,7 +523,10 @@ class Manifest:
                    else f"{self.cluster_profile}@{self.catena_config}")
         self.profile_ref = profile
 
+        self._check_reused_outputs()
         for jobdef in self.definitions:
+            if not self.runs(jobdef.name):
+                continue
             # TODO: use cluster_profile backend to pick job type beyond slurm
             if cp.backend != 'slurm':
                 raise NotImplementedError(f"backend '{cp.backend}' is not supported yet")
@@ -410,11 +567,14 @@ class Manifest:
                            inputs=jobdef.inputs,
                            outputs=jobdef.outputs,
                            remote=self.remote,
+                           retries=jobdef.retries,
+                           retry_delay=jobdef.retry_delay,
+                           timeout=jobdef.timeout,
                            **opts)
             self.jobs.append(job)
 
         # build now so bad references / cycles fail before anything is submitted
-        self.jobs.build_dag()
+        self.jobs.build_dag(external={d.name for d in self.definitions if not self.runs(d.name)})
 
     # backwards compatible name
     def parse_manifest(self):
@@ -434,6 +594,28 @@ class Manifest:
         return self.jobs
 
     def run_record(self) -> Dict[str, Any]:
+        submitted = {job.name: job for job in self.jobs}
+        jobs = []
+        # manifest order, with jobs reused from an earlier run in their place
+        for jobdef in self.definitions or [j for j in self.jobs]:
+            job = submitted.get(jobdef.name)
+            if job is not None:
+                jobs.append({
+                    "name": job.name,
+                    "jobid": job.jobid,
+                    "depends_on": {t: [p.name for p in ps] for t, ps in job.depmap.items() if ps},
+                    "inputs": job.inputs or {},
+                    "outputs": list((job.outputs or {}).keys()),
+                    "stdout": getattr(job.request.job, 'standard_out', None),
+                    "stderr": getattr(job.request.job, 'standard_error', None),
+                })
+            elif jobdef.name in self.reuse:
+                jobs.append({
+                    "name": jobdef.name, "jobid": None, "state": "REUSED",
+                    "reused_from": self.reuse[jobdef.name]['run'],
+                    "depends_on": {}, "inputs": jobdef.inputs or {},
+                    "outputs": list((jobdef.outputs or {}).keys()),
+                })
         return {
             "run_id": self.run_id,
             "manifest": str(self.manifest),
@@ -444,18 +626,8 @@ class Manifest:
             "work_dir": self.work_dir,
             "log_dir": getattr(self, 'log_dir', None),
             "submitted": time.time(),
-            "jobs": [
-                {
-                    "name": job.name,
-                    "jobid": job.jobid,
-                    "depends_on": {t: [p.name for p in ps] for t, ps in job.depmap.items() if ps},
-                    "inputs": job.inputs or {},
-                    "outputs": list((job.outputs or {}).keys()),
-                    "stdout": getattr(job.request.job, 'standard_out', None),
-                    "stderr": getattr(job.request.job, 'standard_error', None),
-                }
-                for job in self.jobs
-            ],
+            "parent_run": self.parent_run,
+            "jobs": jobs,
         }
 
     def save_run(self, store=None):
