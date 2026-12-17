@@ -1,8 +1,8 @@
 name: release
 
 # Push a tag like v0.3.0 (or v0.3.0-rc.1 for a pre-release) to test, build the
-# sdist and wheel, and publish a GitHub Release with the CHANGELOG section as
-# its notes. PyPI publishing comes with v0.9.0.
+# sdist, wheel and the frozen catena for catena-app (one per OS), and publish a
+# GitHub Release with the CHANGELOG section as its notes. PyPI publishing comes with v0.9.0.
 on:
   push:
     tags: ["v*"]
@@ -52,14 +52,25 @@ jobs:
             dist/*
             notes.md
 
+  sidecar:
+    needs: test
+    uses: ./.github/workflows/sidecar.yml
+
   publish:
-    needs: build
+    needs: [build, sidecar]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
         with:
           name: dist
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: sidecar-*
+          path: dist
+          merge-multiple: true
+      - name: Checksums for everything attached
+        run: cd dist && rm -f SHA256SUMS.txt && sha256sum * > SHA256SUMS.txt && cat SHA256SUMS.txt
       - name: Create the GitHub Release
         env:
           GH_TOKEN: ${{ github.token }}
