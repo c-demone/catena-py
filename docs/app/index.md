@@ -4,7 +4,7 @@
 !!! note "Version 0.1"
     catena-app lives in its own repository,
     [c-demone/catena-app](https://github.com/c-demone/catena-app); its documentation lives
-    here, with the rest of catena's. Version 0.1 bundles catena 0.6.2.
+    here, with the rest of catena's. Version 0.1 bundles catena 0.7.1.
 
 catena-app is catena's desktop and web app: where you build pipelines as projects,
 pick a cluster, run them and watch them live.
@@ -69,7 +69,7 @@ of catena versions:
 
 | catena-app | Bundles catena | Works with servers running |
 | --- | --- | --- |
-| 0.1.0 | 0.6.2 | 0.6.2 up to 0.7 |
+| 0.1.0 | 0.7.1 | 0.6.2 up to 0.8 |
 
 catena's patch releases (0.6.x) only add to the API, so an older app keeps working with a
 newer server in the same minor version; breaking changes wait for the next minor version,
