@@ -94,6 +94,13 @@ class FakeSlurm:
     slurm_users = None       # accounts the accounting API knows (None: everyone)
 
     def get(self, url, headers=None, **kw):
+        if url.endswith('/openapi/v3'):
+            return FakeResponse({'paths': {'/slurm/v0.0.40/ping/': {}, '/slurm/v0.0.41/ping/': {},
+                                           '/slurmdb/v0.0.40/user/{name}': {}}})
+        if url.rstrip('/').endswith('/ping'):
+            return FakeResponse({'pings': [{'hostname': 'fake-ctl', 'pinged': 'UP'}]})
+        if url.rstrip('/').endswith('/partitions'):
+            return FakeResponse({'partitions': [{'name': 'debug'}, {'name': 'gpu'}]})
         if '/slurmdb/' in url and '/user/' in url:
             if not self.accounting:
                 return FakeResponse(None, status=404)

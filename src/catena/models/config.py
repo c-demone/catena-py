@@ -18,8 +18,12 @@ class SlurmCluster(BaseModel):
     api_version: Optional[str] = '0.0.40'
     api_port: Optional[str] = '6820'
     # credentials (catena.lib.credentials): 'scontrol' on the cluster,
-    # 'token' anywhere else (`catena login <profile>`)
+    # 'token' anywhere else (`catena login <profile>`), 'oidc' for a slurmrestd
+    # that accepts the organisation's single sign-on tokens (auth/jwt with jwks)
     auth: Optional[str] = 'scontrol'
+    # with auth: oidc, the token claim that holds the Slurm user name; the part
+    # before an '@' is used (alice@example.org -> alice)
+    oidc_user_claim: Optional[str] = 'preferred_username'
     # Slurm user name sent with the token; default: the token's own user
     # ('token') or the local user ('scontrol')
     user: Optional[str] = None
@@ -48,8 +52,8 @@ class SlurmCluster(BaseModel):
     @field_validator('auth')
     @classmethod
     def known_auth(cls, v):
-        if v not in ('scontrol', 'token'):
-            raise ValueError(f"auth must be 'scontrol' or 'token', not '{v}'")
+        if v not in ('scontrol', 'token', 'oidc'):
+            raise ValueError(f"auth must be 'scontrol', 'token' or 'oidc', not '{v}'")
         return v
 
     @field_validator('verify_user')

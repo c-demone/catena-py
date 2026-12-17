@@ -480,8 +480,14 @@ def cmd_serve(args) -> int:
         console.print('[bold red]✖ catena serve needs the serve extra:[/bold red] '
                       'pip install "catena[serve]"')
         return 1
+    import json as _json
     import secrets
+    import socket
     token = None if args.no_auth else (args.token or secrets.token_urlsafe(24))
+    if args.port == 0:                   # any free port (catena-app's sidecar)
+        with socket.socket() as s:
+            s.bind((args.host, 0))
+            args.port = s.getsockname()[1]
     try:
         plugins = [] if args.no_plugins else load_plugins()
         app = create_app(token=token, poll=args.poll, cors_origins=args.cors or None,
@@ -497,13 +503,34 @@ def cmd_serve(args) -> int:
         found = write_discovery(args.host, args.port, token)
     except OSError as e:         # a read-only or root-owned ~/.catena (containers)
         found = f'nowhere ({e.strerror})'
-    console.print(Panel.fit(
+    ready = None
+    if args.ready_json:
+        # one JSON line on stdout once the server accepts connections, for the
+        # program that started it; logs go to stderr
+        url = f'http://{args.host}:{args.port}'
+        ready = {'event': 'ready', 'url': url, 'api': f'{url}/api/v1', 'token': token,
+                 'version': __version__, 'plugins': [n for n, _ in plugins]}
+    else:
+        console.print(Panel.fit(
         f'catena serve [bold]{__version__}[/bold] on [cyan]http://{args.host}:{args.port}[/cyan]\n'
         f'API docs [cyan]http://{args.host}:{args.port}/api/v1/docs[/cyan]\n'
         + (f'plug-ins [bold]{", ".join(n for n, _ in plugins)}[/bold]\n' if plugins else '') +
         f'[dim]token and address for local clients in {found}[/dim]', border_style='cyan'))
+    config = uvicorn.Config(app, host=args.host, port=args.port,
+                            log_level=(args.log_level or 'info').lower(),
+                            access_log=not args.ready_json)
+    server = uvicorn.Server(config)
+    if ready is not None:
+        import threading
+
+        def announce():
+            while not server.started and not server.should_exit:
+                time.sleep(0.05)
+            if server.started:
+                print(_json.dumps(ready), flush=True)
+        threading.Thread(target=announce, daemon=True).start()
     try:
-        uvicorn.run(app, host=args.host, port=args.port, log_level=(args.log_level or 'info').lower())
+        server.run()
     finally:
         remove_discovery(token)
     return 0
@@ -622,6 +649,9 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument('--no-auth', action='store_true', help='no token (local testing only)')
     p.add_argument('--poll', type=float, default=5.0, help='seconds between cluster polls for live updates')
     p.add_argument('--cors', action='append', help='allowed browser origin (repeatable)')
+    p.add_argument('--ready-json', action='store_true',
+                   help='print one JSON line (url, token, version) once the server is up, '
+                        'and nothing else on stdout (for catena-app)')
     p.add_argument('--no-plugins', action='store_true',
                    help="don't load installed plug-ins (catena-enterprise and others)")
     p.set_defaults(func=cmd_serve)
