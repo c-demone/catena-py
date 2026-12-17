@@ -92,6 +92,16 @@ class ClusterDefinition(BaseModel):
             self._cluster = slurm_cluster
                 
 
+# a profile every catena has: run jobs on this machine (catena.executors.local)
+LOCAL = 'local'
+
+
+def local_profile() -> 'ClusterDefinition':
+    profile = ClusterDefinition(backend='local')
+    profile.__dict__['name'] = LOCAL
+    return profile
+
+
 class Cluster(RootModel[Dict[str, ClusterDefinition]]):
     """
     Cluster definition with dynamic root entry which corresponds
@@ -141,6 +151,8 @@ class CatenaConfig(ExtendedBaseModel):
             profile = self.clusters.get(name)
             profile.__dict__['name'] = name
             return profile
+        if name == LOCAL:
+            return local_profile()
 
         raise ValueError(f"cluster profile '{name}' not found; "
                          f"available: {', '.join(self.cluster_profiles()) or 'none'}")

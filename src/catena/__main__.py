@@ -96,6 +96,25 @@ def cmd_plan(args) -> int:
     return 0
 
 
+def tasks_text(row: dict) -> str:
+    """'3/8 tasks · 1 failed' for a job array, else ''."""
+    array = row.get('array') or {}
+    count = array.get('count')
+    if not count:
+        return ''
+    tasks = row.get('tasks') or []
+    done = sum(1 for t in tasks if t.get('state') == 'COMPLETED')
+    bad = sum(1 for t in tasks if t.get('state') in FAILED)
+    running = sum(1 for t in tasks if t.get('state') == 'RUNNING')
+    text = f' [dim]{done}/{count} tasks'
+    if running:
+        text += f' · {running} running'
+    if bad:
+        text += f'[/dim] [red]· {bad} failed[/red]'
+        return text
+    return text + '[/dim]'
+
+
 def jobs_table(rows: List[dict], states: Dict[str, str], title: str) -> Table:
     table = Table(title=title, box=box.SIMPLE_HEAVY, title_justify='left')
     table.add_column('job', style='bold')
@@ -104,7 +123,8 @@ def jobs_table(rows: List[dict], states: Dict[str, str], title: str) -> Table:
     table.add_column('state')
     for row in rows:
         table.add_row(row['name'], str(row.get('jobid') or '—'),
-                      deps_text(row.get('depends_on') or {}), styled(states.get(row['name'])))
+                      deps_text(row.get('depends_on') or {}),
+                      styled(states.get(row['name'])) + tasks_text(row))
     return table
 
 
@@ -194,12 +214,14 @@ def _submit_and_show(manifest, args, label: str) -> int:
         return 0
 
     run = manifest.run
+    rows = list(record['jobs'])
 
     def poll(states):
         states = run.refresh()
+        rows[:] = [j.row for j in run.jobs]          # array tasks as last seen
         return states, run.done
 
-    states = summarize(watch(record['jobs'], poll, title, args.poll))
+    states = summarize(watch(rows, poll, title, args.poll))
     console.print(f'[dim]details:[/dim] catena show {manifest.run_id}')
     return states
 
@@ -225,6 +247,7 @@ def cmd_status(args) -> int:
         except Exception as e:
             console.print(f'[bold red]✖ {e}[/bold red]')
             return states, True
+        rows[:] = [j.row for j in run.jobs if j.jobid is not None]
         return states, run.done
 
     if args.watch:
@@ -333,13 +356,32 @@ def cmd_show(args) -> int:
         table.add_column(col, **kw)
     for x in rows:
         style = STATE_STYLE.get(x['state'] or '', 'cyan').replace('bold ', '')
-        table.add_row(x['job'], styled(x['state']), x['nodes'] or '[dim]—[/dim]',
+        table.add_row(x['job'], styled(x['state']) + tasks_text(run.job(x['job']).row),
+                      x['nodes'] or '[dim]—[/dim]',
                       _dur(x['queued_seconds']), _dur(x['run_seconds']),
                       '[dim]—[/dim]' if x['exit_code'] is None else str(x['exit_code']),
                       _dur(x['cpu_seconds']) if x['cpu_seconds'] is not None else '[dim]—[/dim]',
                       f"{x['peak_memory_mb']:.0f} MB" if x['peak_memory_mb'] else '[dim]—[/dim]',
                       _bar(x['started'], x['ended'], t0, t1, style=style))
     console.print(table)
+    for job in run.jobs:
+        d = job.stored_details() if job.array else None
+        if not d or not d.array_tasks:
+            continue
+        params = (job.array or {}).get('params') or {}
+        tasks = Table(box=box.SIMPLE, title=f'{job.name} · array tasks', title_justify='left')
+        for col in ('task', 'state', 'exit', 'node', 'ran') + (('parameters',) if params else ()):
+            tasks.add_column(col, justify='right' if col in ('task', 'exit', 'ran') else 'left')
+        for t in d.array_tasks:
+            p = params.get(str(t['index'])) or {}
+            ran = (t['end_time'] - t['start_time']) if t.get('end_time') and t.get('start_time') else None
+            cells = [str(t['index']), styled(t['state']),
+                     '[dim]—[/dim]' if t.get('exit_code') is None else str(t['exit_code']),
+                     t.get('nodes') or '[dim]—[/dim]', _dur(ran)]
+            if params:
+                cells.append(' '.join(f'{k}={v}' for k, v in p.items()))
+            tasks.add_row(*cells)
+        console.print(tasks)
     cpu = [x['cpu_seconds'] for x in rows if x['cpu_seconds'] is not None]
     if cpu:
         console.print(f'[dim]cpu time, all jobs:[/dim] {_dur(sum(cpu))}')
@@ -390,17 +432,18 @@ def cmd_logs(args) -> int:
     try:
         run = load_run(args.run)
         job = run.job(args.job)
+        task = getattr(args, 'task', None)
         if args.follow:
-            for chunk in job.follow(stream, poll=args.poll):
+            for chunk in job.follow(stream, poll=args.poll, task=task):
                 sys.stdout.write(chunk)
                 sys.stdout.flush()
             return 0
-        text = job.logs(stream)
+        text = job.logs(stream, task)
     except (RunNotFound, KeyError, FileAccessError) as e:
         console.print(f'[bold red]✖ {str(e).strip(chr(34))}[/bold red]')
         return 1
     if text is None:
-        console.print(f'[yellow]no {stream} log yet[/yellow] [dim]({job.log_path(stream)})[/dim]')
+        console.print(f'[yellow]no {stream} log yet[/yellow] [dim]({job.log_path(stream, task)})[/dim]')
         return 1
     sys.stdout.write(text)
     return 0
@@ -582,9 +625,17 @@ def cmd_serve(args) -> int:
             if server.started:
                 print(_json.dumps(ready), flush=True)
         threading.Thread(target=announce, daemon=True).start()
+    watcher = None
+    if args.watch > 0 and single:
+        # send webhooks of runs that end while nobody is watching them
+        from .notify import RunWatcher
+        watcher = RunWatcher(interval=args.watch)
+        watcher.start()
     try:
         server.run()
     finally:
+        if watcher is not None:
+            watcher.stop()
         remove_discovery(token)
     return 0
 
@@ -709,6 +760,7 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument('job')
     p.add_argument('--err', action='store_true', help='stderr instead of stdout')
     p.add_argument('--follow', '-f', action='store_true', help='keep printing until the job ends')
+    p.add_argument('--task', type=int, help="a job array's task (default: the first that failed, else the first)")
     p.add_argument('--poll', type=float, default=2.0)
     p.set_defaults(func=cmd_logs)
 
@@ -729,6 +781,9 @@ def build_parser() -> argparse.ArgumentParser:
                         'and nothing else on stdout (for catena-app)')
     p.add_argument('--no-plugins', action='store_true',
                    help="don't load installed plug-ins (catena-enterprise and others)")
+    p.add_argument('--watch', type=float, default=60.0, metavar='SECONDS',
+                   help='check unfinished runs that have webhooks this often, so they are '
+                        'sent when the run ends (default 60; 0 turns it off)')
     p.set_defaults(func=cmd_serve)
 
     p = sub.add_parser('session', parents=[common], help='code-server sessions on the cluster')

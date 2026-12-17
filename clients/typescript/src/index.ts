@@ -73,6 +73,8 @@ export interface DagNodeData {
   state: JobState | null;
   jobid: string | null;
   reused_from: string | null; // state REUSED: the run whose outputs this job uses
+  // a job array: its size and how many tasks are in each state
+  array: { count: number; tasks: Record<string, number> | null } | null;
   outputs: string[];
   exit_code: number | null;
   reason: string | null;
@@ -132,6 +134,17 @@ export interface JobDetails {
   account: string | null;
   usage: { cpu_seconds: number | null; peak_memory_mb: number | null; elapsed_seconds: number | null } | null;
   source: "scheduler" | "accounting";
+  array_tasks: ArrayTask[] | null;   // a job array: one entry per task
+}
+
+export interface ArrayTask {
+  index: number;
+  state: JobState | null;
+  exit_code: number | null;
+  job_id: number | string | null;
+  nodes: string | null;
+  start_time: number | null;
+  end_time: number | null;
 }
 
 export interface JobInfo {
@@ -360,8 +373,10 @@ export class Catena {
     return this.req<RunEvent[]>("GET", `/runs/${id}/events?${q}`);
   }
   job(id: string, job: string) { return this.req<JobInfo>("GET", `/runs/${id}/jobs/${job}`); }
-  logs(id: string, job: string, stream: "out" | "err" = "out", offset = 0) {
-    return this.req<string>("GET", `/runs/${id}/jobs/${job}/logs?stream=${stream}&offset=${offset}`, undefined, true);
+  /** A job's log; for a job array, one task's (default: the first that failed, else the first). */
+  logs(id: string, job: string, stream: "out" | "err" = "out", offset = 0, task?: number) {
+    const t = task === undefined ? "" : `&task=${task}`;
+    return this.req<string>("GET", `/runs/${id}/jobs/${job}/logs?stream=${stream}&offset=${offset}${t}`, undefined, true);
   }
   outputs(id: string) { return this.req<OutputInfo[]>("GET", `/runs/${id}/outputs`); }
   /** Resource samples of a job; pass the last sample's ts as `after` to get only new ones. */
@@ -389,8 +404,10 @@ export class Catena {
     return () => src.close();
   }
   watch(id: string, h: WatchHandlers) { return this.sse(`/runs/${id}/stream`, h as any); }
-  followLogs(id: string, job: string, onText: (text: string) => void, stream: "out" | "err" = "out") {
-    return this.sse(`/runs/${id}/jobs/${job}/logs/stream?stream=${stream}`, { log: (d) => onText(d.text) });
+  followLogs(id: string, job: string, onText: (text: string) => void, stream: "out" | "err" = "out",
+             task?: number) {
+    const t = task === undefined ? "" : `&task=${task}`;
+    return this.sse(`/runs/${id}/jobs/${job}/logs/stream?stream=${stream}${t}`, { log: (d) => onText(d.text) });
   }
 
   // code-server sessions on the cluster

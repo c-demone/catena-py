@@ -24,6 +24,7 @@ from rich.panel import Panel
 from rich.console import Console
 
 from .slurm import SlurmJob
+from .local import LocalJob
 import catena.lib.env as env
 from ..lib import lux
 from ..lib.yaml_loader import Loader, safe_loader
@@ -279,6 +280,7 @@ class Manifest:
         self.retry = retry                            # run id: re-run what didn't complete
         self.selected: Optional[set] = None          # None: every job
         self.reuse: Dict[str, Dict[str, Any]] = {}   # job -> {run, lux_root}
+        self.notify: List[Dict[str, Any]] = []        # webhooks for the run's end
 
         # add custom yaml constructor for manifest
         Loader.add_constructor('!include', Loader.include)
@@ -346,6 +348,7 @@ class Manifest:
             data['job_options'] = [x for y in job_opts for x in y]
 
         parsed = JobManifest(**data)
+        self.notify = [n.model_dump() for n in parsed.notifications()]
         self.cluster_profile = parsed.cluster_profile
         self.catena_config = data.get('catena_config')
         if self.cluster_override:
@@ -430,7 +433,9 @@ class Manifest:
             run = row.get('reused_from') or source['run_id']
             origin = store.get_run(run) if run != source['run_id'] else source
             self.reuse[name] = {'run': run,
-                                'lux_root': (origin or source).get('lux_root') or source['lux_root']}
+                                'lux_root': (origin or source).get('lux_root') or source['lux_root'],
+                                'remote': bool((origin or source).get('remote')),
+                                'cluster': (origin or source).get('cluster_profile')}
         if missing:
             raise ValueError(f"run {source['run_id']} has no outputs to reuse for: "
                              f"{', '.join(missing)}; add them to --only to run them again")
@@ -470,6 +475,12 @@ class Manifest:
                     continue
                 path = Path(str(lux.run_folder(src['lux_root'], src['run']))) / producer / output
                 if not (path / '_lux.json').is_file():
+                    if src.get('remote'):
+                        raise ValueError(
+                            f"'{jobdef.name}' reads {ref} from run {src['run']}, which ran on "
+                            f"cluster {src.get('cluster') or '?'}: its outputs are on the cluster "
+                            f"({path}), not on this machine. Run '{producer}' here too (add it "
+                            f"to --only), or run on the cluster")
                     raise ValueError(f"'{jobdef.name}' reads {ref} from run {src['run']}, but "
                                      f"{path} is gone or incomplete; run '{producer}' again "
                                      f"(add it to --only)")
@@ -483,8 +494,15 @@ class Manifest:
 
     def _profile(self, required: bool = True):
         """The run's cluster profile (None if it can't be read and isn't required)."""
+        from ..models.config import LOCAL, local_profile
         try:
             return CatenaConfig.read(self.catena_config).get_profile(self.cluster_profile)
+        except FileNotFoundError:
+            if self.cluster_profile == LOCAL:          # needs no catena config
+                return local_profile()
+            if required:
+                raise
+            return None
         except Exception:
             if required:
                 raise
@@ -527,8 +545,7 @@ class Manifest:
         for jobdef in self.definitions:
             if not self.runs(jobdef.name):
                 continue
-            # TODO: use cluster_profile backend to pick job type beyond slurm
-            if cp.backend != 'slurm':
+            if cp.backend not in ('slurm', 'local'):
                 raise NotImplementedError(f"backend '{cp.backend}' is not supported yet")
 
             # Lux env vars ride along with the user's env_extra
@@ -539,24 +556,27 @@ class Manifest:
             opts = jobdef.job.model_dump(exclude_unset=True, exclude_none=True) if jobdef.job else {}
             opts.pop('name', None)
 
+            # one log per array task: %A is the array's job id, %a the task
+            jid = '%A_%a' if jobdef.array is not None else '%j'
             if self.remote:
                 # catena can't create folders on the cluster, and Slurm fails a
                 # job whose log folder is missing: logs go straight into
                 # log_dir (default work_dir), which must exist
                 log_dir = self.log_dir.rstrip('/')
                 opts.setdefault('current_directory', self.work_dir)
-                opts.setdefault('standard_out', f"{log_dir}/{self.run_id}.{jobdef.name}.%j.out")
-                opts.setdefault('standard_error', f"{log_dir}/{self.run_id}.{jobdef.name}.%j.err")
+                opts.setdefault('standard_out', f"{log_dir}/{self.run_id}.{jobdef.name}.{jid}.out")
+                opts.setdefault('standard_error', f"{log_dir}/{self.run_id}.{jobdef.name}.{jid}.err")
             else:
                 # stdout/stderr go to the run folder unless the manifest says
                 # otherwise, so logs sit next to the run's data
                 log_dir = Path(self.lux_root) / self.run_id / '_catena' / 'logs'
                 if 'standard_out' not in opts or 'standard_error' not in opts:
                     log_dir.mkdir(parents=True, exist_ok=True)
-                opts.setdefault('standard_out', str(log_dir / f"{jobdef.name}-%j.out"))
-                opts.setdefault('standard_error', str(log_dir / f"{jobdef.name}-%j.err"))
+                opts.setdefault('standard_out', str(log_dir / f"{jobdef.name}-{jid}.out"))
+                opts.setdefault('standard_error', str(log_dir / f"{jobdef.name}-{jid}.err"))
 
-            job = SlurmJob(name=jobdef.name,
+            job_class = LocalJob if cp.backend == 'local' else SlurmJob
+            job = job_class(name=jobdef.name,
                            profile=profile,
                            env_modules=jobdef.env_modules,
                            job_script=jobdef.job_script,
@@ -570,6 +590,9 @@ class Manifest:
                            retries=jobdef.retries,
                            retry_delay=jobdef.retry_delay,
                            timeout=jobdef.timeout,
+                           array=jobdef.array,
+                           array_parallel=jobdef.array_parallel,
+                           container=jobdef.container,
                            **opts)
             self.jobs.append(job)
 
@@ -608,6 +631,9 @@ class Manifest:
                     "outputs": list((job.outputs or {}).keys()),
                     "stdout": getattr(job.request.job, 'standard_out', None),
                     "stderr": getattr(job.request.job, 'standard_error', None),
+                    "array": ({"count": job.array.count, "slurm": job.array.slurm,
+                               "params": job.array.params}
+                              if getattr(job, 'array', None) is not None else None),
                 })
             elif jobdef.name in self.reuse:
                 jobs.append({
@@ -627,6 +653,7 @@ class Manifest:
             "log_dir": getattr(self, 'log_dir', None),
             "submitted": time.time(),
             "parent_run": self.parent_run,
+            "notify": self.notify or None,
             "jobs": jobs,
         }
 

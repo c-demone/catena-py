@@ -12,7 +12,8 @@ from typing import Any, Dict, List, Optional
 import requests
 
 from ..lib.slurmrest import SlurmREST, read_json
-from .base import Executor, JobDetails, NodeUsage, Usage, expand_log_path
+from .base import (Executor, JobDetails, NodeUsage, Usage, array_state, expand_log_path,
+                   FINAL_STATES)
 
 
 def number(value) -> Optional[float]:
@@ -60,6 +61,89 @@ def _exit(exit_code) -> tuple:
         rc, sig = exit_code.split(':', 1)
         return int(rc), (None if sig == '0' else sig)
     return _int(exit_code), None
+
+
+def array_job_id(job: Dict[str, Any]) -> Optional[int]:
+    """The array's job id when this record is (part of) a job array, else None."""
+    return _int(job.get('array_job_id')) or None
+
+
+def expand_tasks(text: Optional[str]) -> List[int]:
+    """Task ids of an unexpanded pending record: '2-9%2', '1,3,5-7', '0-15:4'."""
+    if not text:
+        return []
+    out: List[int] = []
+    for part in str(text).split('%')[0].split(','):
+        span, _, step = part.partition(':')
+        start, _, end = span.partition('-')
+        try:
+            out.extend(range(int(start), int(end or start) + 1, int(step or 1)))
+        except ValueError:
+            continue
+    return out
+
+
+def parse_tasks(jobs: List[Dict[str, Any]], accounting: bool = False) -> List[Dict[str, Any]]:
+    """One entry per array task, from slurmctld's or the accounting API's records."""
+    tasks: Dict[int, Dict[str, Any]] = {}
+    for job in jobs:
+        d = parse_accounting(job) if accounting else parse_job(job)
+        index = _int(job.get('array_task_id'))
+        if index is None:                      # tasks not started yet, as one record
+            for i in expand_tasks(job.get('array_task_string')):
+                tasks.setdefault(i, {'index': i, 'state': 'PENDING', 'exit_code': None,
+                                     'job_id': None, 'nodes': None,
+                                     'start_time': None, 'end_time': None})
+            continue
+        tasks[index] = {'index': index, 'state': d.state, 'exit_code': d.exit_code,
+                        'job_id': d.job_id, 'nodes': d.nodes,
+                        'start_time': d.start_time, 'end_time': d.end_time}
+        if accounting and d.usage:
+            tasks[index]['cpu_seconds'] = d.usage.cpu_seconds
+            tasks[index]['peak_memory_mb'] = d.usage.peak_memory_mb
+    return [tasks[i] for i in sorted(tasks)]
+
+
+def combine_array(jobs: List[Dict[str, Any]], accounting: bool = False) -> JobDetails:
+    """A job array's records → one JobDetails for the array, with `array_tasks`."""
+    first = jobs[0]
+    array_id = array_job_id(first)
+    out = parse_accounting(first) if accounting else parse_job(first)
+    tasks = parse_tasks(jobs, accounting)
+    out.job_id = array_id
+    out.array_tasks = tasks
+    out.state = array_state([t['state'] for t in tasks])
+    starts = [t['start_time'] for t in tasks if t['start_time']]
+    ends = [t['end_time'] for t in tasks if t['end_time']]
+    out.start_time = min(starts) if starts else None
+    done = out.state in FINAL_STATES
+    out.end_time = max(ends) if ends and done else None
+    codes = [t['exit_code'] for t in tasks if t['exit_code'] is not None]
+    out.exit_code = next((c for c in codes if c), 0 if codes and done else None)
+    out.nodes = ",".join(sorted({t['nodes'] for t in tasks if t['nodes']})) or None
+    raw_out = first.get('stdout' if accounting else 'standard_output')
+    raw_err = first.get('stderr' if accounting else 'standard_error')
+    out.stdout = expand_log_path(raw_out, array_job=array_id, name=out.name, user=out.user) \
+        or out.stdout
+    out.stderr = expand_log_path(raw_err, array_job=array_id, name=out.name, user=out.user) \
+        or out.stderr
+    if accounting:
+        cpu = [t.get('cpu_seconds') for t in tasks if t.get('cpu_seconds') is not None]
+        peak = [t.get('peak_memory_mb') for t in tasks if t.get('peak_memory_mb') is not None]
+        out.usage = Usage(cpu_seconds=sum(cpu) if cpu else None,
+                          peak_memory_mb=max(peak) if peak else None,
+                          elapsed_seconds=(out.end_time - out.start_time)
+                          if out.end_time and out.start_time else None)
+    return out
+
+
+def parse_jobs(jobs: List[Dict[str, Any]], accounting: bool = False) -> Optional[JobDetails]:
+    """GET job/{id} records → JobDetails; a job array becomes one entry with its tasks."""
+    if not jobs:
+        return None
+    if array_job_id(jobs[0]):
+        return combine_array(jobs, accounting)
+    return parse_accounting(jobs[0]) if accounting else parse_job(jobs[0])
 
 
 def parse_job(job: Dict[str, Any]) -> JobDetails:
@@ -151,15 +235,14 @@ class SlurmExecutor(Executor):
         self.rest = SlurmREST(profile)
         self.api_version = str(self.rest.profile.api_version)
 
-    def _get(self, url: str) -> Optional[Dict[str, Any]]:
+    def _get(self, url: str) -> List[Dict[str, Any]]:
         response = requests.get(url, headers=self.rest.headers(),
                                 **self.rest.endpoint.request_kwargs())
         try:
             data = read_json(response, self.api_version)
         except RuntimeError:
-            return None
-        jobs = data.get('jobs') or []
-        return jobs[0] if jobs else None
+            return []
+        return data.get('jobs') or []
 
     def state(self, job_id) -> Optional[str]:
         """From slurmctld, or from accounting once slurmctld has forgotten the job."""
@@ -173,17 +256,16 @@ class SlurmExecutor(Executor):
         return state
 
     def details(self, job_id) -> Optional[JobDetails]:
-        job = self._get(f"{self.rest.base}/job/{job_id}")
-        return parse_job(job) if job else None
+        return parse_jobs(self._get(f"{self.rest.base}/job/{job_id}"))
 
     def accounting(self, job_id) -> Optional[JobDetails]:
         """None when the cluster has no slurmdbd (or slurmrestd doesn't expose it)."""
         root = self.rest.endpoint.root()
         try:
-            job = self._get(f"{root}/slurmdb/v{self.api_version}/job/{job_id}")
+            jobs = self._get(f"{root}/slurmdb/v{self.api_version}/job/{job_id}")
         except requests.RequestException:
             return None
-        return parse_accounting(job) if job else None
+        return parse_jobs(jobs, accounting=True)
 
     def cancel(self, job_id) -> None:
         self.rest.cancel(job_id)

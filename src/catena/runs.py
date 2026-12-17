@@ -51,6 +51,28 @@ class RunJob:
         return self.row.get('depends_on') or {}
 
     @property
+    def array(self) -> Optional[Dict[str, Any]]:
+        """A job array's size and parameters: {count, slurm, params}, else None."""
+        return self.row.get('array')
+
+    @property
+    def tasks(self) -> Optional[List[Dict[str, Any]]]:
+        """A job array's tasks as last seen: [{index, state, exit_code}], else None."""
+        return self.row.get('tasks')
+
+    def task_counts(self) -> Optional[Dict[str, int]]:
+        """{state: number of tasks} for a job array, else None."""
+        if not self.array:
+            return None
+        out: Dict[str, int] = {}
+        for t in self.tasks or []:
+            out[t.get('state') or 'UNKNOWN'] = out.get(t.get('state') or 'UNKNOWN', 0) + 1
+        missing = self.array.get('count', 0) - sum(out.values())
+        if missing > 0:
+            out['PENDING'] = out.get('PENDING', 0) + missing
+        return out
+
+    @property
     def reused_from(self) -> Optional[str]:
         """The run whose outputs this job reuses (state REUSED), else None."""
         return self.row.get('reused_from')
@@ -70,24 +92,42 @@ class RunJob:
             logger.debug(f"details of {self.name}: {e}")
             return None
 
-    def log_path(self, stream: str = 'out') -> Optional[str]:
+    def array_tasks(self) -> Optional[List[Dict[str, Any]]]:
+        """A job array's tasks ({index, state, exit_code, ...}), else None."""
+        d = self.details()
+        return d.array_tasks if d else None
+
+    def log_path(self, stream: str = 'out', task: Optional[int] = None) -> Optional[str]:
+        """
+        Where the job's stdout ('out') or stderr ('err') is. For a job array, the
+        log of `task`; by default the first task that failed, else the first task.
+        """
         d = self.details(refresh=False) or self.details()
         path = getattr(d, 'stdout' if stream == 'out' else 'stderr', None) if d else None
         if not path:
             template = self.row.get('stdout' if stream == 'out' else 'stderr')
-            path = expand_log_path(template, self.jobid, self.name)
+            path = expand_log_path(template, self.jobid, self.name, array_job=self.jobid)
+        if path and '%a' in path:
+            tasks = (d.array_tasks if d else None) or []
+            if task is None:
+                failed = [t['index'] for t in tasks if t.get('exit_code')]
+                task = failed[0] if failed else (tasks[0]['index'] if tasks else 0)
+            path = expand_log_path(path, task=task)
+        elif task is not None:
+            raise KeyError(f"{self.name} is not a job array: leave out the task")
         return path
 
-    def logs(self, stream: str = 'out') -> Optional[str]:
-        path = self.log_path(stream)
+    def logs(self, stream: str = 'out', task: Optional[int] = None) -> Optional[str]:
+        path = self.log_path(stream, task)
         if not path:
             return None
         return self.run.files.read(path)
 
-    def metrics(self) -> List[Dict[str, Any]]:
+    def metrics(self, task: Optional[int] = None) -> List[Dict[str, Any]]:
         """
         The job driver's resource samples, oldest first: ts, cpu (% of one core),
         rss_mb, procs, and gpu / gpu_mem_mb / gpu_mem_total_mb when there are GPUs.
+        A job array's samples carry `array_task`; give `task` for one task's.
         Empty until the job runs (or if the files can't be read from here).
         """
         path = f"{self.run.record['lux_root'].rstrip('/')}/{self.run.run_id}/_catena/metrics/{self.name}.jsonl"
@@ -99,9 +139,11 @@ class RunJob:
         out = []
         for line in text.splitlines():
             try:
-                out.append(json.loads(line))
+                sample = json.loads(line)
             except ValueError:
                 continue                      # a line being written right now
+            if task is None or sample.get('array_task') == task:
+                out.append(sample)
         return out
 
     def allocation(self) -> Dict[str, Any]:
@@ -114,9 +156,10 @@ class RunJob:
         return {'cpus': d.cpus if d else None, 'mem_mb': d.memory_mb if d else None,
                 'host': d.nodes if d else None}
 
-    def follow(self, stream: str = 'out', poll: float = 2.0) -> Iterator[str]:
+    def follow(self, stream: str = 'out', poll: float = 2.0,
+               task: Optional[int] = None) -> Iterator[str]:
         """Log text as it arrives, until the job has finished."""
-        path = self.log_path(stream)
+        path = self.log_path(stream, task)
 
         def finished():
             self.run.refresh()
@@ -208,6 +251,16 @@ class Run:
                     except Exception as e:
                         logger.debug(f"cancel {job.name}: {e}")
                     new = 'SKIPPED'
+                elif job.array:
+                    # a job array: its tasks' states, and one state for the whole array
+                    d = None
+                    try:
+                        d = self.executor.details(job.jobid)
+                    except Exception as e:
+                        logger.debug(f"tasks of {job.name}: {e}")
+                    if d is not None and d.array_tasks:
+                        self.store.set_tasks(self.run_id, job.name, d.array_tasks)
+                    new = d.state if d is not None and d.state else self.executor.state(job.jobid)
                 else:
                     new = self.executor.state(job.jobid)
                 if self.store.record_state(self.run_id, job.name, new):
@@ -218,8 +271,7 @@ class Run:
         self.reload()
         if self.done and self.status in ('RUNNING', 'UNKNOWN'):
             ok = all(j.state == 'COMPLETED' for j in self.jobs if j.jobid is not None)
-            self.store.finish_run(self.run_id, 'COMPLETED' if ok else 'FAILED')
-            self.reload()
+            self._finish('COMPLETED' if ok else 'FAILED')
         if events:
             self.sync_driver_events()
         return {j.name: j.state for j in self.jobs}
@@ -255,6 +307,8 @@ class Run:
         if merged.state not in FINAL_STATES:
             merged.state = state
         self.store.set_details(self.run_id, job.name, merged.to_dict())
+        if merged.array_tasks:
+            self.store.set_tasks(self.run_id, job.name, merged.array_tasks)
         if stored is None:
             self.store.add_event(self.run_id, job.name, 'details',
                                  {'exit_code': merged.exit_code, 'nodes': merged.nodes,
@@ -277,9 +331,16 @@ class Run:
         self.store.add_event(self.run_id, None, 'run_cancelled', {'jobs': cancelled})
         self.reload()
         if self.done and self.status in ('RUNNING', 'UNKNOWN'):
-            self.store.finish_run(self.run_id, 'CANCELLED')
-            self.reload()
+            self._finish('CANCELLED')
         return cancelled
+
+    def _finish(self, status: str) -> None:
+        """Record the run's end and, the first time it's seen, send its webhooks."""
+        first = self.store.finish_run(self.run_id, status)
+        self.reload()
+        if first and self.record.get('notify'):
+            from .notify import send
+            send(self)
 
     def wait(self, poll: float = 10.0, callback=None) -> Dict[str, Optional[str]]:
         while True:

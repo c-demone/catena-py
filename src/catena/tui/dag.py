@@ -224,6 +224,8 @@ def draw(jobs: List[dict], mode: str = 'dark', selected: Optional[str] = None,
         label = name if len(name) <= BOX_W - 6 else name[:BOX_W - 7] + '…'
         c.text(b.x + 4, b.y + 1, label, f"bold {t['text']}" if sel else 'bold')
         sub = f"#{j['jobid']}" if j.get('jobid') else 'not submitted'
+        if j.get('tasks'):                       # a job array: tasks done
+            sub = f"{j['tasks'][0]}/{j['tasks'][1]} tasks"
         if j.get('elapsed') is not None:
             sub += f" · {ds.duration(j['elapsed'])}"
         c.text(b.x + 4, b.y + 2, sub[:BOX_W - 6], t['text-muted'])

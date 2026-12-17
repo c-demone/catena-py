@@ -21,10 +21,20 @@ def parse_job_state(data: Dict[str, Any]) -> Optional[str]:
     jobs = data.get('jobs') or []
     if not jobs:
         return None
-    state = jobs[0].get('job_state')
-    if isinstance(state, list):
-        state = state[0] if state else None
-    return state
+
+    def one(job):
+        state = job.get('job_state')
+        if isinstance(state, list):
+            state = state[0] if state else None
+        return state
+    first = jobs[0].get('array_job_id')
+    if isinstance(first, dict):
+        first = first.get('number') if first.get('set', True) else None
+    if first:
+        # a job array: one state for all its tasks (and its unstarted ones, PENDING)
+        from ..executors.base import array_state
+        return array_state([one(j) for j in jobs])
+    return one(jobs[0])
 
 
 def read_json(response, api_version: str) -> Dict[str, Any]:
@@ -66,10 +76,17 @@ def explain(error: Exception) -> str:
 
 def load_profile(profile: str):
     """'name' or 'name@/path/to/conf.yml' -> cluster profile"""
+    from ..models.config import LOCAL, local_profile
     if '@' in profile:
         name, path = profile.split('@', 1)
         return CatenaConfig.read(path).get_profile(name)
-    return CatenaConfig.read().get_profile(profile)
+    try:
+        config = CatenaConfig.read()
+    except FileNotFoundError:
+        if profile == LOCAL:                  # the local executor needs no config
+            return local_profile()
+        raise
+    return config.get_profile(profile)
 
 
 class SlurmREST:

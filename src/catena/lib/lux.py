@@ -64,7 +64,8 @@ EVENT_FUNCTION = r"""catena_event() {
     [ -n "${LUX_ROOT:-}" ] && [ -n "${LUX_RUN:-}" ] || return 0
     local dir="$LUX_ROOT/$LUX_RUN/_catena/events"
     mkdir -p "$dir" 2>/dev/null || return 0
-    printf '{"ts":%s,"kind":"%s"%s}\n' "$(date +%s.%N | cut -c1-17)" "$1" "${2:+,$2}" \
+    printf '{"ts":%s,"kind":"%s"%s%s}\n' "$(date +%s.%N | cut -c1-17)" "$1" "${2:+,$2}" \
+        "${CATENA_ARRAY_INDEX:+,\"array_task\":$CATENA_ARRAY_INDEX}" \
         >> "$dir/${LUX_TASK:-job}.jsonl" 2>/dev/null || true
 }"""
 
@@ -116,8 +117,9 @@ SAMPLER_FUNCTION = r"""catena_sample() {
                 { u+=$1; m+=$2; t+=$3; n++ }
                 END { if (n) printf ",\"gpu\":%.1f,\"gpu_mem_mb\":%d,\"gpu_mem_total_mb\":%d,\"gpus\":%d", u/n, m, t, n }')"
         fi
-        printf '{"ts":%s,"cpu":%s,"rss_mb":%s,"procs":%s%s}\n' \
-            "$now" "$cpu" "$rss_mb" "$procs" "$gpu" >> "$out" 2>/dev/null || return 0
+        printf '{"ts":%s,"cpu":%s,"rss_mb":%s,"procs":%s%s%s}\n' \
+            "$now" "$cpu" "$rss_mb" "$procs" "$gpu" \
+            "${CATENA_ARRAY_INDEX:+,\"array_task\":$CATENA_ARRAY_INDEX}" >> "$out" 2>/dev/null || return 0
         sleep "$every" </dev/null >/dev/null 2>&1 &
         nap=$!
         wait "$nap" 2>/dev/null
@@ -148,11 +150,52 @@ MODULE_INIT = (
 )
 
 
+def _bash_value(value) -> str:
+    """A parameter value as the string a script sees in CATENA_PARAM_*."""
+    if isinstance(value, bool):
+        return 'true' if value else 'false'
+    return '' if value is None else str(value)
+
+
+def array_block(array) -> str:
+    """Export CATENA_ARRAY_INDEX / _COUNT and, for a sweep, this task's parameters."""
+    import json
+    lines = ['export CATENA_ARRAY_INDEX="${SLURM_ARRAY_TASK_ID:-${CATENA_ARRAY_INDEX:-0}}"',
+             f'export CATENA_ARRAY_COUNT={len(array.indices)}']
+    if array.params:
+        cases = []
+        for index, params in array.params.items():
+            exports = [f"CATENA_PARAM_{name.upper()}={shlex.quote(_bash_value(v))}"
+                       for name, v in params.items()]
+            exports.append(f"CATENA_PARAMS={shlex.quote(json.dumps(params))}")
+            cases.append(f"    {int(index)}) export {' '.join(exports)} ;;")
+        cases.append('    *) echo "catena: no parameters for array task $CATENA_ARRAY_INDEX" >&2; exit 2 ;;')
+        lines.append('case "$CATENA_ARRAY_INDEX" in\n' + "\n".join(cases) + '\nesac')
+    return "\n".join(lines)
+
+
+def container_command(container, task: str, ev) -> str:
+    """Bash that sets catena_cmd to run "$task_script" in the image with Apptainer."""
+    binds = "".join(f"\ncatena_cmd+=(--bind {shlex.quote(b)})" for b in (container.bind or []))
+    options = " ".join(shlex.quote(o) for o in (container.options or []))
+    return f"""catena_apptainer="$(command -v apptainer || command -v singularity)" || {{
+    echo "catena: '{task}' runs in a container, but apptainer (or singularity) is not on PATH on $(hostname); load it with env_modules" >&2
+    {ev('container_missing', _jfield('image', container.image))}
+    exit 5
+}}
+catena_cmd=("$catena_apptainer" exec{' --nv' if container.gpu else ''}{' ' + options if options else ''})
+[ "$(dirname "$task_script")" != /tmp ] && catena_cmd+=(--bind "$(dirname "$task_script")")
+[ -n "${{LUX_ROOT:-}}" ] && mkdir -p "$LUX_ROOT" 2>/dev/null && catena_cmd+=(--bind "$LUX_ROOT"){binds}
+catena_cmd+=({shlex.quote(container.image)} "$task_script")
+{ev('container', _jfield('image', container.image))}"""
+
+
 def wrap_script(script: str, task: str, outputs: Optional[Dict[str, dict]],
                 modules: Optional[List[str]] = None, login: bool = False,
                 exports: Optional[Dict[str, str]] = None, events: bool = False,
                 retries: int = 0, retry_delay: Optional[int] = None,
-                timeout: Optional[int] = None) -> str:
+                timeout: Optional[int] = None, array=None, container=None,
+                modules_optional: bool = False) -> str:
     """
     Wrap a rendered job script (any language, with its own shebang) in a bash
     driver that runs on the compute node:
@@ -160,9 +203,16 @@ def wrap_script(script: str, task: str, outputs: Optional[Dict[str, dict]],
       * `login`: run as a login shell (`bash -l`) so the job gets the user's
         normal cluster environment; used when catena submits from elsewhere
       * `modules`: `module load` them first (Lmod or Environment Modules);
-        a failed load fails the job (exit 4)
+        a failed load fails the job (exit 4). With `modules_optional` a machine
+        without a module system skips them (the local executor)
       * `exports`: environment set after the login profile; a value starting
         or ending with ':' is appended or prepended to the cluster's value
+      * `array`: a job array (catena.models.job_manifest.ArraySpec): exports
+        CATENA_ARRAY_INDEX, CATENA_ARRAY_COUNT and, for a sweep, CATENA_PARAM_<NAME>
+        and CATENA_PARAMS (JSON). Each task writes its outputs to
+        $LUX_OUT_<NAME>/task-<index>; the last task to finish seals the whole output
+      * `container`: run the script with `apptainer exec` in this image
+        (catena.models.job_manifest.ContainerSpec); exit 5 if there's no Apptainer
       * `outputs`: after the script, seal every declared Lux output it left
         unsealed; a declared output that is missing fails the job (exit 3),
         so afterok children never start on incomplete data
@@ -177,18 +227,21 @@ def wrap_script(script: str, task: str, outputs: Optional[Dict[str, dict]],
     With none of these the script is returned unchanged. Sealing uses the
     `lux` binary if it is on PATH, else `python3 -m lux`.
     """
-    if not (outputs or modules or login or exports or events or retries or timeout):
+    if not (outputs or modules or login or exports or events or retries or timeout
+            or array or container):
         return script
 
     marker = f"CATENA_SCRIPT_{uuid.uuid4().hex}"
     parts = [f"#!/bin/bash{' -l' if login else ''}",
              f"# --- catena driver for task '{task}' ---"]
+    if array is not None:
+        parts.append(array_block(array))
     ev = (lambda kind, fields='': f'catena_event {kind} {fields}'.rstrip()) if events \
         else (lambda kind, fields='': ':')
     ev_exit, ev_finished = ev('script_exited', EV_EXIT), ev('finished', EV_RC)
     # with events on, the script runs in the background while a sampler records
     # its CPU, memory and GPU use for the monitor
-    run_task = SAMPLED_RUN if events else '"$task_script"\nrc=$?'
+    run_task = SAMPLED_RUN if events else '"${catena_cmd[@]}"\nrc=$?'
     ev_missing, ev_sealed = ev('output_missing', EV_MISSING), ev('output_sealed', EV_SEALED)
     if events:
         parts.append(EVENT_FUNCTION)
@@ -204,17 +257,32 @@ def wrap_script(script: str, task: str, outputs: Optional[Dict[str, dict]],
         else:
             parts.append(f"export {key}={shlex.quote(value)}")
 
+    if array is not None and outputs:
+        # every task writes its own part of each output; the parts make up the output
+        for name in outputs:
+            var = f"LUX_OUT_{name.upper()}"
+            parts.append(f'catena_all_{name.lower()}="${var}"\n'
+                         f'export {var}="${var}/task-$CATENA_ARRAY_INDEX"')
+
     if modules:
         names = " ".join(shlex.quote(m) for m in modules)
+        listed = ' '.join(modules)
+        load = (f"module load {names} || {{ echo \"catena: module load failed: {listed}\" >&2; "
+                f"{ev('modules_failed', _jfield('modules', listed))}; exit 4; }}\n"
+                f"{ev('modules_loaded', _jfield('modules', listed))}")
+        if modules_optional:
+            load = (f"if type module >/dev/null 2>&1; then\n{load}\nelse\n"
+                    f"echo \"catena: no module system here; not loading {listed}\" >&2\n"
+                    f"{ev('modules_skipped', _jfield('modules', listed))}\nfi")
         parts.append(f"""if ! type module >/dev/null 2>&1; then
     for f in {MODULE_INIT}; do [ -f "$f" ] && . "$f" && break; done
 fi
-module load {names} || {{ echo "catena: module load failed: {' '.join(modules)}" >&2; {ev('modules_failed', _jfield('modules', ' '.join(modules)))}; exit 4; }}
-{ev('modules_loaded', _jfield('modules', ' '.join(modules)))}""")
+{load}""")
 
-    command = (f'catena_cmd=(timeout --kill-after=30 {int(timeout)} "$task_script")'
-               if timeout else 'catena_cmd=("$task_script")')
-    run_task = run_task.replace('"$task_script"\nrc=$?', '"${catena_cmd[@]}"\nrc=$?')
+    command = (container_command(container, task, ev) if container is not None
+               else 'catena_cmd=("$task_script")')
+    if timeout:
+        command += f'\ncatena_cmd=(timeout --kill-after=30 {int(timeout)} "${{catena_cmd[@]}}")'
     attempt = f"""catena_t0="$(date +%s.%N)"
 {run_task}
 {ev_exit}"""
@@ -256,6 +324,23 @@ chmod +x "$task_script"
         f'lux_finish "{name}" "$LUX_OUT_{name.upper()}" || rc=3'
         for name in outputs
     )
+    collect = ""
+    if array is not None:
+        checks += "\n" + "\n".join(
+            f'[ $rc -eq 0 ] && {{ lux_collect "{name}" "$catena_all_{name.lower()}" || rc=3; }}'
+            for name in outputs)
+        collect = f"""
+# the last task to finish seals the whole output (its parts are task-<index>/)
+lux_collect() {{
+    local n
+    n="$(ls -d "$2"/task-*/_lux.json 2>/dev/null | wc -l)"
+    [ "$n" -ge {len(array.indices)} ] || return 0
+    mkdir "$2/.catena-collect" 2>/dev/null || return 0
+    lux_seal "$2" >/dev/null || {{ rmdir "$2/.catena-collect"; echo "catena: failed to seal output '$1'" >&2; return 1; }}
+    rmdir "$2/.catena-collect"
+    {ev_sealed}
+}}
+"""
     parts.append(f"""[ $rc -ne 0 ] && {{ {ev_finished}; exit $rc; }}
 
 lux_seal() {{
@@ -273,7 +358,7 @@ lux_finish() {{
     fi
     {ev_sealed}
 }}
-
+{collect}
 {checks}
 {ev_finished}
 exit $rc""")

@@ -367,6 +367,15 @@ cluster's defaults.
   ([details](remote.md#scripts)).
 - **Environment modules**: `env_modules` are loaded on the compute node when the job
   starts; a module that can't be loaded fails the job (exit code 4).
+- **Retries and timeouts**: `retries`, `retry_delay` and `timeout` retry a failing
+  script inside the same Slurm job ([details](operations.md#automatic-retries-and-timeouts)).
+- **Job arrays**: `array` and `array_parallel` run the job as a Slurm job array, for
+  example a parameter sweep ([details](arrays.md)).
+- **Containers**: `container` runs the script in an image with Apptainer
+  ([details](containers.md)).
+
+At the top level, `notify` lists webhooks to call when the run ends
+([details](notifications.md)).
 
 ## <a name="pipelines"></a>Dependencies and Data
 

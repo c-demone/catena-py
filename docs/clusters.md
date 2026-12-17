@@ -144,6 +144,13 @@ Writing keeps your other profiles but rewrites the file, so comments in `conf.ym
 are lost; the previous file is kept as `conf.yml.bak`. On a team server only admins
 change clusters, and users store their own tokens under `/me/credentials`.
 
+## `backend: local` — this machine
+
+Every catena has a profile named `local` that runs jobs on the machine you're on
+instead of a cluster: `catena run pipeline.yml --cluster local`. It needs no
+settings. A profile with `backend: local` gives it another name. See
+[Run on your machine](local.md).
+
 ## Running from outside the cluster
 
 A profile with `auth: token` and a `work_dir` lets catena run anywhere and submit to

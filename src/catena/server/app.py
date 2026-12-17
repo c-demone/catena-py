@@ -158,6 +158,9 @@ def _dag(run: Run) -> Dict[str, Any]:
         d = j.stored_details()
         nodes.append({'id': j.name, 'data': {'state': j.state, 'jobid': j.jobid,
                                              'reused_from': j.reused_from,
+                                             'array': ({'count': j.array.get('count'),
+                                                        'tasks': j.task_counts()}
+                                                       if j.array else None),
                                              'outputs': j.row.get('outputs') or [],
                                              'exit_code': d.exit_code if d else None,
                                              'reason': d.reason if d else None}})
@@ -605,11 +608,13 @@ def create_app(token: Optional[str] = None, poll: float = 5.0,
     @app.get(f'{API}/runs/{{run_id}}/jobs/{{job}}/logs', tags=['monitor'], dependencies=secured,
              response_class=PlainTextResponse)
     def logs(run_id: str, job: str, stream: str = Query('out', pattern='^(out|err)$'),
-             offset: int = 0):
+             offset: int = 0, task: Optional[int] = None):
+        """A job's stdout or stderr; for a job array, one task's (`task`, default the
+        first that failed, else the first)."""
         from ..lib.files import FileAccessError
         run = _run(run_id)
         try:
-            text = run.job(job).logs(stream)
+            text = run.job(job).logs(stream, task)
         except KeyError as e:
             raise HTTPException(404, str(e).strip('"'))
         except FileAccessError as e:
@@ -698,7 +703,7 @@ def create_app(token: Optional[str] = None, poll: float = 5.0,
 
     @app.get(f'{API}/runs/{{run_id}}/jobs/{{job}}/logs/stream', tags=['live'], dependencies=secured)
     def log_stream(run_id: str, job: str, stream: str = Query('out', pattern='^(out|err)$'),
-                   interval: float = Query(2.0, ge=0.5)):
+                   interval: float = Query(2.0, ge=0.5), task: Optional[int] = None):
         """Server-sent `log` events with new text until the job ends, then `end`."""
         run = _run(run_id)
         try:
@@ -708,7 +713,7 @@ def create_app(token: Optional[str] = None, poll: float = 5.0,
 
         def gen() -> Iterator[str]:
             try:
-                for chunk in j.follow(stream, poll=interval):
+                for chunk in j.follow(stream, poll=interval, task=task):
                     yield _sse('log', {'text': chunk})
             except Exception as e:
                 yield _sse('warning', {'message': str(e)})

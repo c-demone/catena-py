@@ -486,7 +486,11 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Logs */
+        /**
+         * Logs
+         * @description A job's stdout or stderr; for a job array, one task's (`task`, default the
+         *     first that failed, else the first).
+         */
         get: operations["logs_api_v1_runs__run_id__jobs__job__logs_get"];
         put?: never;
         post?: never;
@@ -1771,6 +1775,7 @@ export interface operations {
             query?: {
                 stream?: string;
                 offset?: number;
+                task?: number | null;
             };
             header?: never;
             path: {
@@ -1905,6 +1910,7 @@ export interface operations {
             query?: {
                 stream?: string;
                 interval?: number;
+                task?: number | null;
             };
             header?: never;
             path: {

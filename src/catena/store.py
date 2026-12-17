@@ -31,7 +31,7 @@ from contextlib import contextmanager
 from pathlib import Path
 from typing import Any, Dict, Iterator, List, Optional
 
-SCHEMA_VERSION = 3
+SCHEMA_VERSION = 4
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT);
@@ -91,7 +91,11 @@ CREATE TABLE IF NOT EXISTS sessions (
 ADDED_COLUMNS = [('runs', 'owner', 'TEXT'), ('sessions', 'owner', 'TEXT'),
                  # 0.7: a run started from an earlier one (retry, or a sub-graph
                  # reusing its outputs), and jobs whose outputs came from another run
-                 ('runs', 'parent_run', 'TEXT'), ('jobs', 'reused_from', 'TEXT')]
+                 ('runs', 'parent_run', 'TEXT'), ('jobs', 'reused_from', 'TEXT'),
+                 # 0.7.1: webhooks to call when the run ends; job arrays (their
+                 # size and parameters) and the latest state of each task
+                 ('runs', 'notify', 'TEXT'), ('jobs', 'array', 'TEXT'),
+                 ('jobs', 'tasks', 'TEXT')]
 
 
 def _locked(method):
@@ -192,36 +196,41 @@ class RunStore:
         with self._tx() as db:
             db._q("""INSERT INTO runs (run_id, manifest, profile, cluster_profile,
                           lux_root, remote, work_dir, log_dir, submitted, status, owner,
-                          parent_run)
-                          VALUES (?,?,?,?,?,?,?,?,?,?,?,?)
+                          parent_run, notify)
+                          VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)
                      ON CONFLICT (run_id) DO UPDATE SET manifest=excluded.manifest,
                           profile=excluded.profile, cluster_profile=excluded.cluster_profile,
                           lux_root=excluded.lux_root, remote=excluded.remote,
                           work_dir=excluded.work_dir, log_dir=excluded.log_dir,
                           submitted=excluded.submitted, status=excluded.status,
-                          owner=excluded.owner, parent_run=excluded.parent_run""",
+                          owner=excluded.owner, parent_run=excluded.parent_run,
+                          notify=excluded.notify""",
                        (record['run_id'], record.get('manifest'), record.get('profile'),
                         record.get('cluster_profile'), record.get('lux_root'),
                         int(bool(record.get('remote'))), record.get('work_dir'),
                         record.get('log_dir'), _submitted(record, ts), status,
-                        record.get('owner') or _owner(), record.get('parent_run')))
+                        record.get('owner') or _owner(), record.get('parent_run'),
+                        _dump(record.get('notify')) if record.get('notify') else None))
             db._q("INSERT INTO events (run_id, job, ts, kind, data) VALUES (?,?,?,?,?)",
                        (record['run_id'], None, _submitted(record, ts), 'run_submitted',
                         _dump({'jobs': len(record.get('jobs', []))})))
             for i, job in enumerate(record.get('jobs', [])):
                 db._q("""INSERT INTO jobs (run_id, name, position, job_id,
-                              depends_on, inputs, outputs, stdout, stderr, state, reused_from)
-                              VALUES (?,?,?,?,?,?,?,?,?,?,?)
+                              depends_on, inputs, outputs, stdout, stderr, state, reused_from,
+                              array)
+                              VALUES (?,?,?,?,?,?,?,?,?,?,?,?)
                          ON CONFLICT (run_id, name) DO UPDATE SET position=excluded.position,
                               job_id=excluded.job_id, depends_on=excluded.depends_on,
                               inputs=excluded.inputs, outputs=excluded.outputs,
                               stdout=excluded.stdout, stderr=excluded.stderr,
-                              state=excluded.state, reused_from=excluded.reused_from""",
+                              state=excluded.state, reused_from=excluded.reused_from,
+                              array=excluded.array""",
                            (record['run_id'], job['name'], i,
                             None if job.get('jobid') is None else str(job['jobid']),
                             _dump(job.get('depends_on') or {}), _dump(job.get('inputs') or {}),
                             _dump(job.get('outputs') or []), job.get('stdout'),
-                            job.get('stderr'), job.get('state'), job.get('reused_from')))
+                            job.get('stderr'), job.get('state'), job.get('reused_from'),
+                            _dump(job.get('array')) if job.get('array') else None))
                 if job.get('jobid') is not None:
                     db._q("INSERT INTO events (run_id, job, ts, kind, data) VALUES (?,?,?,?,?)",
                                (record['run_id'], job['name'], _submitted(record, ts),
@@ -256,6 +265,14 @@ class RunStore:
                        (_dump(details), run_id, job))
 
     @_locked
+    def set_tasks(self, run_id: str, job: str, tasks: List[Dict[str, Any]]) -> None:
+        """The latest state of a job array's tasks: [{index, state, exit_code}]."""
+        slim = [{k: t.get(k) for k in ('index', 'state', 'exit_code')} for t in tasks]
+        with self._tx() as db:
+            db._q("UPDATE jobs SET tasks=? WHERE run_id=? AND name=?",
+                  (_dump(slim), run_id, job))
+
+    @_locked
     def add_event(self, run_id: str, job: Optional[str], kind: str,
                   data: Optional[Dict[str, Any]] = None, ts: Optional[float] = None,
                   source: str = 'catena') -> bool:
@@ -267,15 +284,18 @@ class RunStore:
         return cur.rowcount > 0
 
     @_locked
-    def finish_run(self, run_id: str, status: str, ts: Optional[float] = None) -> None:
+    def finish_run(self, run_id: str, status: str, ts: Optional[float] = None) -> bool:
+        """Record how the run ended. True only for the call that changed it, so two
+        processes seeing the same run end don't both act on it (notifications)."""
         ts = ts or time.time()
-        row = self._q("SELECT status FROM runs WHERE run_id=?", (run_id,)).fetchone()
-        if row and row['status'] == status:
-            return
         with self._tx() as db:
-            db._q("UPDATE runs SET status=?, finished=? WHERE run_id=?", (status, ts, run_id))
+            cur = db._q("UPDATE runs SET status=?, finished=? WHERE run_id=? "
+                        "AND (status IS NULL OR status <> ?)", (status, ts, run_id, status))
+            if cur.rowcount == 0:
+                return False
             db._q("INSERT INTO events (run_id, job, ts, kind, data) VALUES (?,?,?,?,?)",
                        (run_id, None, ts, 'run_finished', _dump({'status': status})))
+        return True
 
     # ---------- reading ----------
 
@@ -286,6 +306,7 @@ class RunStore:
             return None
         run = dict(row)
         run['remote'] = bool(run['remote'])
+        run['notify'] = _load(run.get('notify'))
         run['jobs'] = [self._job(r) for r in self._q(
             "SELECT * FROM jobs WHERE run_id=? ORDER BY position", (run_id,))]
         return run
@@ -321,6 +342,14 @@ class RunStore:
         return [dict(r) for r in rows]
 
     @_locked
+    def unfinished_with_notify(self, days: float = 7) -> List[str]:
+        """Runs still running that have webhooks, submitted in the last `days`."""
+        rows = self._q("SELECT run_id FROM runs WHERE notify IS NOT NULL "
+                       "AND status IN ('RUNNING', 'UNKNOWN') AND submitted > ?",
+                       (time.time() - days * 86400,))
+        return [r['run_id'] for r in rows]
+
+    @_locked
     def latest_run_of(self, manifest: str, owner: Optional[str] = None) -> Optional[str]:
         """The newest run of a manifest (by its path), only among `owner`'s when given."""
         mine, args = (' AND owner = ?', [owner]) if owner is not None else ('', [])
@@ -341,7 +370,7 @@ class RunStore:
     @staticmethod
     def _job(row: sqlite3.Row) -> Dict[str, Any]:
         job = dict(row)
-        for key in ('depends_on', 'inputs', 'outputs', 'details'):
+        for key in ('depends_on', 'inputs', 'outputs', 'details', 'array', 'tasks'):
             job[key] = _load(job[key])
         job['jobid'] = job.pop('job_id')
         return job

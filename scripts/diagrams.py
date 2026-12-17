@@ -350,10 +350,58 @@ def retry(t) -> Svg:
     return s
 
 
+def array(t) -> Svg:
+    s = Svg(760, 352, 'A sweep is one job array: each task gets its parameters and writes its part', t)
+    s.title('A sweep is one job array: each task gets its parameters and writes its part')
+    s.box(24, 116, 176, 112, 'sweep', ['array:', '  lr: [0.1, 0.01]', '  layers: [2, 4]',
+                                        'array_parallel: 2'], accent=True)
+    params = ['lr=0.1 layers=2', 'lr=0.1 layers=4', 'lr=0.01 layers=2', 'lr=0.01 layers=4']
+    for i, p in enumerate(params):
+        y = 60 + 58 * i
+        s.box(240, y, 176, 46, f'task {i}', [p], center=True)
+        s.arrow(f'M200 172C220 172 220 {y + 23} 238 {y + 23}')
+        s.arrow(f'M416 {y + 23}H446')
+    s.box(448, 60, 152, 220, '', band=True)
+    s.text(464, 84, 'scores/', weight=600)
+    for i in range(4):
+        s.text(464, 108 + 22 * i, f'task-{i}/  sealed', size=11.5, muted=True)
+    s.text(464, 214, '_lux.json', size=11.5, weight=600)
+    s.text(464, 230, 'sealed by the last', size=11.5, muted=True)
+    s.text(464, 246, 'task to finish', size=11.5, muted=True)
+    s.box(632, 136, 104, 64, 'best', ['reads 4 rows'], center=True)
+    s.arrow('M600 168H630')
+    label(s, 380, 322, 'afterok on an array waits for every task; one failed task fails the array '
+                       'and nothing reads a partial output.')
+    return s
+
+
+def local(t) -> Svg:
+    s = Svg(760, 300, 'With --cluster local, the same job driver runs on your machine', t)
+    s.title('With --cluster local, the same job driver runs on your machine')
+    s.box(24, 76, 712, 140, '', band=True)
+    s.text(40, 100, 'this machine', weight=600)
+    s.box(40, 116, 152, 80, 'catena run', ['--cluster local'], center=True, accent=True)
+    s.box(224, 116, 168, 80, 'supervisor', ['one per job, detached;', 'waits for afterok'],
+          center=True)
+    s.box(424, 116, 152, 80, 'job driver', ['modules, container,', 'retries, Lux sealing'],
+          center=True)
+    s.box(608, 116, 112, 80, 'your script', ['any language'], center=True)
+    s.arrow('M192 156H222')
+    s.arrow('M392 156H422')
+    s.arrow('M576 156H606')
+    s.box(224, 236, 352, 48, '', dashed=True)
+    s.text(400, 256, 'state, times, exit code, CPU and memory', size=11.5, anchor='middle')
+    s.text(400, 272, 'read by status, show, monitor and catena serve', size=11.5, muted=True,
+           anchor='middle')
+    s.arrow('M308 196V234', dashed=True)
+    return s
+
+
 DIAGRAMS: Dict[str, Callable[[Dict[str, str]], Svg]] = {
     'system': system, 'identity': identity, 'app': app, 'pipeline': pipeline,
     'lux-handoff': lux_handoff, 'remote': remote, 'dependencies': dependencies,
-    'signin': signin, 'test-cluster': test_cluster, 'internals': internals, 'retry': retry}
+    'signin': signin, 'test-cluster': test_cluster, 'internals': internals, 'retry': retry,
+    'array': array, 'local': local}
 
 
 def main() -> None:

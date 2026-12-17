@@ -1,9 +1,9 @@
 # catena — Roadmap
 
-> **Current status:** v0.7.0 complete, in review (branch `v0.7.0`): cancel, retry, partial runs, retries and timeouts
-> **Next up:** v0.7.1 — local executor, Slurm job arrays, Apptainer containers, webhooks; catena-app 0.2 can start on v0.7.0
+> **Current status:** v0.7.1 complete, in review (branch `v0.7.1`): job arrays, containers, the local executor, webhooks
+> **Next up:** v0.8.0 — Lux backends (with fetching a sample of cluster outputs for local runs); the v0.6.x hands-on validation is still open
 > **Goal:** v1.0.0 — a stable backend that the catena UI and other tools build on
-> **Last updated:** 2026-12-17 (v0.7.0: day-to-day operations; docs diagrams are SVG only)
+> **Last updated:** 2026-12-17 (v0.7.1: job arrays, containers, local executor, webhooks)
 
 catena-py is the backend: everything the UI shows comes from here. A rule that runs
 through every release below: **all state, events, logs, metrics and data about a run
@@ -29,8 +29,8 @@ The UI (`catena-app`) and Lux (Rust) are separate projects with their own roadma
 | **v0.6.1** | Check a user's Slurm account before impersonating; docs: how the pieces fit together, enterprise edition | ✅ Released |
 | **v0.6.2** | For catena-app: cluster API and connection test, `auth: oidc`, the frozen sidecar; catena-app docs | ✅ Released |
 | **v0.6.x** | Hands-on validation of v0.2–v0.6, demos, docs pass; fixes as patches | ⏭ Next |
-| **v0.7.0** | Day-to-day operations: cancel a run, retry from the failed step, run one node (or a sub-graph) with stored upstream outputs, timeouts and retries | ✅ Done, in review |
-| **v0.7.1** | Local executor, Slurm job arrays, Apptainer containers, webhook notifications | Planned |
+| **v0.7.0** | Day-to-day operations: cancel a run, retry from the failed step, run one node (or a sub-graph) with stored upstream outputs, timeouts and retries | ✅ Released |
+| **v0.7.1** | Local executor, Slurm job arrays, Apptainer containers, webhook notifications | ✅ Done, in review |
 | **v0.8.0** | Lux backends: Lux Local built in (single site, no daemon), Lux Fabric (Rust) as an optional backend; code snapshots, output samples | Planned |
 | **v0.9.0** | Release candidate: real-cluster test run, security review, docs finalized, PyPI | Planned |
 | **v1.0.0** | Stable: API v1 frozen, on PyPI, docs deployed | Goal |
@@ -198,12 +198,15 @@ In catena-enterprise:
 - [x] Per-job timeouts and automatic retries inside the Slurm job (`retries`,
       `retry_delay`, `timeout`)
 
-## v0.7.1 — Operations, continued
+## v0.7.1 — Operations, continued ✅
 
-- [ ] Local executor: run a node on your own machine against a sample of its inputs
-- [ ] Slurm job arrays (for parameter sweeps), shown as one node with per-task states in the monitor
-- [ ] Container jobs on Slurm: `runtime.image` run through Apptainer (your own image; the driver wraps `apptainer exec`)
-- [ ] Notifications on run end (webhook)
+- [x] Local executor (`--cluster local`): the whole pipeline or one node on your own
+      machine, with the same driver, run store and monitor; inputs from an earlier run
+      that this machine can read (a sample of a cluster run's outputs comes with v0.8)
+- [x] Slurm job arrays (`array`, `array_parallel`; counts, ranges and parameter sweeps),
+      shown as one node with per-task states; each task writes its part of an output
+- [x] Container jobs: `container` runs the script through Apptainer (or Singularity)
+- [x] Notifications on run end (webhooks, sent once; `catena serve` watches runs that have them)
 
 ## v0.8.0 — Lux backends
 
