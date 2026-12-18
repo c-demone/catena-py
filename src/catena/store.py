@@ -87,6 +87,29 @@ CREATE TABLE IF NOT EXISTS sessions (
 );
 """
 
+# tables added since 0.7, in SQL every store runs as written (SQLite and Postgres),
+# so a store that brings its own SCHEMA gets them too
+ADDED_TABLES = """
+CREATE TABLE IF NOT EXISTS clusters (
+    name        TEXT PRIMARY KEY,
+    fields      TEXT NOT NULL,
+    updated     REAL,
+    updated_by  TEXT
+);
+CREATE TABLE IF NOT EXISTS leases (
+    name     TEXT PRIMARY KEY,
+    holder   TEXT NOT NULL,
+    expires  REAL NOT NULL
+);
+CREATE TABLE IF NOT EXISTS cluster_overrides (
+    name        TEXT,
+    owner       TEXT,
+    fields      TEXT NOT NULL,
+    updated     REAL,
+    PRIMARY KEY (name, owner)
+);
+"""
+
 # columns added since schema 1: (table, column, type); added where missing
 ADDED_COLUMNS = [('runs', 'owner', 'TEXT'), ('sessions', 'owner', 'TEXT'),
                  # 0.7: a run started from an earlier one (retry, or a sub-graph
@@ -152,7 +175,7 @@ class RunStore:
 
     def _setup(self) -> None:
         with self._lock:
-            for statement in self.SCHEMA.split(';'):
+            for statement in (self.SCHEMA + ';' + ADDED_TABLES).split(';'):
                 if statement.strip():
                     self._db.execute(statement)
             for table, column, kind in ADDED_COLUMNS:
@@ -332,6 +355,89 @@ class RunStore:
         if exact:
             return exact[0]
         return rows[0]['run_id'] if len(rows) == 1 else None
+
+    # ---------- leases: one replica does a piece of background work ----------
+
+    @_locked
+    def take_lease(self, name: str, holder: str, ttl: float) -> bool:
+        """Hold `name` for `ttl` seconds. True if `holder` has it now: it was free,
+        had expired, or `holder` already held it (renewed). Works on every store, so
+        replicas of a team server need nothing but the database they share."""
+        now = time.time()
+        try:
+            with self._tx() as db:
+                cur = db._q("UPDATE leases SET holder=?, expires=? WHERE name=? "
+                            "AND (holder=? OR expires<?)", (holder, now + ttl, name, holder, now))
+                if cur.rowcount == 1:
+                    return True
+                if db._q("SELECT 1 FROM leases WHERE name=?", (name,)).fetchone():
+                    return False                     # someone else holds it
+                db._q("INSERT INTO leases (name, holder, expires) VALUES (?,?,?)",
+                      (name, holder, now + ttl))
+            return True
+        except Exception:                            # another replica inserted first
+            return False
+
+    @_locked
+    def release_lease(self, name: str, holder: str) -> None:
+        with self._tx() as db:
+            db._q("DELETE FROM leases WHERE name=? AND holder=?", (name, holder))
+
+    # ---------- cluster profiles (catena.clusters with CATENA_CLUSTERS=store) ----------
+
+    @_locked
+    def cluster_rows(self) -> Dict[str, Dict[str, Any]]:
+        """Every stored cluster profile: name -> fields as saved."""
+        return {r[0]: _load(r[1]) for r in
+                self._q("SELECT name, fields FROM clusters ORDER BY name")}
+
+    @_locked
+    def put_cluster(self, name: str, fields: Dict[str, Any], by: Optional[str] = None,
+                    create: bool = False) -> bool:
+        """Add or replace a profile. With `create`, False if the name is taken."""
+        with self._tx() as db:
+            exists = db._q("SELECT 1 FROM clusters WHERE name=?", (name,)).fetchone()
+            if exists and create:
+                return False
+            if exists:
+                db._q("UPDATE clusters SET fields=?, updated=?, updated_by=? WHERE name=?",
+                      (_dump(fields), time.time(), by, name))
+            else:
+                db._q("INSERT INTO clusters (name, fields, updated, updated_by) VALUES (?,?,?,?)",
+                      (name, _dump(fields), time.time(), by))
+        return True
+
+    @_locked
+    def delete_cluster(self, name: str) -> bool:
+        with self._tx() as db:
+            gone = db._q("DELETE FROM clusters WHERE name=?", (name,)).rowcount
+            db._q("DELETE FROM cluster_overrides WHERE name=?", (name,))
+        return bool(gone)
+
+    @_locked
+    def cluster_overrides(self, owner: str) -> Dict[str, Dict[str, Any]]:
+        """One user's own settings, per cluster."""
+        return {r[0]: _load(r[1]) for r in
+                self._q("SELECT name, fields FROM cluster_overrides WHERE owner=?", (owner,))}
+
+    @_locked
+    def put_cluster_override(self, name: str, owner: str, fields: Dict[str, Any]) -> None:
+        with self._tx() as db:
+            db._q("DELETE FROM cluster_overrides WHERE name=? AND owner=?", (name, owner))
+            if fields:
+                db._q("INSERT INTO cluster_overrides (name, owner, fields, updated) VALUES (?,?,?,?)",
+                      (name, owner, _dump(fields), time.time()))
+
+    @_locked
+    def meta_get(self, key: str) -> Optional[str]:
+        row = self._q("SELECT value FROM meta WHERE key=?", (key,)).fetchone()
+        return None if row is None else row[0]
+
+    @_locked
+    def meta_set(self, key: str, value: str) -> None:
+        with self._tx() as db:
+            db._q("DELETE FROM meta WHERE key=?", (key,))
+            db._q("INSERT INTO meta VALUES (?, ?)", (key, value))
 
     @_locked
     def code_in_use(self) -> Dict[str, set]:

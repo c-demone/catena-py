@@ -629,10 +629,12 @@ def cmd_serve(args) -> int:
                 print(_json.dumps(ready), flush=True)
         threading.Thread(target=announce, daemon=True).start()
     watcher = None
-    if args.watch > 0 and single:
-        # send webhooks of runs that end while nobody is watching them
+    if args.watch > 0:
+        # send webhooks of runs that end while nobody is watching them (one replica
+        # of a team server at a time; see RunWatcher)
         from .notify import RunWatcher
-        watcher = RunWatcher(interval=args.watch)
+        watcher = RunWatcher(interval=args.watch,
+                             principal_for=app.state.authenticator.principal_for)
         watcher.start()
     try:
         server.run()

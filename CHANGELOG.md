@@ -7,10 +7,14 @@
 - Lux backends: `lux_backend` on a cluster profile picks where its jobs keep their data, `local` (Lux Local, built in, the default) or `fabric` (Lux Fabric). Both share the manifests, `LUX_*` variables and on-disk format. Lux Fabric isn't supported yet: a profile that asks for it is refused with a clear message before anything is submitted ([Lux: backends](https://c-demone.github.io/catena-py/lux/#backends))
 - A partition for a whole run: `catena run --partition NAME` and `partition` in `POST /runs`. It applies to every job that doesn't name its own partition (Slurm clusters; ignored on this computer). TypeScript client: `partitions(cluster)` for `GET /clusters/{name}/partitions`, and `partition` on `RunIn`
 
+- Cluster profiles in the run store: with `CATENA_CLUSTERS=store`, `catena serve` keeps profiles in the run store, so every replica of a team server sees the same ones. `conf.yml` is imported once on first start. Users set their own `work_dir`, `log_dir`, `ssh_files` and `ssh_tunnel` for a shared profile with `GET`/`PUT /me/clusters/{name}`; `GET /clusters` shows them under `mine` ([Clusters](https://c-demone.github.io/catena-py/clusters/#on-a-team-server-profiles-in-the-run-store))
+- Several replicas of `catena serve`: the webhook watcher runs on one replica at a time, by a lease in the run store, and another takes over if it stops; team servers now run the watcher too, checking each run as its owner (`Authenticator.principal_for`). Run and log streams resume with `Last-Event-ID` or `?after=` ([HTTP API: several replicas](https://c-demone.github.io/catena-py/serve/#several-replicas))
+
 ### Changed
 - Remote runs: the project's files now reach the cluster with the run's code snapshot, and jobs start in the run's own copy of it (`<lux_root>/<run>/_catena/code`) instead of `work_dir`, so scripts can use the project's other files by relative path. Jobs that set `current_directory` keep it
 
 ### Fixed
+- `GET /runs/{id}/stream` said a client could reconnect with `Last-Event-ID` or `?after=`, but started from the first event every time. It now skips the events already received
 - A manifest sent as text (`{"yaml": …, "base_dir": …}`) was written to a hidden `.catena-api-*.yml` file inside `base_dir` while catena checked, planned or ran it, so editors such as catena-app saw a stray file appear in the project folder. It now goes to a private temporary folder, which is removed afterwards; relative paths in it still resolve against `base_dir`
 
 ## 0.7.2 – 2026-12-17

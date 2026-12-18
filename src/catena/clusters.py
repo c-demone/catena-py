@@ -11,6 +11,16 @@ Managing cluster profiles from a program (catena-app's Clusters page, through
 
 Writing keeps the other profiles as they are, but rewrites the file: comments
 in conf.yml are lost (a copy is kept as conf.yml.bak).
+
+Where profiles live
+    conf.yml (default)      one person's catena, or a server with one replica
+    the run store           CATENA_CLUSTERS=store: every replica of a team server sees
+                            the same profiles, admins change them over the API, and
+                            each user can set their own values for USER_FIELDS. On first
+                            start conf.yml (if any) is imported once.
+
+A stored profile is the same mapping conf.yml holds, `backend` included, so a later
+backend (a catena agent instead of slurmrestd) is one more value, not a new table.
 """
 from __future__ import annotations
 
@@ -32,8 +42,78 @@ NAME = re.compile(r'^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$')
 FIELDS = set(SlurmCluster.model_fields) | {'backend'}
 
 
+#: what each user may set for themselves on a shared profile
+USER_FIELDS = ('work_dir', 'log_dir', 'ssh_files', 'ssh_tunnel')
+
+
 class ClusterError(ValueError):
     pass
+
+
+# ---------- profiles in the run store ----------
+
+def in_store() -> bool:
+    return os.environ.get('CATENA_CLUSTERS', '').strip().lower() == 'store'
+
+
+def _store():
+    from .store import open_store
+    store = open_store()
+    if store.meta_get('clusters_imported') is None:
+        # first start: bring in conf.yml's profiles once (deleting them later sticks)
+        conf = config_path()
+        for name, fields in (_read(conf).get('clusters') or {}).items() if conf.is_file() else []:
+            store.put_cluster(name, fields or {}, by='conf.yml', create=True)
+        store.meta_set('clusters_imported', str(conf) if conf.is_file() else '-')
+    return store
+
+
+def _owner() -> Optional[str]:
+    from .identity import current
+    p = current()
+    return p.name if p is not None else None
+
+
+def stored_config(owner: Optional[str] = None) -> Dict[str, Any]:
+    """The profiles in the store as conf.yml's mapping, with `owner`'s own values
+    (default: the user catena is acting for) applied."""
+    store = _store()
+    clusters = store.cluster_rows()
+    owner = owner if owner is not None else _owner()
+    if owner:
+        for name, mine in store.cluster_overrides(owner).items():
+            if name in clusters:
+                clusters[name] = {**clusters[name],
+                                  **{k: v for k, v in mine.items() if k in USER_FIELDS}}
+    return {'version': 1.0, 'clusters': clusters}
+
+
+def my_settings(name: str) -> Dict[str, Any]:
+    owner = _owner()
+    if not in_store() or owner is None:
+        raise ClusterError('your own cluster settings need a team server '
+                           '(CATENA_CLUSTERS=store) and a signed-in user')
+    return _store().cluster_overrides(owner).get(name, {})
+
+
+def set_my_settings(name: str, fields: Dict[str, Any]) -> Dict[str, Any]:
+    """Set (or, with empty values, clear) the signed-in user's own values for a profile."""
+    owner = _owner()
+    if not in_store() or owner is None:
+        raise ClusterError('your own cluster settings need a team server '
+                           '(CATENA_CLUSTERS=store) and a signed-in user')
+    store = _store()
+    if name not in store.cluster_rows():
+        raise KeyError(name)
+    other = set(fields) - set(USER_FIELDS)
+    if other:
+        raise ClusterError(f"you can set {', '.join(USER_FIELDS)} for yourself; "
+                           f"not {', '.join(sorted(other))}")
+    clean = {k: v for k, v in fields.items() if v not in (None, '')}
+    # checked as part of the whole profile, so a bad path is refused now, not at run time
+    validate({**store.cluster_rows()[name], **clean})
+    store.put_cluster_override(name, owner, clean)
+    return clean
 
 
 def config_path(path: Optional[str] = None) -> Path:
@@ -83,8 +163,14 @@ def validate(fields: Dict[str, Any]) -> Dict[str, Any]:
 
 
 def list_clusters(path: Optional[str] = None) -> List[Dict[str, Any]]:
-    conf = CatenaConfig.read(str(config_path(path))) if config_path(path).is_file() else None
-    stored = (_read(config_path(path)).get('clusters') or {}) if conf else {}
+    if in_store() and not path:
+        stored = stored_config()['clusters']
+        conf = CatenaConfig(**{'clusters': stored})
+        mine = _store().cluster_overrides(_owner()) if _owner() else {}
+    else:
+        conf = CatenaConfig.read(str(config_path(path))) if config_path(path).is_file() else None
+        stored = (_read(config_path(path)).get('clusters') or {}) if conf else {}
+        mine = None
     out = []
     for name in (conf.cluster_profiles() if conf else []):
         p = conf.get_profile(name)
@@ -102,6 +188,8 @@ def list_clusters(path: Optional[str] = None) -> List[Dict[str, Any]]:
                     'remote': bool(getattr(p, 'work_dir', None)),
                     'work_dir': getattr(p, 'work_dir', None),
                     'credential': stored_credential(name, p)})
+        if mine is not None:
+            out[-1]['mine'] = mine.get(name, {})
     return out
 
 
@@ -126,17 +214,28 @@ def save_cluster(name: str, fields: Dict[str, Any], path: Optional[str] = None,
     if not NAME.match(name or ''):
         raise ClusterError("a cluster name is letters, digits, '.', '_' and '-' "
                            "(up to 64, starting with a letter or digit)")
+    clean = validate(fields)
+    if in_store() and not path:
+        if not _store().put_cluster(name, clean, by=_owner(), create=create):
+            raise ClusterError(f"there is already a cluster named '{name}'")
+        creds.reset()
+        return clean
     p = config_path(path)
     data = _read(p)
     if create and name in data['clusters']:
         raise ClusterError(f"there is already a cluster named '{name}'")
-    data['clusters'][name] = validate(fields)
+    data['clusters'][name] = clean
     _write(p, data)
     creds.reset()
     return data['clusters'][name]
 
 
 def delete_cluster(name: str, path: Optional[str] = None) -> bool:
+    if in_store() and not path:
+        if not _store().delete_cluster(name):
+            return False
+        creds.reset()
+        return True
     p = config_path(path)
     data = _read(p)
     if name not in data['clusters']:

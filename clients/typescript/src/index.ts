@@ -224,6 +224,16 @@ export interface ClusterInfo extends ClusterProfile {
   backend: string;
   remote: boolean;
   credential: { kind: string; stored: boolean | null; expires: number | null; expired?: boolean };
+  /** Team servers: the signed-in user's own values for this profile (already applied above). */
+  mine?: MyClusterSettings;
+}
+
+/** What a user may set for themselves on a shared cluster profile (team servers). */
+export interface MyClusterSettings {
+  work_dir?: string;
+  log_dir?: string;
+  ssh_files?: string;
+  ssh_tunnel?: string;
 }
 
 /** One step of the connection test. ok: true, false, or null (couldn't tell). */
@@ -341,6 +351,14 @@ export class Catena {
   }
   deleteCredential(cluster: string) {
     return this.req<void>("DELETE", `/me/credentials/${encodeURIComponent(cluster)}`);
+  }
+  /** Your own values for a shared cluster profile (team servers). */
+  myCluster(name: string) {
+    return this.req<MyClusterSettings>("GET", `/me/clusters/${encodeURIComponent(name)}`);
+  }
+  /** Set them; values left out go back to the profile's. */
+  setMyCluster(name: string, settings: MyClusterSettings) {
+    return this.req<MyClusterSettings>("PUT", `/me/clusters/${encodeURIComponent(name)}`, settings);
   }
   clusters() { return this.req<ClusterInfo[]>("GET", "/clusters"); }
   addCluster(profile: ClusterProfile & { name: string }) {
