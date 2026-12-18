@@ -168,7 +168,7 @@ def cmd_run(args) -> int:
     manifest = Manifest(args.manifest, _submit=False, run_id=args.run_id,
                         lux_root=args.lux_root, cluster=args.cluster,
                         only=_names(args.only), downstream=args.downstream,
-                        from_run=args.from_run)
+                        from_run=args.from_run, partition=args.partition)
     return _submit_and_show(manifest, args, 'catena run')
 
 
@@ -709,6 +709,8 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument('--dry-run', action='store_true', help='same as `catena plan`')
     p.add_argument('--cluster', default=None,
                    help="cluster profile to use instead of the manifest's (name or name@config.yml)")
+    p.add_argument('--partition', default=None,
+                   help="Slurm partition for every job that doesn't name its own")
     p.add_argument('--only', default=None, metavar='JOBS',
                    help='run only these jobs (comma-separated); jobs they need are reused '
                         'from --from-run')

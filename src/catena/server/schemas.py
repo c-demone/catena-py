@@ -17,6 +17,8 @@ class ManifestIn(BaseModel):
 
 class RunIn(ManifestIn):
     run_id: Optional[str] = None
+    partition: Optional[str] = Field(
+        None, description="Slurm partition for every job that doesn't name its own")
     only: Optional[List[str]] = Field(
         None, description="run only these jobs; the jobs they need are reused from `from_run`")
     downstream: bool = Field(False, description="with `only`: also run every job after them")
