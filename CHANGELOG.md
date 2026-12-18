@@ -3,8 +3,12 @@
 ## Unreleased
 
 ### Added
+- Code snapshots: every run keeps the code it ran, stored once per version in `<lux_root>/_code/<hash>/` and listed in the run record (`code`) and `catena show`. `.git`, `.gitignore`d files and Lux data are left out. The size limit is configurable: `snapshot.max_mb` in the manifest, else `CATENA_SNAPSHOT_MAX_MB`, else 50 MB; `snapshot.exclude` adds patterns and `snapshot.enabled: false` turns it off. `catena gc` removes snapshots no recorded run uses ([Code snapshots](https://c-demone.github.io/catena-py/snapshots/))
 - Lux backends: `lux_backend` on a cluster profile picks where its jobs keep their data, `local` (Lux Local, built in, the default) or `fabric` (Lux Fabric). Both share the manifests, `LUX_*` variables and on-disk format. Lux Fabric isn't supported yet: a profile that asks for it is refused with a clear message before anything is submitted ([Lux: backends](https://c-demone.github.io/catena-py/lux/#backends))
 - A partition for a whole run: `catena run --partition NAME` and `partition` in `POST /runs`. It applies to every job that doesn't name its own partition (Slurm clusters; ignored on this computer). TypeScript client: `partitions(cluster)` for `GET /clusters/{name}/partitions`, and `partition` on `RunIn`
+
+### Changed
+- Remote runs: the project's files now reach the cluster with the run's code snapshot, and jobs start in the run's own copy of it (`<lux_root>/<run>/_catena/code`) instead of `work_dir`, so scripts can use the project's other files by relative path. Jobs that set `current_directory` keep it
 
 ### Fixed
 - A manifest sent as text (`{"yaml": …, "base_dir": …}`) was written to a hidden `.catena-api-*.yml` file inside `base_dir` while catena checked, planned or ran it, so editors such as catena-app saw a stray file appear in the project folder. It now goes to a private temporary folder, which is removed afterwards; relative paths in it still resolve against `base_dir`

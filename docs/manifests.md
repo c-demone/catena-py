@@ -375,7 +375,8 @@ cluster's defaults.
   ([details](containers.md)).
 
 At the top level, `notify` lists webhooks to call when the run ends
-([details](notifications.md)).
+([details](notifications.md)), and `snapshot` sets the size limit and exclusions of
+the run's [code snapshot](snapshots.md).
 
 ## <a name="pipelines"></a>Dependencies and Data
 

@@ -286,6 +286,9 @@ class Manifest:
         self.base_dir: Optional[Path] = None
         # a partition for every job that doesn't name its own
         self.partition: Optional[str] = partition
+        # the run's code (catena.lib.snapshot): set by build_jobs, kept in the run record
+        self.snapshot_spec: Optional[Dict[str, Any]] = None
+        self.code: Optional[Dict[str, Any]] = None
 
         # add custom yaml constructor for manifest
         Loader.add_constructor('!include', Loader.include)
@@ -354,6 +357,7 @@ class Manifest:
 
         parsed = JobManifest(**data)
         self.notify = [n.model_dump() for n in parsed.notifications()]
+        self.snapshot_spec = parsed.snapshot.model_dump() if parsed.snapshot else None
         self.cluster_profile = parsed.cluster_profile
         self.catena_config = data.get('catena_config')
         if self.cluster_override:
@@ -552,6 +556,8 @@ class Manifest:
         self.lux_backend = backend_for(getattr(cp, 'lux_backend', None) if cp.backend == 'slurm' else 'local')
         if any(d.inputs or d.outputs for d in self.definitions):
             self.lux_backend.check()
+        snap = self._snapshot()
+        self._names = {d.name for d in self.definitions}
         for jobdef in self.definitions:
             if not self.runs(jobdef.name):
                 continue
@@ -567,6 +573,7 @@ class Manifest:
             opts.pop('name', None)
             if self.partition and cp.backend == 'slurm':
                 opts.setdefault('partition', self.partition)
+            own_cwd = 'current_directory' in opts
 
             # one log per array task: %A is the array's job id, %a the task
             jid = '%A_%a' if jobdef.array is not None else '%j'
@@ -606,11 +613,45 @@ class Manifest:
                            array_parallel=jobdef.array_parallel,
                            container=jobdef.container,
                            lux_backend=self.lux_backend.name,
+                           code_snapshot=self._code_block(snap, jobdef, move=not own_cwd),
                            **opts)
             self.jobs.append(job)
 
         # build now so bad references / cycles fail before anything is submitted
         self.jobs.build_dag(external={d.name for d in self.definitions if not self.runs(d.name)})
+
+    def _snapshot(self):
+        """
+        Take the project's code snapshot (also when only planning, so code over the
+        limit is caught early). submit() stores it when the run's Lux root is on this
+        machine; for a remote run it travels in the jobs' drivers.
+        """
+        from ..lib import snapshot
+        enabled, max_mb, exclude = snapshot.settings(self.snapshot_spec)
+        self._snap = None
+        if not enabled:
+            return None
+        base = Path(self.base_dir) if self.base_dir else Path(self.manifest).parent
+        skip = [] if self.remote else [Path(self.lux_root)]
+        snap = snapshot.collect(base, max_mb=max_mb, exclude=exclude, skip=skip)
+        self.code = snap.record()
+        self._snap = snap
+        return snap
+
+    def _code_block(self, snap, jobdef, move: bool = True) -> Optional[str]:
+        """The driver bash for a remote job: jobs with no dependency in this run carry
+        the archive (the first to start unpacks it); the others find it there."""
+        if snap is None or not self.remote:
+            return None
+        from ..lib import snapshot
+        parents = [p for ps in (jobdef.dependencies or {}).values()
+                   for p in ([ps] if isinstance(ps, str) else ps)]
+        # an input from another job of this run makes it a parent too
+        parents += [str(src).split('.', 1)[0] for src in (jobdef.inputs or {}).values()]
+        carries = not any(p != jobdef.name and self.runs(p) and p in self._names
+                          for p in parents)
+        return snapshot.driver_block(snap.hash, snap.payload() if carries else None,
+                                     f"CATENA_CODE_{snap.hash}", move=move)
 
     # backwards compatible name
     def parse_manifest(self):
@@ -621,6 +662,9 @@ class Manifest:
 
     def submit(self):
         """Submit job manifest to cluster in dependency order and record the run"""
+        if getattr(self, '_snap', None) is not None and not self.remote:
+            from ..lib import snapshot
+            snapshot.store(self._snap, self.lux_root)
         try:
             self.jobs.submit()
         finally:
@@ -667,6 +711,7 @@ class Manifest:
             "submitted": time.time(),
             "parent_run": self.parent_run,
             "notify": self.notify or None,
+            "code": self.code,
             "jobs": jobs,
         }
 

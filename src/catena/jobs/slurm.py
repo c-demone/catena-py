@@ -164,6 +164,7 @@ class SlurmJob:
                  array_parallel: Optional[int] = None,
                  container: Any = None,
                  lux_backend: Optional[str] = None,
+                 code_snapshot: Optional[str] = None,
                  **kwargs
                 ):
         
@@ -266,7 +267,8 @@ class SlurmJob:
                                       retries=retries or 0, retry_delay=retry_delay,
                                       timeout=timeout, array=self.array,
                                       container=self.container,
-                                      seal_shell=backend_for(lux_backend).seal_shell())
+                                      seal_shell=backend_for(lux_backend).seal_shell(),
+                                      code=code_snapshot)
 
         # build request
         self.request = SlurmModel(job=self.job_options(environment=self.environment, 

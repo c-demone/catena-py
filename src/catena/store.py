@@ -95,7 +95,9 @@ ADDED_COLUMNS = [('runs', 'owner', 'TEXT'), ('sessions', 'owner', 'TEXT'),
                  # 0.7.1: webhooks to call when the run ends; job arrays (their
                  # size and parameters) and the latest state of each task
                  ('runs', 'notify', 'TEXT'), ('jobs', 'array', 'TEXT'),
-                 ('jobs', 'tasks', 'TEXT')]
+                 ('jobs', 'tasks', 'TEXT'),
+                 # 0.8: the run's code snapshot (hash, size, files)
+                 ('runs', 'code', 'TEXT')]
 
 
 def _locked(method):
@@ -197,21 +199,22 @@ class RunStore:
         with self._tx() as db:
             db._q("""INSERT INTO runs (run_id, manifest, profile, cluster_profile,
                           lux_root, remote, work_dir, log_dir, submitted, status, owner,
-                          parent_run, notify)
-                          VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)
+                          parent_run, notify, code)
+                          VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)
                      ON CONFLICT (run_id) DO UPDATE SET manifest=excluded.manifest,
                           profile=excluded.profile, cluster_profile=excluded.cluster_profile,
                           lux_root=excluded.lux_root, remote=excluded.remote,
                           work_dir=excluded.work_dir, log_dir=excluded.log_dir,
                           submitted=excluded.submitted, status=excluded.status,
                           owner=excluded.owner, parent_run=excluded.parent_run,
-                          notify=excluded.notify""",
+                          notify=excluded.notify, code=excluded.code""",
                        (record['run_id'], record.get('manifest'), record.get('profile'),
                         record.get('cluster_profile'), record.get('lux_root'),
                         int(bool(record.get('remote'))), record.get('work_dir'),
                         record.get('log_dir'), _submitted(record, ts), status,
                         record.get('owner') or _owner(), record.get('parent_run'),
-                        _dump(record.get('notify')) if record.get('notify') else None))
+                        _dump(record.get('notify')) if record.get('notify') else None,
+                        _dump(record.get('code')) if record.get('code') else None))
             db._q("INSERT INTO events (run_id, job, ts, kind, data) VALUES (?,?,?,?,?)",
                        (record['run_id'], None, _submitted(record, ts), 'run_submitted',
                         _dump({'jobs': len(record.get('jobs', []))})))
@@ -309,6 +312,7 @@ class RunStore:
         run = dict(row)
         run['remote'] = bool(run['remote'])
         run['notify'] = _load(run.get('notify'))
+        run['code'] = _load(run.get('code'))
         run['jobs'] = [self._job(r) for r in self._q(
             "SELECT * FROM jobs WHERE run_id=? ORDER BY position", (run_id,))]
         return run
@@ -328,6 +332,22 @@ class RunStore:
         if exact:
             return exact[0]
         return rows[0]['run_id'] if len(rows) == 1 else None
+
+    @_locked
+    def code_in_use(self) -> Dict[str, set]:
+        """Lux root -> the code snapshot hashes its recorded runs use (catena gc)."""
+        out: Dict[str, set] = {}
+        for row in self._q("SELECT lux_root, remote, code FROM runs WHERE lux_root IS NOT NULL"):
+            row = dict(row)
+            hashes = out.setdefault(row['lux_root'], set())
+            code = _load(row.get('code'))
+            if code and code.get('hash'):
+                hashes.add(code['hash'])
+        return out
+
+    @_locked
+    def remote_lux_roots(self) -> set:
+        return {r[0] for r in self._q("SELECT DISTINCT lux_root FROM runs WHERE remote = 1")}
 
     @_locked
     def list_runs(self, limit: int = 20, owner: Optional[str] = None) -> List[Dict[str, Any]]:

@@ -59,7 +59,7 @@ class LocalJob:
         self.jobid = None
         self.executor = LocalExecutor()
         # on this computer data is always Lux Local's folders
-        self.ignored = sorted(k for k in ignored if k not in ('current_directory', 'lux_backend'))
+        self.ignored = sorted(k for k in ignored if k not in ('current_directory', 'lux_backend', 'code_snapshot'))
         self.working_directory = str(ignored.get('current_directory') or env.CONTEXT_ROOT
                                      or os.getcwd())
 
