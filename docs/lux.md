@@ -100,6 +100,24 @@ Any Arrow/Parquet reader works directly on the directory, because files starting
     spark.read.parquet(os.environ["LUX_IN_RATES"])
     ```
 
+## Backends
+
+A cluster profile says where its jobs keep their data, with `lux_backend`:
+
+```yaml
+clusters:
+  hpc:
+    api_host: slurm.example.org
+    lux_backend: local      # the default
+```
+
+| `lux_backend` | What it is | Status |
+| --- | --- | --- |
+| `local` | **Lux Local**: folders on a filesystem every node can see, sealed by `python3 -m lux seal` (or a `lux` command on `PATH`). No daemon. | Built in |
+| `fabric` | **Lux Fabric**, the Rust Lux: several sites, cloud bursting, the mounted view of remote data. Outputs are sealed by `luxdf seal`, which also registers them in the fabric's catalog. | Planned: a profile that asks for it is refused with a message, before anything is submitted |
+
+Both backends use the same manifests, `LUX_*` variables and on-disk format, so a pipeline moves between them by changing the profile, not the manifest. You don't choose per pipeline: the cluster decides, because it's the cluster's storage. Runs on this computer (the `local` profile) always use Lux Local.
+
 ## The Lux v1 on-disk format
 
 ```

@@ -20,6 +20,7 @@ from ..models import (SlurmSubmit, SlurmCluster,
                       SlurmModel, CatenaConfig)
 from catena.lib import env, _read_code, ContextTree
 from catena.lib import lux
+from catena.lib.lux_backends import backend_for
 from catena.lib.slurmrest import parse_job_state, read_json
 from catena.lib.slurm_payload import submit_body
 from catena.lib.credentials import provider_for, local_user
@@ -162,6 +163,7 @@ class SlurmJob:
                  array: Any = None,
                  array_parallel: Optional[int] = None,
                  container: Any = None,
+                 lux_backend: Optional[str] = None,
                  **kwargs
                 ):
         
@@ -263,7 +265,8 @@ class SlurmJob:
                                       events='LUX_RUN' in (env_extra or {}),
                                       retries=retries or 0, retry_delay=retry_delay,
                                       timeout=timeout, array=self.array,
-                                      container=self.container)
+                                      container=self.container,
+                                      seal_shell=backend_for(lux_backend).seal_shell())
 
         # build request
         self.request = SlurmModel(job=self.job_options(environment=self.environment, 
