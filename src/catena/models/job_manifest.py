@@ -1,6 +1,6 @@
 # SPDX-FileCopyrightText: 2022-2026 Chris Demone
 # SPDX-License-Identifier: AGPL-3.0-only
-from pydantic import field_validator, model_validator, BaseModel, ConfigDict, RootModel
+from pydantic import field_validator, model_validator, BaseModel, ConfigDict, RootModel, Field
 from typing import (List, Optional, 
                     Dict, Any, Literal, Union)
 from collections import namedtuple
@@ -336,6 +336,21 @@ class Job(RootModel[Dict[str, JobDefinition]]):
     pass
 
 
+class SnapshotSpec(BaseModel):
+    """
+    The run's code snapshot (catena.lib.snapshot).
+
+    Attributes:
+        enabled: false runs without one (default true)
+        max_mb: refuse code bigger than this (default $CATENA_SNAPSHOT_MAX_MB, else 50)
+        exclude: more .gitignore-style patterns to leave out
+    """
+    model_config = ConfigDict(extra='forbid')
+    enabled: bool = True
+    max_mb: Optional[float] = Field(default=None, gt=0)
+    exclude: List[str] = []
+
+
 class NotifySpec(BaseModel):
     """
     A webhook to call when a run ends.
@@ -392,6 +407,7 @@ class JobManifest(ExtendedBaseModel):
     job_options: Optional[List[JobOptions]] = None
     jobs: Optional[List[Job]] = None
     notify: Optional[Union[NotifySpec, List[NotifySpec]]] = None
+    snapshot: Optional[SnapshotSpec] = None
 
     def notifications(self) -> List[NotifySpec]:
         if self.notify is None:
