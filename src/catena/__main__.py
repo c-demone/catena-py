@@ -344,7 +344,10 @@ def cmd_show(args) -> int:
         f"submitted {_when(r['submitted'])}"
         + (f" · finished {_when(r['finished'])} · took {_dur(r['finished'] - r['submitted'])}"
            if r.get('finished') else '')
-        + f"\nmanifest [dim]{r['manifest']}[/dim]\ndata [cyan]{r['lux_root'].rstrip('/')}/{run.run_id}[/cyan]",
+        + f"\nmanifest [dim]{r['manifest']}[/dim]\ndata [cyan]{r['lux_root'].rstrip('/')}/{run.run_id}[/cyan]"
+        + (f"\ncode [cyan]{r['lux_root'].rstrip('/')}/_code/{r['code']['hash']}[/cyan] "
+           f"[dim]({r['code']['files']} files, {r['code']['bytes'] / 1024 / 1024:.1f} MB)[/dim]"
+           if r.get('code') else ''),
         border_style='green' if run.status == 'COMPLETED' else
         'red' if run.status == 'FAILED' else 'cyan'))
 
@@ -626,10 +629,12 @@ def cmd_serve(args) -> int:
                 print(_json.dumps(ready), flush=True)
         threading.Thread(target=announce, daemon=True).start()
     watcher = None
-    if args.watch > 0 and single:
-        # send webhooks of runs that end while nobody is watching them
+    if args.watch > 0:
+        # send webhooks of runs that end while nobody is watching them (one replica
+        # of a team server at a time; see RunWatcher)
         from .notify import RunWatcher
-        watcher = RunWatcher(interval=args.watch)
+        watcher = RunWatcher(interval=args.watch,
+                             principal_for=app.state.authenticator.principal_for)
         watcher.start()
     try:
         server.run()
@@ -675,6 +680,46 @@ def cmd_session(args) -> int:
     except (LookupError, RuntimeError, ValueError) as e:
         console.print(f'[bold red]✖ {str(e).strip(chr(34))}[/bold red]')
         return 1
+    return 0
+
+
+def cmd_gc(args) -> int:
+    """Remove code snapshots that no recorded run uses."""
+    import shutil
+    from .store import open_store
+    store = open_store()
+    in_use = store.code_in_use()
+    remote = store.remote_lux_roots()
+    if args.lux_root and args.lux_root not in in_use:
+        console.print(f"[bold red]✖ no recorded run uses {args.lux_root}; run catena gc where "
+                      f"its runs were started, so it knows which snapshots are in use[/bold red]")
+        return 1
+    if args.lux_root in remote:
+        console.print(f"[bold red]✖ {args.lux_root} is on a remote cluster; catena can't "
+                      f"remove files there yet[/bold red]")
+        return 1
+    roots = [args.lux_root] if args.lux_root else sorted(r for r in in_use if r not in remote)
+    recent = time.time() - 3600      # a run being submitted right now isn't recorded yet
+    freed, removed = 0, 0
+    for root in roots:
+        code = Path(root) / '_code'
+        if not code.is_dir():
+            continue
+        keep = in_use.get(root, set())
+        for d in sorted(code.iterdir()):
+            if not d.is_dir() or d.name.startswith('.') or d.name in keep \
+                    or d.stat().st_mtime > recent:
+                continue
+            size = sum(f.stat().st_size for f in d.rglob('*') if f.is_file())
+            console.print(f"{'would remove' if args.dry_run else 'removed'} {d} "
+                          f"[dim]({size / 1024 / 1024:.1f} MB)[/dim]")
+            if not args.dry_run:
+                shutil.rmtree(d, ignore_errors=True)
+            freed, removed = freed + size, removed + 1
+    if remote and not args.lux_root:
+        console.print(f"[dim]skipped {len(remote)} Lux root(s) on remote clusters[/dim]")
+    console.print(f"{removed} snapshot(s), {freed / 1024 / 1024:.1f} MB"
+                  f"{' would be freed' if args.dry_run else ' freed'}")
     return 0
 
 
@@ -823,6 +868,11 @@ def build_parser() -> argparse.ArgumentParser:
     p = sub.add_parser('logout', parents=[common], help='remove the stored token of a cluster profile')
     p.add_argument('profile')
     p.set_defaults(func=cmd_logout)
+
+    p = sub.add_parser('gc', parents=[common], help='remove code snapshots no recorded run uses')
+    p.add_argument('--lux-root', help='only this Lux root')
+    p.add_argument('--dry-run', action='store_true', help='list what would be removed')
+    p.set_defaults(func=cmd_gc)
 
     p = sub.add_parser('version', parents=[common], help='print the catena version')
     p.set_defaults(func=cmd_version)

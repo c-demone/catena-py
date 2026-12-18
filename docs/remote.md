@@ -12,8 +12,9 @@ What happens on a remote run:
 
 - Your scripts are read on your machine and **sent with the job**. Scripts that
   already live on the cluster run in place (`cluster:/path`, [below](#scripts)).
-- Jobs start in the profile's **`work_dir`** on the cluster. Logs and Lux data go
-  there too unless you set them elsewhere.
+- The rest of the project's files go too, as the run's [code snapshot](snapshots.md),
+  and jobs start in the run's copy of it on the cluster. Logs and Lux data go to the
+  profile's **`work_dir`** unless you set them elsewhere.
 - Each job runs in a **login shell** on the compute node, so it gets your normal
   cluster environment (`~/.bash_profile`, `/etc/profile.d`). Your machine's `PATH`,
   `HOME` and other variables are **not** sent; only the job's `env_extra` and Lux
@@ -115,7 +116,7 @@ the login node (`auth: scontrol`) and from your laptop (a remote profile) alike.
 
 | | default with a remote profile | change it with |
 | --- | --- | --- |
-| job working directory | `work_dir` | `current_directory` in the job's options |
+| job working directory | the run's copy of the project: `<lux_root>/<run>/_catena/code` ([code snapshots](snapshots.md)) | `current_directory` in the job's options |
 | stdout / stderr | `work_dir/<run>.<job>.<slurm id>.out` / `.err` | profile `log_dir` (must exist), or `standard_out` / `standard_error` |
 | Lux data | `work_dir/lux/<run>/<job>/<output>` | `lux_root` in the manifest or `--lux-root` |
 

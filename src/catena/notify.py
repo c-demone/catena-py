@@ -136,27 +136,56 @@ def send(run, specs: Optional[List[Dict[str, Any]]] = None, tries: int = 2,
 class RunWatcher(threading.Thread):
     """
     Keeps refreshing unfinished runs that have webhooks, so they're sent even when
-    nobody is watching the run. `catena serve` runs one on a single-user server.
+    nobody is watching the run. `catena serve` runs one.
+
+    With several replicas sharing a run store, every replica runs a watcher but only
+    the one holding the `run-watcher` lease works; if it stops, the lease runs out
+    (three intervals) and another takes over. On a team server each run is refreshed
+    as its owner (`principal_for`, from the authenticator).
     """
 
-    def __init__(self, interval: float = 60.0, store=None):
+    LEASE = 'run-watcher'
+
+    def __init__(self, interval: float = 60.0, store=None, principal_for=None):
         super().__init__(name='catena-run-watcher', daemon=True)
+        import os
+        import socket
+        import uuid
         self.interval = interval
         self.store = store
+        self.principal_for = principal_for
+        self.holder = f"{socket.gethostname()}:{os.getpid()}:{uuid.uuid4().hex[:8]}"
         self._stop = threading.Event()
 
     def stop(self) -> None:
         self._stop.set()
+        try:
+            self._store().release_lease(self.LEASE, self.holder)
+        except Exception:
+            pass
+
+    def _store(self):
+        from .store import open_store
+        if self.store is None:
+            self.store = open_store()
+        return self.store
 
     def check(self) -> int:
-        """One pass: refresh each unfinished run with webhooks. Returns how many."""
+        """One pass: refresh each unfinished run with webhooks. Returns how many;
+        -1 when another replica holds the lease."""
+        from .identity import acting_as
         from .runs import Run
-        from .store import open_store
-        store = self.store or open_store()
+        store = self._store()
+        if not store.take_lease(self.LEASE, self.holder, ttl=max(self.interval * 3, 30)):
+            return -1
         checked = 0
         for run_id in store.unfinished_with_notify():
             try:
-                Run.load(run_id, store=store).refresh(events=False)
+                run = Run.load(run_id, store=store)
+                owner = run.record.get('owner')
+                who = self.principal_for(owner) if (self.principal_for and owner) else None
+                with acting_as(who):
+                    run.refresh(events=False)
                 checked += 1
             except Exception as e:                 # keep watching the others
                 logger.debug(f"watching {run_id}: {e}")

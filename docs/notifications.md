@@ -53,7 +53,8 @@ webhook, once:
   follow the run
 - `catena serve`, which also checks every minute on unfinished runs that have
   webhooks, so they're sent even when nobody is watching. `--watch SECONDS` changes
-  how often, and `--watch 0` turns it off. This applies to single-user servers.
+  how often, and `--watch 0` turns it off. With several replicas only one of them
+  checks at a time ([details](serve.md#several-replicas)).
 
 If two processes see the run end at the same time, only one of them sends. If nothing
 follows the run, the webhook goes out the next time something looks at it.

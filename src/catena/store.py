@@ -87,6 +87,29 @@ CREATE TABLE IF NOT EXISTS sessions (
 );
 """
 
+# tables added since 0.7, in SQL every store runs as written (SQLite and Postgres),
+# so a store that brings its own SCHEMA gets them too
+ADDED_TABLES = """
+CREATE TABLE IF NOT EXISTS clusters (
+    name        TEXT PRIMARY KEY,
+    fields      TEXT NOT NULL,
+    updated     REAL,
+    updated_by  TEXT
+);
+CREATE TABLE IF NOT EXISTS leases (
+    name     TEXT PRIMARY KEY,
+    holder   TEXT NOT NULL,
+    expires  REAL NOT NULL
+);
+CREATE TABLE IF NOT EXISTS cluster_overrides (
+    name        TEXT,
+    owner       TEXT,
+    fields      TEXT NOT NULL,
+    updated     REAL,
+    PRIMARY KEY (name, owner)
+);
+"""
+
 # columns added since schema 1: (table, column, type); added where missing
 ADDED_COLUMNS = [('runs', 'owner', 'TEXT'), ('sessions', 'owner', 'TEXT'),
                  # 0.7: a run started from an earlier one (retry, or a sub-graph
@@ -95,7 +118,9 @@ ADDED_COLUMNS = [('runs', 'owner', 'TEXT'), ('sessions', 'owner', 'TEXT'),
                  # 0.7.1: webhooks to call when the run ends; job arrays (their
                  # size and parameters) and the latest state of each task
                  ('runs', 'notify', 'TEXT'), ('jobs', 'array', 'TEXT'),
-                 ('jobs', 'tasks', 'TEXT')]
+                 ('jobs', 'tasks', 'TEXT'),
+                 # 0.8: the run's code snapshot (hash, size, files)
+                 ('runs', 'code', 'TEXT')]
 
 
 def _locked(method):
@@ -150,7 +175,7 @@ class RunStore:
 
     def _setup(self) -> None:
         with self._lock:
-            for statement in self.SCHEMA.split(';'):
+            for statement in (self.SCHEMA + ';' + ADDED_TABLES).split(';'):
                 if statement.strip():
                     self._db.execute(statement)
             for table, column, kind in ADDED_COLUMNS:
@@ -197,21 +222,22 @@ class RunStore:
         with self._tx() as db:
             db._q("""INSERT INTO runs (run_id, manifest, profile, cluster_profile,
                           lux_root, remote, work_dir, log_dir, submitted, status, owner,
-                          parent_run, notify)
-                          VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)
+                          parent_run, notify, code)
+                          VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)
                      ON CONFLICT (run_id) DO UPDATE SET manifest=excluded.manifest,
                           profile=excluded.profile, cluster_profile=excluded.cluster_profile,
                           lux_root=excluded.lux_root, remote=excluded.remote,
                           work_dir=excluded.work_dir, log_dir=excluded.log_dir,
                           submitted=excluded.submitted, status=excluded.status,
                           owner=excluded.owner, parent_run=excluded.parent_run,
-                          notify=excluded.notify""",
+                          notify=excluded.notify, code=excluded.code""",
                        (record['run_id'], record.get('manifest'), record.get('profile'),
                         record.get('cluster_profile'), record.get('lux_root'),
                         int(bool(record.get('remote'))), record.get('work_dir'),
                         record.get('log_dir'), _submitted(record, ts), status,
                         record.get('owner') or _owner(), record.get('parent_run'),
-                        _dump(record.get('notify')) if record.get('notify') else None))
+                        _dump(record.get('notify')) if record.get('notify') else None,
+                        _dump(record.get('code')) if record.get('code') else None))
             db._q("INSERT INTO events (run_id, job, ts, kind, data) VALUES (?,?,?,?,?)",
                        (record['run_id'], None, _submitted(record, ts), 'run_submitted',
                         _dump({'jobs': len(record.get('jobs', []))})))
@@ -309,6 +335,7 @@ class RunStore:
         run = dict(row)
         run['remote'] = bool(run['remote'])
         run['notify'] = _load(run.get('notify'))
+        run['code'] = _load(run.get('code'))
         run['jobs'] = [self._job(r) for r in self._q(
             "SELECT * FROM jobs WHERE run_id=? ORDER BY position", (run_id,))]
         return run
@@ -328,6 +355,105 @@ class RunStore:
         if exact:
             return exact[0]
         return rows[0]['run_id'] if len(rows) == 1 else None
+
+    # ---------- leases: one replica does a piece of background work ----------
+
+    @_locked
+    def take_lease(self, name: str, holder: str, ttl: float) -> bool:
+        """Hold `name` for `ttl` seconds. True if `holder` has it now: it was free,
+        had expired, or `holder` already held it (renewed). Works on every store, so
+        replicas of a team server need nothing but the database they share."""
+        now = time.time()
+        try:
+            with self._tx() as db:
+                cur = db._q("UPDATE leases SET holder=?, expires=? WHERE name=? "
+                            "AND (holder=? OR expires<?)", (holder, now + ttl, name, holder, now))
+                if cur.rowcount == 1:
+                    return True
+                if db._q("SELECT 1 FROM leases WHERE name=?", (name,)).fetchone():
+                    return False                     # someone else holds it
+                db._q("INSERT INTO leases (name, holder, expires) VALUES (?,?,?)",
+                      (name, holder, now + ttl))
+            return True
+        except Exception:                            # another replica inserted first
+            return False
+
+    @_locked
+    def release_lease(self, name: str, holder: str) -> None:
+        with self._tx() as db:
+            db._q("DELETE FROM leases WHERE name=? AND holder=?", (name, holder))
+
+    # ---------- cluster profiles (catena.clusters with CATENA_CLUSTERS=store) ----------
+
+    @_locked
+    def cluster_rows(self) -> Dict[str, Dict[str, Any]]:
+        """Every stored cluster profile: name -> fields as saved."""
+        return {r[0]: _load(r[1]) for r in
+                self._q("SELECT name, fields FROM clusters ORDER BY name")}
+
+    @_locked
+    def put_cluster(self, name: str, fields: Dict[str, Any], by: Optional[str] = None,
+                    create: bool = False) -> bool:
+        """Add or replace a profile. With `create`, False if the name is taken."""
+        with self._tx() as db:
+            exists = db._q("SELECT 1 FROM clusters WHERE name=?", (name,)).fetchone()
+            if exists and create:
+                return False
+            if exists:
+                db._q("UPDATE clusters SET fields=?, updated=?, updated_by=? WHERE name=?",
+                      (_dump(fields), time.time(), by, name))
+            else:
+                db._q("INSERT INTO clusters (name, fields, updated, updated_by) VALUES (?,?,?,?)",
+                      (name, _dump(fields), time.time(), by))
+        return True
+
+    @_locked
+    def delete_cluster(self, name: str) -> bool:
+        with self._tx() as db:
+            gone = db._q("DELETE FROM clusters WHERE name=?", (name,)).rowcount
+            db._q("DELETE FROM cluster_overrides WHERE name=?", (name,))
+        return bool(gone)
+
+    @_locked
+    def cluster_overrides(self, owner: str) -> Dict[str, Dict[str, Any]]:
+        """One user's own settings, per cluster."""
+        return {r[0]: _load(r[1]) for r in
+                self._q("SELECT name, fields FROM cluster_overrides WHERE owner=?", (owner,))}
+
+    @_locked
+    def put_cluster_override(self, name: str, owner: str, fields: Dict[str, Any]) -> None:
+        with self._tx() as db:
+            db._q("DELETE FROM cluster_overrides WHERE name=? AND owner=?", (name, owner))
+            if fields:
+                db._q("INSERT INTO cluster_overrides (name, owner, fields, updated) VALUES (?,?,?,?)",
+                      (name, owner, _dump(fields), time.time()))
+
+    @_locked
+    def meta_get(self, key: str) -> Optional[str]:
+        row = self._q("SELECT value FROM meta WHERE key=?", (key,)).fetchone()
+        return None if row is None else row[0]
+
+    @_locked
+    def meta_set(self, key: str, value: str) -> None:
+        with self._tx() as db:
+            db._q("DELETE FROM meta WHERE key=?", (key,))
+            db._q("INSERT INTO meta VALUES (?, ?)", (key, value))
+
+    @_locked
+    def code_in_use(self) -> Dict[str, set]:
+        """Lux root -> the code snapshot hashes its recorded runs use (catena gc)."""
+        out: Dict[str, set] = {}
+        for row in self._q("SELECT lux_root, remote, code FROM runs WHERE lux_root IS NOT NULL"):
+            row = dict(row)
+            hashes = out.setdefault(row['lux_root'], set())
+            code = _load(row.get('code'))
+            if code and code.get('hash'):
+                hashes.add(code['hash'])
+        return out
+
+    @_locked
+    def remote_lux_roots(self) -> set:
+        return {r[0] for r in self._q("SELECT DISTINCT lux_root FROM runs WHERE remote = 1")}
 
     @_locked
     def list_runs(self, limit: int = 20, owner: Optional[str] = None) -> List[Dict[str, Any]]:

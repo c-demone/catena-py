@@ -131,6 +131,9 @@ class CatenaConfig(ExtendedBaseModel):
         Read configuration from specified yaml file
         """
         if path is None:
+            from ..clusters import in_store, stored_config
+            if in_store():                    # a team server's profiles (CATENA_CLUSTERS=store)
+                return cls(**stored_config())
             from ..store import catena_home
             path = catena_home() / "conf.yml"
         

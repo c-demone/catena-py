@@ -47,7 +47,8 @@ All under `/api/v1`.
 | **You** | `GET /me` | the signed-in user: name, Slurm user, roles |
 | | `GET /me/credentials` | clusters that need your own Slurm token, and whether one is stored |
 | | `PUT /me/credentials/{cluster}`, `DELETE …` | store (`{"token": "…"}`) or remove your token |
-| **Clusters** | `GET /clusters` | profiles from `~/.catena/conf.yml` and whether a sign-in is stored (no secrets) |
+| | `GET` / `PUT /me/clusters/{name}` | your own `work_dir`, `log_dir`, `ssh_files`, `ssh_tunnel` for a shared profile ([team servers](clusters.md#on-a-team-server-profiles-in-the-run-store)) |
+| **Clusters** | `GET /clusters` | profiles from `~/.catena/conf.yml` (or the run store on a team server) and whether a sign-in is stored (no secrets) |
 | | `POST /clusters`, `PUT` / `DELETE /clusters/{name}` | add, replace, remove a profile ([Clusters](clusters.md#managing-clusters-from-catena-app-or-the-api)); admins only on a team server |
 | | `POST /clusters/test`, `POST /clusters/{name}/test` | the step-by-step connection test, before or after saving |
 | | `PUT` / `DELETE /clusters/{name}/token` | keep or forget a cluster's token in the keychain |
@@ -127,10 +128,25 @@ picked with `CATENA_STORE=<url>`.
 
 ## Webhooks
 
-On a single-user server, `catena serve` checks unfinished runs that have
-[webhooks](notifications.md) every 60 seconds (`--watch SECONDS`; `--watch 0` turns
-it off), so they're sent when the run ends even if no client is watching. `${VAR}`
-in a webhook URL is read from the server's environment.
+`catena serve` checks unfinished runs that have [webhooks](notifications.md) every 60
+seconds (`--watch SECONDS`; `--watch 0` turns it off), so they're sent when the run
+ends even if no client is watching. `${VAR}` in a webhook URL is read from the
+server's environment. On a team server each run is checked as the user who started
+it, when the sign-in plug-in can name that user.
+
+## Several replicas
+
+A team server can run as two or more replicas behind a load balancer, all on one run
+store (Postgres) with cluster profiles in it (`CATENA_CLUSTERS=store`, see
+[Clusters](clusters.md#on-a-team-server-profiles-in-the-run-store)):
+
+- **One watcher.** Every replica starts the webhook watcher, but only the one holding
+  its lease in the run store works. If that replica stops, the lease runs out after
+  three intervals and another takes over. A webhook is sent once either way.
+- **Streams resume.** Run streams number their `event`s with the event's id, and log
+  streams number theirs with how much of the log has been sent. A client that
+  reconnects, to the same replica or another, sends `Last-Event-ID` (browsers'
+  `EventSource` does this by itself) or `?after=`, and gets only what it missed.
 
 ## Live updates
 
@@ -144,6 +160,10 @@ sends server-sent events until every job has finished:
 | `run` | the run summary with counts per state |
 | `warning` | `{"message": ...}`: the cluster couldn't be reached this time |
 | `end` | `{"status": "COMPLETED"}`: the stream ends |
+
+`event`s carry an `id:`; reconnecting with `Last-Event-ID` (or `?after=<id>`) skips
+the ones already received. `GET /runs/{id}/jobs/{job}/logs/stream` sends `log` events
+whose `id:` is the length of the log sent so far, and resumes the same way.
 
 ```js
 const src = new EventSource(`${url}/api/v1/runs/${id}/stream?token=${token}`);

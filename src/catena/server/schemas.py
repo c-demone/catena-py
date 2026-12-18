@@ -54,6 +54,15 @@ class SessionIn(BaseModel):
 
 
 
+class MyClusterIn(BaseModel):
+    """A user's own values for a shared cluster profile (team servers). Empty or
+    missing clears that value."""
+    work_dir: Optional[str] = None
+    log_dir: Optional[str] = None
+    ssh_files: Optional[str] = None
+    ssh_tunnel: Optional[str] = None
+
+
 class ClusterIn(BaseModel):
     """A cluster profile as the Clusters page sends it. Only `api_host` is required;
     everything else has catena's defaults (see Clusters & credentials)."""

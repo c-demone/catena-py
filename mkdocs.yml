@@ -80,6 +80,7 @@ nav:
       - Pipelines (DAGs): 'pipelines.md'
       - Lux – Data Between Tasks: 'lux.md'
       - Re-running and Recovering: 'operations.md'
+      - Code Snapshots: 'snapshots.md'
       - Parameter Sweeps (Job Arrays): 'arrays.md'
       - Containers (Apptainer): 'containers.md'
       - Run on Your Machine: 'local.md'

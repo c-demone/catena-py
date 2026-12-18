@@ -199,7 +199,8 @@ def wrap_script(script: str, task: str, outputs: Optional[Dict[str, dict]],
                 exports: Optional[Dict[str, str]] = None, events: bool = False,
                 retries: int = 0, retry_delay: Optional[int] = None,
                 timeout: Optional[int] = None, array=None, container=None,
-                modules_optional: bool = False, seal_shell: Optional[str] = None) -> str:
+                modules_optional: bool = False, seal_shell: Optional[str] = None,
+                code: Optional[str] = None) -> str:
     """
     Wrap a rendered job script (any language, with its own shebang) in a bash
     driver that runs on the compute node:
@@ -228,12 +229,15 @@ def wrap_script(script: str, task: str, outputs: Optional[Dict[str, dict]],
         fails; the declared outputs of the failed attempt are removed first, and
         the driver waits `retry_delay` seconds (default 30) between attempts
 
+      * `code`: bash that puts the run's code snapshot in place and moves into
+        it (catena.lib.snapshot.driver_block); runs after `exports`
+
     With none of these the script is returned unchanged. `seal_shell` is how outputs
     are sealed (catena.lib.lux_backends); default Lux Local's: the `lux` command if
     it is on PATH, else `python3 -m lux`.
     """
     if not (outputs or modules or login or exports or events or retries or timeout
-            or array or container):
+            or array or container or code):
         return script
 
     marker = f"CATENA_SCRIPT_{uuid.uuid4().hex}"
@@ -261,6 +265,9 @@ def wrap_script(script: str, task: str, outputs: Optional[Dict[str, dict]],
             parts.append(f'export {key}={shlex.quote(value[:-1])}"${{{key}:+:${key}}}"')
         else:
             parts.append(f"export {key}={shlex.quote(value)}")
+
+    if code:
+        parts.append(code)
 
     if array is not None and outputs:
         # every task writes its own part of each output; the parts make up the output
