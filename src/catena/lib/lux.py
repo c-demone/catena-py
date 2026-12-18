@@ -190,12 +190,16 @@ catena_cmd+=({shlex.quote(container.image)} "$task_script")
 {ev('container', _jfield('image', container.image))}"""
 
 
+# Lux Local's sealing (catena.lib.lux_backends.LocalBackend)
+LOCAL_SEAL = 'if command -v lux >/dev/null 2>&1; then lux seal "$1"; else python3 -m lux seal "$1"; fi'
+
+
 def wrap_script(script: str, task: str, outputs: Optional[Dict[str, dict]],
                 modules: Optional[List[str]] = None, login: bool = False,
                 exports: Optional[Dict[str, str]] = None, events: bool = False,
                 retries: int = 0, retry_delay: Optional[int] = None,
                 timeout: Optional[int] = None, array=None, container=None,
-                modules_optional: bool = False) -> str:
+                modules_optional: bool = False, seal_shell: Optional[str] = None) -> str:
     """
     Wrap a rendered job script (any language, with its own shebang) in a bash
     driver that runs on the compute node:
@@ -224,8 +228,9 @@ def wrap_script(script: str, task: str, outputs: Optional[Dict[str, dict]],
         fails; the declared outputs of the failed attempt are removed first, and
         the driver waits `retry_delay` seconds (default 30) between attempts
 
-    With none of these the script is returned unchanged. Sealing uses the
-    `lux` binary if it is on PATH, else `python3 -m lux`.
+    With none of these the script is returned unchanged. `seal_shell` is how outputs
+    are sealed (catena.lib.lux_backends); default Lux Local's: the `lux` command if
+    it is on PATH, else `python3 -m lux`.
     """
     if not (outputs or modules or login or exports or events or retries or timeout
             or array or container):
@@ -344,7 +349,7 @@ lux_collect() {{
     parts.append(f"""[ $rc -ne 0 ] && {{ {ev_finished}; exit $rc; }}
 
 lux_seal() {{
-    if command -v lux >/dev/null 2>&1; then lux seal "$1"; else python3 -m lux seal "$1"; fi
+    {seal_shell or LOCAL_SEAL}
 }}
 
 lux_finish() {{

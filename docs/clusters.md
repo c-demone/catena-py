@@ -35,6 +35,7 @@ clusters:
 | `ssh_tunnel` | — | `user@login-node`: reach slurmrestd through an ssh tunnel ([remote execution](remote.md)) |
 | `work_dir` | — | a folder on the cluster; setting it makes this a **remote** profile ([remote execution](remote.md)). `{user}` becomes the Slurm user: `/home/{user}/catena` |
 | `log_dir` | `work_dir` | where job logs go for a remote profile (must exist); `{user}` works here too |
+| `lux_backend` | `local` | where jobs keep the data they hand each other: `local` (Lux Local, built in) or `fabric` (Lux Fabric; [not supported yet](lux.md#backends)) |
 | `identity` | `shared` | on a multi-user server: whose Slurm identity jobs run as: `shared`, `impersonate` or `per_user` ([below](#multi-user-servers-identity)) |
 | `verify_user` | `auto` | with `impersonate`: check the user has a Slurm account first: `auto` (when the cluster has accounting), `always`, `never` |
 | `ssh_files` | `ssh_tunnel` | `user@login-node`: read logs and driver events of remote runs over ssh ([job monitor](monitor.md#remote-runs)) |

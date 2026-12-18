@@ -3,6 +3,7 @@
 ## Unreleased
 
 ### Added
+- Lux backends: `lux_backend` on a cluster profile picks where its jobs keep their data, `local` (Lux Local, built in, the default) or `fabric` (Lux Fabric). Both share the manifests, `LUX_*` variables and on-disk format. Lux Fabric isn't supported yet: a profile that asks for it is refused with a clear message before anything is submitted ([Lux: backends](https://c-demone.github.io/catena-py/lux/#backends))
 - A partition for a whole run: `catena run --partition NAME` and `partition` in `POST /runs`. It applies to every job that doesn't name its own partition (Slurm clusters; ignored on this computer). TypeScript client: `partitions(cluster)` for `GET /clusters/{name}/partitions`, and `partition` on `RunIn`
 
 ### Fixed

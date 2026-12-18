@@ -547,6 +547,11 @@ class Manifest:
         self.profile_ref = profile
 
         self._check_reused_outputs()
+        # where the jobs' data lives (catena.lib.lux_backends); refused early if unusable
+        from ..lib.lux_backends import backend_for
+        self.lux_backend = backend_for(getattr(cp, 'lux_backend', None) if cp.backend == 'slurm' else 'local')
+        if any(d.inputs or d.outputs for d in self.definitions):
+            self.lux_backend.check()
         for jobdef in self.definitions:
             if not self.runs(jobdef.name):
                 continue
@@ -600,6 +605,7 @@ class Manifest:
                            array=jobdef.array,
                            array_parallel=jobdef.array_parallel,
                            container=jobdef.container,
+                           lux_backend=self.lux_backend.name,
                            **opts)
             self.jobs.append(job)
 

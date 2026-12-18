@@ -48,6 +48,17 @@ class SlurmCluster(BaseModel):
     # log_dir (default work_dir) and Lux data to <work_dir>/lux by default
     work_dir: Optional[str] = None
     log_dir: Optional[str] = None
+    # where jobs keep the data they hand each other (catena.lib.lux_backends):
+    # 'local' (Lux Local, built in) or 'fabric' (Lux Fabric)
+    lux_backend: Optional[str] = 'local'
+
+    @field_validator('lux_backend')
+    @classmethod
+    def known_lux_backend(cls, v):
+        from ..lib.lux_backends import NAMES
+        if v is not None and v not in NAMES:
+            raise ValueError(f"lux_backend must be one of {', '.join(NAMES)}, not '{v}'")
+        return v
 
     @field_validator('auth')
     @classmethod
