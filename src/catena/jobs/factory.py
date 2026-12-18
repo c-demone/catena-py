@@ -281,6 +281,9 @@ class Manifest:
         self.selected: Optional[set] = None          # None: every job
         self.reuse: Dict[str, Dict[str, Any]] = {}   # job -> {run, lux_root}
         self.notify: List[Dict[str, Any]] = []        # webhooks for the run's end
+        # where relative paths in the manifest resolve; default its own folder (a manifest
+        # sent as text sits in a temporary folder, its paths still mean the project's)
+        self.base_dir: Optional[Path] = None
 
         # add custom yaml constructor for manifest
         Loader.add_constructor('!include', Loader.include)
@@ -303,7 +306,7 @@ class Manifest:
                     and (script.parent / ppath).is_file()):
                 ppath = script.parent / ppath
             ppath = ppath.resolve()
-        env.CONTEXT_ROOT = ppath.parent
+        env.CONTEXT_ROOT = Path(self.base_dir) if self.base_dir else ppath.parent
         self.manifest = ppath
         self._context_set = True
 

@@ -21,6 +21,7 @@ from __future__ import annotations
 
 import json
 import secrets
+import shutil
 import tempfile
 import time
 from pathlib import Path
@@ -98,13 +99,18 @@ def _no_config_override(config: Optional[str]) -> None:
 
 
 def _manifest_file(body: ManifestIn):
-    """(path, cleanup) for a manifest given by path or as text."""
+    """
+    (path, cleanup, base_dir) for a manifest given by path or as text. Text goes to a
+    private temporary folder, never into base_dir (a project folder or a user's
+    workspace); its relative paths still resolve against base_dir. `cleanup` is the
+    temporary folder to remove when done, or None.
+    """
     if body.path:
         _check_path(Path(body.path), 'manifest path')
         p = Path(body.path).expanduser()
         if not p.is_file():
             raise HTTPException(404, f"manifest not found: {p}")
-        return p, None
+        return p, None, None
     if body.yaml is None:
         raise HTTPException(422, "give the manifest as `path` or `yaml`")
     if POLICY['multi_user'] and not body.base_dir:
@@ -113,11 +119,16 @@ def _manifest_file(body: ManifestIn):
     base = _check_path(Path(body.base_dir or '.'), 'base_dir').expanduser()
     if not base.is_dir():
         raise HTTPException(404, f"base_dir not found: {base}")
-    tmp = tempfile.NamedTemporaryFile('w', suffix='.yml', prefix='.catena-api-',
-                                      dir=base, delete=False)
-    tmp.write(body.yaml)
-    tmp.close()
-    return Path(tmp.name), Path(tmp.name)
+    tmpdir = Path(tempfile.mkdtemp(prefix='catena-api-'))
+    path = tmpdir / 'manifest.yml'
+    path.write_text(body.yaml)
+    return path, tmpdir, base.resolve()
+
+
+def _cleanup(tmp: Optional[Path]) -> None:
+    """Removes a temporary manifest folder made by _manifest_file."""
+    if tmp:
+        shutil.rmtree(tmp, ignore_errors=True)
 
 
 def _manifest(body: ManifestIn, run_id: Optional[str] = None):
@@ -125,7 +136,7 @@ def _manifest(body: ManifestIn, run_id: Optional[str] = None):
     if POLICY['multi_user'] and body.cluster and '@' in body.cluster:
         raise HTTPException(403, "this server uses its own cluster configuration; "
                                  "give the cluster by name")
-    path, cleanup = _manifest_file(body)
+    path, cleanup, base = _manifest_file(body)
     partial = {}
     if isinstance(body, RunIn):
         if body.downstream and not body.only:
@@ -133,6 +144,7 @@ def _manifest(body: ManifestIn, run_id: Optional[str] = None):
         partial = dict(only=body.only, downstream=body.downstream, from_run=body.from_run)
     m = Manifest(str(path), _submit=False, run_id=run_id, lux_root=body.lux_root,
                  cluster=body.cluster, **partial)
+    m.base_dir = base
     return m, path, cleanup
 
 
@@ -474,8 +486,7 @@ def create_app(token: Optional[str] = None, poll: float = 5.0,
         except Exception as e:
             return {'ok': False, 'error': str(e)}
         finally:
-            if cleanup:
-                cleanup.unlink(missing_ok=True)
+            _cleanup(cleanup)
 
     @app.post(f'{API}/manifests/plan', tags=['manifests'], dependencies=secured)
     def plan(body: ManifestIn):
@@ -489,8 +500,7 @@ def create_app(token: Optional[str] = None, poll: float = 5.0,
         except (ValueError, RuntimeError) as e:
             raise HTTPException(422, str(e))
         finally:
-            if cleanup:
-                cleanup.unlink(missing_ok=True)
+            _cleanup(cleanup)
 
     @app.post(f'{API}/manifests/to-graph', tags=['manifests'], dependencies=secured)
     def to_graph(body: ManifestIn):
@@ -551,8 +561,7 @@ def create_app(token: Optional[str] = None, poll: float = 5.0,
         except (ValueError, RuntimeError, FileNotFoundError) as e:
             raise HTTPException(422, str(e))
         finally:
-            if cleanup:
-                cleanup.unlink(missing_ok=True)
+            _cleanup(cleanup)
         return _summary(_run(m.run_id))
 
     @app.post(f'{API}/runs', tags=['runs'], dependencies=secured, status_code=201)
@@ -569,16 +578,17 @@ def create_app(token: Optional[str] = None, poll: float = 5.0,
         from ..jobs.factory import Manifest
         body = body or RetryIn()
         run = _run(run_id, refresh=True)
-        path, cleanup = None, None
+        path, cleanup, base = None, None, None
         if body.path or body.yaml is not None:
-            path, cleanup = _manifest_file(ManifestIn(path=body.path, yaml=body.yaml,
-                                                      base_dir=body.base_dir))
+            path, cleanup, base = _manifest_file(ManifestIn(path=body.path, yaml=body.yaml,
+                                                            base_dir=body.base_dir))
         try:
             m = Manifest.retry_of(run, manifest=str(path) if path else None, run_id=body.run_id)
         except FileNotFoundError as e:
-            if cleanup:
-                cleanup.unlink(missing_ok=True)
+            _cleanup(cleanup)
             raise HTTPException(404, f"{e} (or send it as `yaml`)")
+        if base:
+            m.base_dir = base
         return _open_and_submit(m, cleanup)
 
     @app.get(f'{API}/runs/{{run_id}}', tags=['runs'], dependencies=secured)
