@@ -145,6 +145,29 @@ Writing keeps your other profiles but rewrites the file, so comments in `conf.ym
 are lost; the previous file is kept as `conf.yml.bak`. On a team server only admins
 change clusters, and users store their own tokens under `/me/credentials`.
 
+### On a team server: profiles in the run store
+
+With `CATENA_CLUSTERS=store` in its environment, `catena serve` keeps cluster
+profiles in the run store instead of `conf.yml`. Every replica of the server then
+sees the same profiles, and an admin's change applies everywhere at once.
+
+- On first start, the profiles in `$CATENA_HOME/conf.yml` (if there is one) are
+  imported, once. After that `conf.yml` isn't read again, so a profile an admin
+  deletes stays deleted. Leave out `--config`: the two don't mix.
+- Admins add, change and remove profiles with the calls above.
+- Each user can set their own values for `work_dir`, `log_dir`, `ssh_files` and
+  `ssh_tunnel` on a shared profile. They apply to that user's runs only:
+
+| Call | Does |
+| --- | --- |
+| `GET /api/v1/me/clusters/{name}` | your own values for a profile |
+| `PUT /api/v1/me/clusters/{name}` | set them, e.g. `{"work_dir": "/scratch/alice/catena"}`; what you leave out goes back to the profile's |
+
+`GET /api/v1/clusters` shows each profile with the signed-in user's values applied,
+and those values alone under `mine`. A `{user}` placeholder in the profile itself
+(`work_dir: /home/{user}/catena`) still works and often makes a per-user value
+unnecessary.
+
 ## `backend: local` — this machine
 
 Every catena has a profile named `local` that runs jobs on the machine you're on

@@ -334,6 +334,96 @@
     }
    }
   },
+  "/api/v1/me/clusters/{name}": {
+   "get": {
+    "tags": [
+     "me"
+    ],
+    "summary": "My Cluster",
+    "description": "Your own values for a shared cluster profile (team servers).",
+    "operationId": "my_cluster_api_v1_me_clusters__name__get",
+    "parameters": [
+     {
+      "name": "name",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string",
+       "title": "Name"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "Successful Response",
+      "content": {
+       "application/json": {
+        "schema": {}
+       }
+      }
+     },
+     "422": {
+      "description": "Validation Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      }
+     }
+    }
+   },
+   "put": {
+    "tags": [
+     "me"
+    ],
+    "summary": "Set My Cluster",
+    "description": "Set your own work_dir, log_dir, ssh_files or ssh_tunnel for a shared cluster\nprofile; they apply to your runs only. Empty values go back to the profile's.",
+    "operationId": "set_my_cluster_api_v1_me_clusters__name__put",
+    "parameters": [
+     {
+      "name": "name",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string",
+       "title": "Name"
+      }
+     }
+    ],
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/MyClusterIn"
+       }
+      }
+     }
+    },
+    "responses": {
+     "200": {
+      "description": "Successful Response",
+      "content": {
+       "application/json": {
+        "schema": {}
+       }
+      }
+     },
+     "422": {
+      "description": "Validation Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
   "/api/v1/clusters/test": {
    "post": {
     "tags": [
@@ -1521,7 +1611,7 @@
      "live"
     ],
     "summary": "Stream",
-    "description": "Server-sent events while the run is live: `state` (a job changed),\n`event` (any new run event, including the job driver's), `run`\n(summary), then `end`. Reconnect with Last-Event-ID / `?after=`.",
+    "description": "Server-sent events while the run is live: `state` (a job changed),\n`event` (any new run event, including the job driver's), `run`\n(summary), then `end`. `event`s carry the event's id: a client that\nreconnects, to this replica or another, sends Last-Event-ID (or `?after=`)\nand gets only the events it missed; `state` and `run` are sent afresh.",
     "operationId": "stream_api_v1_runs__run_id__stream_get",
     "parameters": [
      {
@@ -1541,6 +1631,17 @@
        "type": "number",
        "minimum": 0.5,
        "title": "Interval"
+      }
+     },
+     {
+      "name": "after",
+      "in": "query",
+      "required": false,
+      "schema": {
+       "type": "integer",
+       "minimum": 0,
+       "default": 0,
+       "title": "After"
       }
      }
     ],
@@ -1572,7 +1673,7 @@
      "live"
     ],
     "summary": "Log Stream",
-    "description": "Server-sent `log` events with new text until the job ends, then `end`.",
+    "description": "Server-sent `log` events with new text until the job ends, then `end`.\nEach `log` event's id is how much of the log has been sent (characters); a\nclient that reconnects sends it as Last-Event-ID (or `?after=`) and the log\ncarries on from there.",
     "operationId": "log_stream_api_v1_runs__run_id__jobs__job__logs_stream_get",
     "parameters": [
      {
@@ -1629,6 +1730,17 @@
         }
        ],
        "title": "Task"
+      }
+     },
+     {
+      "name": "after",
+      "in": "query",
+      "required": false,
+      "schema": {
+       "type": "integer",
+       "minimum": 0,
+       "default": 0,
+       "title": "After"
       }
      }
     ],
@@ -2116,6 +2228,57 @@
     "type": "object",
     "title": "ManifestIn",
     "description": "A manifest by path (on this machine) or as YAML text."
+   },
+   "MyClusterIn": {
+    "properties": {
+     "work_dir": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Work Dir"
+     },
+     "log_dir": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Log Dir"
+     },
+     "ssh_files": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Ssh Files"
+     },
+     "ssh_tunnel": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Ssh Tunnel"
+     }
+    },
+    "type": "object",
+    "title": "MyClusterIn",
+    "description": "A user's own values for a shared cluster profile (team servers). Empty or\nmissing clears that value."
    },
    "RetryIn": {
     "properties": {

@@ -44,7 +44,7 @@ from ..store import open_store
 API = '/api/v1'
 
 
-from .schemas import (ClusterIn, GraphIn, ManifestIn, RetryIn, RunIn, SessionIn,  # noqa: E402
+from .schemas import (ClusterIn, MyClusterIn, GraphIn, ManifestIn, RetryIn, RunIn, SessionIn,  # noqa: E402
                       TokenIn)
 
 
@@ -197,6 +197,15 @@ def _summary(run: Run) -> Dict[str, Any]:
     return r
 
 
+def _last_event_id(request: Request, after: int = 0) -> int:
+    """Where a reconnecting client left off: the Last-Event-ID header, else ?after=."""
+    raw = request.headers.get('last-event-id')
+    try:
+        return max(int(raw), 0) if raw else after
+    except ValueError:
+        return after
+
+
 def _sse(event: str, data: Any, id: Optional[int] = None) -> str:
     head = f'id: {id}\n' if id is not None else ''
     return f'{head}event: {event}\ndata: {json.dumps(data, default=str)}\n\n'
@@ -234,6 +243,10 @@ def create_app(token: Optional[str] = None, poll: float = 5.0,
     POLICY.update(multi_user=False, workspaces=None)
     app.state.authenticator = authenticator or TokenAuthenticator(token)
     app.state.plugins = []
+    from ..clusters import in_store
+    if config and in_store():
+        raise ValueError('CATENA_CLUSTERS=store keeps cluster profiles in the run store; '
+                         'leave out the config file')
     app.state.config = config
 
     async def auth(request: Request):
@@ -366,6 +379,27 @@ def create_app(token: Optional[str] = None, poll: float = 5.0,
         _admin_only()
         if not delete_cluster(name, _conf_path()):
             raise HTTPException(404, f"no cluster '{name}'")
+
+    @app.get(f'{API}/me/clusters/{{name}}', tags=['me'], dependencies=secured)
+    def my_cluster(name: str):
+        """Your own values for a shared cluster profile (team servers)."""
+        from ..clusters import ClusterError, my_settings
+        try:
+            return my_settings(name)
+        except ClusterError as e:
+            raise HTTPException(409, str(e))
+
+    @app.put(f'{API}/me/clusters/{{name}}', tags=['me'], dependencies=secured)
+    def set_my_cluster(name: str, body: MyClusterIn):
+        """Set your own work_dir, log_dir, ssh_files or ssh_tunnel for a shared cluster
+        profile; they apply to your runs only. Empty values go back to the profile's."""
+        from ..clusters import ClusterError, set_my_settings
+        try:
+            return set_my_settings(name, body.model_dump())
+        except KeyError:
+            raise HTTPException(404, f"no cluster '{name}'")
+        except ClusterError as e:
+            raise HTTPException(409 if 'team server' in str(e) else 422, str(e))
 
     @app.post(f'{API}/clusters/test', tags=['clusters'], dependencies=secured)
     def test_new_cluster(body: ClusterIn):
@@ -701,17 +735,21 @@ def create_app(token: Optional[str] = None, poll: float = 5.0,
     # ---- live updates ----
 
     @app.get(f'{API}/runs/{{run_id}}/stream', tags=['live'], dependencies=secured)
-    def stream(run_id: str, interval: float = Query(None, ge=0.5)):
+    def stream(request: Request, run_id: str, interval: float = Query(None, ge=0.5),
+               after: int = Query(0, ge=0)):
         """
         Server-sent events while the run is live: `state` (a job changed),
         `event` (any new run event, including the job driver's), `run`
-        (summary), then `end`. Reconnect with Last-Event-ID / `?after=`.
+        (summary), then `end`. `event`s carry the event's id: a client that
+        reconnects, to this replica or another, sends Last-Event-ID (or `?after=`)
+        and gets only the events it missed; `state` and `run` are sent afresh.
         """
         every = interval or poll
+        resume = _last_event_id(request, after)
 
         def gen() -> Iterator[str]:
             run = _run(run_id)
-            last_id = 0
+            last_id = resume
             states: Dict[str, Optional[str]] = {}
             while True:
                 try:
@@ -736,10 +774,16 @@ def create_app(token: Optional[str] = None, poll: float = 5.0,
                                  headers={'Cache-Control': 'no-cache'})
 
     @app.get(f'{API}/runs/{{run_id}}/jobs/{{job}}/logs/stream', tags=['live'], dependencies=secured)
-    def log_stream(run_id: str, job: str, stream: str = Query('out', pattern='^(out|err)$'),
-                   interval: float = Query(2.0, ge=0.5), task: Optional[int] = None):
-        """Server-sent `log` events with new text until the job ends, then `end`."""
+    def log_stream(request: Request, run_id: str, job: str,
+                   stream: str = Query('out', pattern='^(out|err)$'),
+                   interval: float = Query(2.0, ge=0.5), task: Optional[int] = None,
+                   after: int = Query(0, ge=0)):
+        """Server-sent `log` events with new text until the job ends, then `end`.
+        Each `log` event's id is how much of the log has been sent (characters); a
+        client that reconnects sends it as Last-Event-ID (or `?after=`) and the log
+        carries on from there."""
         run = _run(run_id)
+        start = _last_event_id(request, after)
         try:
             j = run.job(job)
         except KeyError as e:
@@ -747,8 +791,10 @@ def create_app(token: Optional[str] = None, poll: float = 5.0,
 
         def gen() -> Iterator[str]:
             try:
-                for chunk in j.follow(stream, poll=interval, task=task):
-                    yield _sse('log', {'text': chunk})
+                sent = start
+                for chunk in j.follow(stream, poll=interval, task=task, start=start):
+                    sent += len(chunk)
+                    yield _sse('log', {'text': chunk}, id=sent)
             except Exception as e:
                 yield _sse('warning', {'message': str(e)})
             yield _sse('end', {})

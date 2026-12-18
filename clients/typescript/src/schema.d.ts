@@ -147,6 +147,31 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/me/clusters/{name}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * My Cluster
+         * @description Your own values for a shared cluster profile (team servers).
+         */
+        get: operations["my_cluster_api_v1_me_clusters__name__get"];
+        /**
+         * Set My Cluster
+         * @description Set your own work_dir, log_dir, ssh_files or ssh_tunnel for a shared cluster
+         *     profile; they apply to your runs only. Empty values go back to the profile's.
+         */
+        put: operations["set_my_cluster_api_v1_me_clusters__name__put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/clusters/test": {
         parameters: {
             query?: never;
@@ -556,7 +581,9 @@ export interface paths {
          * Stream
          * @description Server-sent events while the run is live: `state` (a job changed),
          *     `event` (any new run event, including the job driver's), `run`
-         *     (summary), then `end`. Reconnect with Last-Event-ID / `?after=`.
+         *     (summary), then `end`. `event`s carry the event's id: a client that
+         *     reconnects, to this replica or another, sends Last-Event-ID (or `?after=`)
+         *     and gets only the events it missed; `state` and `run` are sent afresh.
          */
         get: operations["stream_api_v1_runs__run_id__stream_get"];
         put?: never;
@@ -577,6 +604,9 @@ export interface paths {
         /**
          * Log Stream
          * @description Server-sent `log` events with new text until the job ends, then `end`.
+         *     Each `log` event's id is how much of the log has been sent (characters); a
+         *     client that reconnects sends it as Last-Event-ID (or `?after=`) and the log
+         *     carries on from there.
          */
         get: operations["log_stream_api_v1_runs__run_id__jobs__job__logs_stream_get"];
         put?: never;
@@ -721,6 +751,21 @@ export interface components {
             cluster?: string | null;
             /** Lux Root */
             lux_root?: string | null;
+        };
+        /**
+         * MyClusterIn
+         * @description A user's own values for a shared cluster profile (team servers). Empty or
+         *     missing clears that value.
+         */
+        MyClusterIn: {
+            /** Work Dir */
+            work_dir?: string | null;
+            /** Log Dir */
+            log_dir?: string | null;
+            /** Ssh Files */
+            ssh_files?: string | null;
+            /** Ssh Tunnel */
+            ssh_tunnel?: string | null;
         };
         /**
          * RetryIn
@@ -1111,6 +1156,72 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    my_cluster_api_v1_me_clusters__name__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                name: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    set_my_cluster_api_v1_me_clusters__name__put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                name: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MyClusterIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
             };
             /** @description Validation Error */
             422: {
@@ -1887,6 +1998,7 @@ export interface operations {
         parameters: {
             query?: {
                 interval?: number;
+                after?: number;
             };
             header?: never;
             path: {
@@ -1922,6 +2034,7 @@ export interface operations {
                 stream?: string;
                 interval?: number;
                 task?: number | null;
+                after?: number;
             };
             header?: never;
             path: {

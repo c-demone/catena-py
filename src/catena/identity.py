@@ -136,6 +136,12 @@ class Authenticator:
         """What clients need to know to sign in (served at /api/v1/auth)."""
         return {'kind': 'none'}
 
+    def principal_for(self, name: str) -> Optional[Principal]:
+        """A known user by name, for work done on their behalf with nobody signed in
+        (the run watcher refreshing their runs). None: not known; catena then acts as
+        no one, which only works for clusters with a shared identity."""
+        return None
+
 
 class CredentialVault:
     """Keeps each user's own Slurm token for `identity: per_user` clusters."""

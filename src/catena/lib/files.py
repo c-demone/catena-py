@@ -30,9 +30,10 @@ class Files:
     def list(self, folder: str, suffix: str = '') -> List[str]:
         raise NotImplementedError
 
-    def follow(self, path: str, poll: float = 1.0, stop=None) -> Iterator[str]:
-        """Yield the file's text as it grows (like tail -f) until stop() is true."""
-        sent = 0
+    def follow(self, path: str, poll: float = 1.0, stop=None, start: int = 0) -> Iterator[str]:
+        """Yield the file's text as it grows (like tail -f) until stop() is true,
+        from character `start` (to resume where an earlier follow stopped)."""
+        sent = max(0, start)
         while True:
             text = self.read(path) or ''
             if len(text) > sent:

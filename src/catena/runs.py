@@ -157,14 +157,14 @@ class RunJob:
                 'host': d.nodes if d else None}
 
     def follow(self, stream: str = 'out', poll: float = 2.0,
-               task: Optional[int] = None) -> Iterator[str]:
-        """Log text as it arrives, until the job has finished."""
+               task: Optional[int] = None, start: int = 0) -> Iterator[str]:
+        """Log text as it arrives, until the job has finished; from character `start`."""
         path = self.log_path(stream, task)
 
         def finished():
             self.run.refresh()
             return self.run.job(self.name).state in FINAL_STATES
-        return self.run.files.follow(path, poll=poll, stop=finished)
+        return self.run.files.follow(path, poll=poll, stop=finished, start=start)
 
 
 class Run:
