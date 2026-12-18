@@ -2,6 +2,7 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 """v0.5.0: catena serve (HTTP API), graph conversion, code-server sessions."""
 import json
+import tempfile
 from pathlib import Path
 
 import pytest
@@ -85,7 +86,7 @@ def test_clusters(api, fake_cluster):
     assert 'test' in names
 
 
-def test_manifest_endpoints(api, fake_cluster, tmp_path):
+def test_manifest_endpoints(api, fake_cluster, tmp_path, monkeypatch):
     scripts(tmp_path)
     path = write_manifest(tmp_path, fake_cluster.config, PIPELINE)
     assert api.post('/api/v1/manifests/validate', json={'path': str(path)}).json() == \
@@ -97,6 +98,21 @@ def test_manifest_endpoints(api, fake_cluster, tmp_path):
     assert not list(tmp_path.glob('.catena-api-*'))                  # temp file removed
     plan = api.post('/api/v1/manifests/plan', json={'path': str(path)}).json()
     assert plan['order'] == ['clean', 'report'] and len(plan['graph']['nodes']) == 2
+    # text is checked from a private temp folder, its paths still resolve in base_dir,
+    # and nothing is written into base_dir (an app's project folder)
+    before = sorted(x.name for x in tmp_path.iterdir())
+    seen = []
+    real = tempfile.mkdtemp
+    def spy(*a, **k):
+        d = real(*a, **k)
+        seen.append(d)
+        return d
+    monkeypatch.setattr(tempfile, 'mkdtemp', spy)
+    good = api.post('/api/v1/manifests/validate',
+                    json={'yaml': path.read_text(), 'base_dir': str(tmp_path)}).json()
+    assert good == {'ok': True, 'jobs': 2, 'dependencies': 1}
+    assert sorted(x.name for x in tmp_path.iterdir()) == before
+    assert seen and all(not Path(d).exists() for d in seen)          # temp folder removed
     graph = api.post('/api/v1/manifests/to-graph', json={'path': str(path)}).json()
     text = api.post('/api/v1/manifests/to-yaml', json={'graph': graph}).text
     assert 'clean.rates' in text

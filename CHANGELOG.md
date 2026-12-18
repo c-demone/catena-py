@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+### Fixed
+- A manifest sent as text (`{"yaml": …, "base_dir": …}`) was written to a hidden `.catena-api-*.yml` file inside `base_dir` while catena checked, planned or ran it, so editors such as catena-app saw a stray file appear in the project folder. It now goes to a private temporary folder, which is removed afterwards; relative paths in it still resolve against `base_dir`
+
 ## 0.7.2 – 2026-12-17
 
 Fixes found while building catena-app. Full change record: [v0.7.2 change record](https://c-demone.github.io/catena-py/changes/v0.7.2/).
