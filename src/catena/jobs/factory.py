@@ -256,7 +256,7 @@ class Manifest:
                  run_id: Optional[str] = None, lux_root: Optional[str] = None,
                  cluster: Optional[str] = None, only: Optional[List[str]] = None,
                  downstream: bool = False, from_run: Optional[str] = None,
-                 retry: Optional[str] = None):
+                 retry: Optional[str] = None, partition: Optional[str] = None):
         self.jobs = Jobs()
         self.manifest = manifest
         self.submitted = False
@@ -284,6 +284,8 @@ class Manifest:
         # where relative paths in the manifest resolve; default its own folder (a manifest
         # sent as text sits in a temporary folder, its paths still mean the project's)
         self.base_dir: Optional[Path] = None
+        # a partition for every job that doesn't name its own
+        self.partition: Optional[str] = partition
 
         # add custom yaml constructor for manifest
         Loader.add_constructor('!include', Loader.include)
@@ -558,6 +560,8 @@ class Manifest:
             # only what the manifest set: model defaults would send invalid values
             opts = jobdef.job.model_dump(exclude_unset=True, exclude_none=True) if jobdef.job else {}
             opts.pop('name', None)
+            if self.partition and cp.backend == 'slurm':
+                opts.setdefault('partition', self.partition)
 
             # one log per array task: %A is the array's job id, %a the task
             jid = '%A_%a' if jobdef.array is not None else '%j'

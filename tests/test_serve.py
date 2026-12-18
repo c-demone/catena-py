@@ -233,3 +233,15 @@ def test_runs_list_refreshes_running_runs(api, fake_cluster, tmp_path):
     fresh = api.get('/api/v1/runs').json()[0]
     assert fresh['status'] == 'COMPLETED'
     assert (fresh['job_count'], fresh['completed']) == (2, 2)
+
+
+def test_run_with_a_partition_override(api, fake_cluster, tmp_path):
+    """`partition` applies to jobs that don't name their own; theirs wins."""
+    scripts(tmp_path)
+    body = PIPELINE.replace("job_script: clean.py", "job_script: clean.py\n      partition: big", 1)
+    assert "partition: big" in body
+    path = write_manifest(tmp_path, fake_cluster.config, body)
+    r = api.post('/api/v1/runs', json={'path': str(path), 'run_id': 'p1', 'partition': 'gpu'})
+    assert r.status_code == 201, r.text
+    parts = {b['job']['name']: b['job'].get('partition') for b in fake_cluster.requests}
+    assert parts == {'clean': 'big', 'report': 'gpu'}

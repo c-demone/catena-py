@@ -2242,6 +2242,18 @@
       ],
       "title": "Run Id"
      },
+     "partition": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Partition",
+      "description": "Slurm partition for every job that doesn't name its own"
+     },
      "only": {
       "anyOf": [
        {

@@ -17,6 +17,15 @@ import type { components } from "./schema";
 
 export type ManifestIn = components["schemas"]["ManifestIn"];
 export type RunIn = components["schemas"]["RunIn"];
+/** A Slurm partition as GET /clusters/{name}/partitions sends it. */
+export interface Partition {
+  name: string;
+  /** Node list (Slurm's "configured" nodes), when slurmrestd gives it. */
+  nodes: string | null;
+  total_nodes: number | null;
+  state: string[] | string | null;
+  max_time: unknown;
+}
 export type RetryIn = components["schemas"]["RetryIn"];
 export type SessionIn = components["schemas"]["SessionIn"];
 
@@ -387,6 +396,10 @@ export class Catena {
   /** Resource samples of a job; pass the last sample's ts as `after` to get only new ones. */
   metrics(id: string, job: string, after = 0) {
     return this.req<JobMetrics>("GET", `/runs/${id}/jobs/${job}/metrics?after=${after}`);
+  }
+  /** The cluster's partitions: name, nodes, state and longest time limit. */
+  partitions(cluster: string) {
+    return this.req<Partition[]>("GET", `/clusters/${encodeURIComponent(cluster)}/partitions`);
   }
   /** Compute nodes and their load now (optionally one partition). */
   nodes(cluster: string, partition?: string) {

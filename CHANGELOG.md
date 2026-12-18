@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+### Added
+- A partition for a whole run: `catena run --partition NAME` and `partition` in `POST /runs`. It applies to every job that doesn't name its own partition (Slurm clusters; ignored on this computer). TypeScript client: `partitions(cluster)` for `GET /clusters/{name}/partitions`, and `partition` on `RunIn`
+
 ### Fixed
 - A manifest sent as text (`{"yaml": …, "base_dir": …}`) was written to a hidden `.catena-api-*.yml` file inside `base_dir` while catena checked, planned or ran it, so editors such as catena-app saw a stray file appear in the project folder. It now goes to a private temporary folder, which is removed afterwards; relative paths in it still resolve against `base_dir`
 

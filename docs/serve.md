@@ -78,7 +78,8 @@ All under `/api/v1`.
 A manifest is given as `{"path": "/path/to/pipeline.yml"}` (a file on the machine
 running `catena serve`) or `{"yaml": "...", "base_dir": "/folder/with/scripts"}`. Text is checked from a private
 temporary folder (nothing is written into `base_dir`); its relative paths resolve against `base_dir`.
-`cluster` uses another profile, like `--cluster` on the command line.
+`cluster` uses another profile, like `--cluster` on the command line. `POST /runs` also takes
+`partition`, used for every job that doesn't name its own (like `--partition`).
 
 ## As catena-app's sidecar
 

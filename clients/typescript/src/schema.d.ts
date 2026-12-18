@@ -771,6 +771,11 @@ export interface components {
             /** Run Id */
             run_id?: string | null;
             /**
+             * Partition
+             * @description Slurm partition for every job that doesn't name its own
+             */
+            partition?: string | null;
+            /**
              * Only
              * @description run only these jobs; the jobs they need are reused from `from_run`
              */
