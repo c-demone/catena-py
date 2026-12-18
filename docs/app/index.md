@@ -17,17 +17,12 @@ pick a cluster, run them and watch them live.
   ID, Okta, Keycloak…); your jobs run as your own Slurm account.
 - **Live run monitor.** The pipeline as a graph with each job's state, its details and
   logs, as in `catena monitor`, in the app.
-- **Projects** (0.2). Drag tasks onto a canvas and connect them; each task's code comes
-  from GitHub, the project or the cluster; a file browser across all of them.
-- **code-server** (0.3). Edit a task's code in VS Code in the browser, inside the app, with
-  Open Remote - SSH to the cluster.
+- **Pipelines** (0.2). Start a project in any folder, draw the pipeline on a canvas or open
+  a manifest, and run it on a cluster you pick; git is optional until you want it.
+- **Code** (0.3). Write a step's code in code-server inside the app, with Open Remote - SSH
+  to the cluster.
 
-| Version | Delivers | Needs catena |
-| --- | --- | --- |
-| 0.1 | installers with catena inside; connections and sign-in; Clusters page and cluster picker; runs list; live run monitor with logs, events, cancel | 0.6.2 |
-| 0.2 | projects; the editor on the canvas; tasks from GitHub; the file browser; submit and re-run on a chosen cluster | 0.7.0 |
-| 0.3 | code-server as the editor; Open Remote - SSH | 0.7.0 |
-| 0.4 | timeline, Lux data preview, resource graphs; auto-update; the web build for enterprise | 0.7.x |
+What comes in each version, up to 1.0: [Roadmap](roadmap.md).
 
 How it's built: [Design](design.md).
 

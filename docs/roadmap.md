@@ -37,6 +37,7 @@ The UI (`catena-app`) and Lux (Rust) are separate projects with their own roadma
 | **v0.10.0** | Kubernetes executor: the same manifest runs on Slurm or Kubernetes | Planned |
 | **v0.11.0** | Release candidate: real-cluster runs on Slurm and Kubernetes, security review, docs finalized, PyPI | Planned |
 | **v1.0.0** | Stable: API v1 frozen, on PyPI, docs deployed | Goal |
+| **v1.1.0** | Quantum: cloud QPUs as clusters (IBM Quantum, D-Wave Leap, Amazon Braket, Azure Quantum); steps on different clusters in one pipeline | Planned, pulled forward if ahead |
 
 The apps are separate projects that build on `catena serve` and can start as soon as
 v0.5.0 is out, without waiting for 1.0: the **catena VS Code extension** and
@@ -323,6 +324,21 @@ is the same server hosted for many users (v0.6.0).
   its code. Code-server runs on your machine by default; catena and Lux handle job
   submission and moving code and data to the cluster. Starts when the canvas package is
   ready.
+
+## v1.1.0 — Quantum
+
+Quantum services join Slurm, local and Kubernetes as places a step can run, so a pipeline
+can prepare data on Slurm, run a step on a QPU and analyse the results on Slurm again.
+
+- [ ] Steps on different clusters in one pipeline: a job names its own `cluster:`; catena
+      submits a job when its parents on other clusters finish, and Lux carries the data
+- [ ] A quantum executor: a cluster profile can be a quantum service and device. catena
+      runs the step's script (built with the provider's SDK), follows the provider's job,
+      cancels it, and seals the results into Lux; shots, QPU time and cost are its usage
+- [ ] Providers: IBM Quantum (Qiskit Runtime), D-Wave Leap, Amazon Braket and Azure
+      Quantum; Google Quantum AI for users with approved access
+- [ ] Credentials through the existing providers (keychain, or the team server's vault)
+- [ ] Tested on each SDK's local simulator; an example pipeline from Slurm to a QPU and back
 
 ## After 1.0
 
