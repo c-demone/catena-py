@@ -228,6 +228,18 @@ export interface ClusterInfo extends ClusterProfile {
   mine?: MyClusterSettings;
 }
 
+/** One entry of the audit log (GET /audit). */
+export interface AuditEntry {
+  id: string;
+  ts: number;
+  actor: string | null;
+  action: string;
+  target: string | null;
+  outcome: "ok" | "denied" | "failed" | string;
+  detail: Record<string, unknown>;
+  source: string | null;
+}
+
 /** What a user may set for themselves on a shared cluster profile (team servers). */
 export interface MyClusterSettings {
   work_dir?: string;
@@ -361,6 +373,13 @@ export class Catena {
     return this.req<MyClusterSettings>("PUT", `/me/clusters/${encodeURIComponent(name)}`, settings);
   }
   clusters() { return this.req<ClusterInfo[]>("GET", "/clusters"); }
+  /** Who did what, newest first (admins only on a team server). `since`: 7d, 12h, a date. */
+  audit(q: { since?: string; until?: string; actor?: string; action?: string; limit?: number } = {}) {
+    const params = new URLSearchParams();
+    for (const [k, v] of Object.entries(q)) if (v !== undefined) params.set(k, String(v));
+    const qs = params.toString();
+    return this.req<AuditEntry[]>("GET", `/audit${qs ? `?${qs}` : ""}`);
+  }
   addCluster(profile: ClusterProfile & { name: string }) {
     return this.req<ClusterProfile>("POST", "/clusters", profile);
   }

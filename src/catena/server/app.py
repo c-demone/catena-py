@@ -35,6 +35,7 @@ from fastapi.responses import PlainTextResponse, StreamingResponse
 
 from .. import __version__
 from ..graph import graph_to_yaml, manifest_to_graph, yaml_to_graph
+from ..audit import record as audit, request_source
 from ..lib.credentials import CredentialError
 from ..identity import (AuthenticationError, Authenticator, can_see, current, set_current,
                         vault)
@@ -240,6 +241,17 @@ def create_app(token: Optional[str] = None, poll: float = 5.0,
         app.add_middleware(CORSMiddleware, allow_origins=cors_origins,
                            allow_methods=['*'], allow_headers=['*'])
 
+    @app.middleware('http')
+    async def audit_source(request: Request, call_next):
+        # where the call came from, for the audit log (behind a proxy: X-Forwarded-For)
+        fwd = request.headers.get('x-forwarded-for')
+        token = request_source.set(fwd.split(',')[0].strip() if fwd else
+                                   (request.client.host if request.client else None))
+        try:
+            return await call_next(request)
+        finally:
+            request_source.reset(token)
+
     POLICY.update(multi_user=False, workspaces=None)
     app.state.authenticator = authenticator or TokenAuthenticator(token)
     app.state.plugins = []
@@ -323,6 +335,7 @@ def create_app(token: Optional[str] = None, poll: float = 5.0,
         except CredentialError as e:
             raise HTTPException(422, str(e))
         vault().set_token(p, cluster, token)
+        audit('credentials.store', cluster)
 
     @app.delete(f'{API}/me/credentials/{{cluster}}', tags=['me'], dependencies=secured,
                 status_code=204)
@@ -330,6 +343,7 @@ def create_app(token: Optional[str] = None, poll: float = 5.0,
         p = _signed_in()
         if not vault().delete_token(p, cluster):
             raise HTTPException(404, f"no token stored for '{cluster}'")
+        audit('credentials.delete', cluster)
 
     # ---- clusters ----
 
@@ -340,9 +354,10 @@ def create_app(token: Optional[str] = None, poll: float = 5.0,
         from ..clusters import list_clusters
         return list_clusters(config or app.state.config)
 
-    def _admin_only():
+    def _admin_only(action: str = 'clusters', target: Optional[str] = None):
         p = current()
         if p is not None and not p.is_admin:
+            audit(action, target, outcome='denied')
             raise HTTPException(403, 'only admins change the clusters of this server')
 
     def _conf_path():
@@ -352,33 +367,37 @@ def create_app(token: Optional[str] = None, poll: float = 5.0,
     def add_cluster(body: ClusterIn):
         """Add a cluster profile to this server's configuration."""
         from ..clusters import ClusterError, save_cluster
-        _admin_only()
+        _admin_only('clusters.add', body.name)
         if not body.name:
             raise HTTPException(422, 'give the cluster a name')
         try:
             saved = save_cluster(body.name, body.fields(), _conf_path(), create=True)
         except ClusterError as e:
             raise HTTPException(409 if 'already' in str(e) else 422, str(e))
+        audit('clusters.add', body.name, fields=sorted(saved))
         return {'name': body.name, **saved}
 
     @app.put(f'{API}/clusters/{{name}}', tags=['clusters'], dependencies=secured)
     def replace_cluster(name: str, body: ClusterIn):
         """Replace a cluster profile (or add it under this name)."""
         from ..clusters import ClusterError, save_cluster
-        _admin_only()
+        _admin_only('clusters.replace', name)
         try:
-            return {'name': name, **save_cluster(name, body.fields(), _conf_path())}
+            saved = save_cluster(name, body.fields(), _conf_path())
         except ClusterError as e:
             raise HTTPException(422, str(e))
+        audit('clusters.replace', name, fields=sorted(saved))
+        return {'name': name, **saved}
 
     @app.delete(f'{API}/clusters/{{name}}', tags=['clusters'], dependencies=secured,
                 status_code=204)
     def remove_cluster(name: str):
         """Remove a cluster profile and the token stored for it."""
         from ..clusters import delete_cluster
-        _admin_only()
+        _admin_only('clusters.delete', name)
         if not delete_cluster(name, _conf_path()):
             raise HTTPException(404, f"no cluster '{name}'")
+        audit('clusters.delete', name)
 
     @app.get(f'{API}/me/clusters/{{name}}', tags=['me'], dependencies=secured)
     def my_cluster(name: str):
@@ -395,7 +414,9 @@ def create_app(token: Optional[str] = None, poll: float = 5.0,
         profile; they apply to your runs only. Empty values go back to the profile's."""
         from ..clusters import ClusterError, set_my_settings
         try:
-            return set_my_settings(name, body.model_dump())
+            saved = set_my_settings(name, body.model_dump())
+            audit('me.clusters.set', name, fields=sorted(saved))
+            return saved
         except KeyError:
             raise HTTPException(404, f"no cluster '{name}'")
         except ClusterError as e:
@@ -454,9 +475,11 @@ def create_app(token: Optional[str] = None, poll: float = 5.0,
         from ..lib.credentials import CredentialError
         _token_target(name)
         try:
-            return store_token(name, body.token)
+            out = store_token(name, body.token)
         except CredentialError as e:
             raise HTTPException(422, str(e))
+        audit('clusters.token.store', name)
+        return out
 
     @app.delete(f'{API}/clusters/{{name}}/token', tags=['clusters'], dependencies=secured,
                 status_code=204)
@@ -465,6 +488,7 @@ def create_app(token: Optional[str] = None, poll: float = 5.0,
         _token_target(name)
         if not keychain_delete(name):
             raise HTTPException(404, f"no token stored for '{name}'")
+        audit('clusters.token.delete', name)
 
     @app.get(f'{API}/clusters/{{name}}/check', tags=['clusters'], dependencies=secured)
     def cluster_check(name: str, config: Optional[str] = None):
@@ -552,6 +576,32 @@ def create_app(token: Optional[str] = None, poll: float = 5.0,
         except (ValueError, KeyError) as e:
             raise HTTPException(422, str(e))
 
+    # ---- the audit log ----
+
+    @app.get(f'{API}/audit', tags=['server'], dependencies=secured)
+    def audit_log(since: Optional[str] = None, until: Optional[str] = None,
+                  actor: Optional[str] = None, action: Optional[str] = None,
+                  limit: int = Query(1000, ge=1, le=100000),
+                  format: str = Query('json', pattern='^(json|jsonl)$')):
+        """Who did what, newest first: every run submitted, retried or cancelled, every
+        cluster, token and credential change, and refused admin calls. Admins only on a
+        team server. `since`/`until`: 7d, 12h, an epoch time or a date. `action`: a whole
+        action (runs.cancel) or an area (runs). `format=jsonl`: one JSON object per line,
+        oldest first, for a SIEM."""
+        from ..audit import jsonl, parse_since, query
+        p = current()
+        if p is not None and not p.is_admin:
+            audit('audit.read', outcome='denied')
+            raise HTTPException(403, 'only admins read the audit log')
+        try:
+            rows = query(since=parse_since(since), until=parse_since(until), actor=actor,
+                         action=action, limit=limit)
+        except ValueError as e:
+            raise HTTPException(422, str(e))
+        if format == 'jsonl':
+            return StreamingResponse(jsonl(rows), media_type='application/x-ndjson')
+        return rows
+
     # ---- runs ----
 
     refreshed: Dict[str, float] = {}             # run id -> when GET /runs last asked Slurm
@@ -603,7 +653,10 @@ def create_app(token: Optional[str] = None, poll: float = 5.0,
     def submit(body: RunIn):
         """Submit a manifest, or part of it (`only`) reusing an earlier run's outputs."""
         m, _, cleanup = _manifest(body, run_id=body.run_id)
-        return _open_and_submit(m, cleanup)
+        out = _open_and_submit(m, cleanup)
+        audit('runs.submit', out['run_id'], manifest=body.path, cluster=out.get('profile'),
+              only=body.only or None, partition=body.partition)
+        return out
 
     @app.post(f'{API}/runs/{{run_id}}/retry', tags=['runs'], dependencies=secured,
               status_code=201)
@@ -624,7 +677,9 @@ def create_app(token: Optional[str] = None, poll: float = 5.0,
             raise HTTPException(404, f"{e} (or send it as `yaml`)")
         if base:
             m.base_dir = base
-        return _open_and_submit(m, cleanup)
+        out = _open_and_submit(m, cleanup)
+        audit('runs.retry', out['run_id'], of=run_id)
+        return out
 
     @app.get(f'{API}/runs/{{run_id}}', tags=['runs'], dependencies=secured)
     def run_detail(run_id: str, refresh: bool = True):
@@ -637,7 +692,9 @@ def create_app(token: Optional[str] = None, poll: float = 5.0,
         try:
             cancelled = run.cancel()
         except Exception as e:
+            audit('runs.cancel', run_id, outcome='failed', error=str(e))
             raise HTTPException(502, f"cancelling run {run_id}: {e}")
+        audit('runs.cancel', run_id, jobs=cancelled)
         return {'cancelled': cancelled}
 
     @app.get(f'{API}/runs/{{run_id}}/timeline', tags=['monitor'], dependencies=secured)

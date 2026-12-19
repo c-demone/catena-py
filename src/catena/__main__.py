@@ -723,6 +723,37 @@ def cmd_gc(args) -> int:
     return 0
 
 
+def cmd_audit(args) -> int:
+    """Who did what through catena serve (this machine's run store)."""
+    from datetime import datetime
+    from rich.table import Table
+    from .audit import jsonl, parse_since, query
+    try:
+        rows = query(since=parse_since(args.since), actor=args.actor, action=args.action,
+                     limit=args.limit)
+    except ValueError as e:
+        console.print(f"[bold red]✖ {e}[/bold red]")
+        return 2
+    if args.json:
+        for line in jsonl(rows):
+            sys.stdout.write(line)
+        return 0
+    if not rows:
+        console.print("[dim]nothing recorded[/dim]")
+        return 0
+    t = Table(box=None, header_style='bold', pad_edge=False)
+    for col in ('when', 'who', 'action', 'target', 'outcome', 'from'):
+        t.add_column(col)
+    for r in rows:
+        style = {'denied': 'red', 'failed': 'yellow'}.get(r['outcome'] or '', '')
+        t.add_row(datetime.fromtimestamp(r['ts']).strftime('%Y-%m-%d %H:%M:%S'),
+                  r['actor'] or '', r['action'], r['target'] or '',
+                  f"[{style}]{r['outcome']}[/{style}]" if style else (r['outcome'] or ''),
+                  r['source'] or '')
+    console.print(t)
+    return 0
+
+
 def cmd_version(args) -> int:
     console.print(f'catena [bold]{__version__}[/bold]')
     return 0
@@ -873,6 +904,14 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument('--lux-root', help='only this Lux root')
     p.add_argument('--dry-run', action='store_true', help='list what would be removed')
     p.set_defaults(func=cmd_gc)
+
+    p = sub.add_parser('audit', parents=[common], help='who did what through catena serve')
+    p.add_argument('--since', default='7d', help='7d (default), 12h, an epoch time or a date')
+    p.add_argument('--actor', help='only this user')
+    p.add_argument('--action', help='an action (runs.cancel) or an area (runs, clusters)')
+    p.add_argument('--limit', type=int, default=1000)
+    p.add_argument('--json', action='store_true', help='JSON lines, oldest first (for a SIEM)')
+    p.set_defaults(func=cmd_audit)
 
     p = sub.add_parser('version', parents=[common], help='print the catena version')
     p.set_defaults(func=cmd_version)
