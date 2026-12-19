@@ -1,0 +1,34 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 484" width="760" height="484" role="img" aria-label="A team server checks every sign-in and submits as the real Slurm user" font-family="Inter, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="13">
+<title>A team server checks every sign-in and submits as the real Slurm user</title>
+<defs><marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="#3b6496"/></marker></defs>
+<rect width="760" height="484" rx="12" fill="#10141b"/>
+<text x="24" y="34" font-size="15" font-weight="600" fill="#e6eaf0" text-anchor="start">A team server checks every sign-in and submits as the real Slurm user</text>
+<rect x="16" y="56" width="160" height="44" rx="8" fill="none" stroke="#3b6496" stroke-width="1.25"/>
+<text x="96.0" y="82.0" font-size="13" font-weight="600" fill="#e6eaf0" text-anchor="middle">catena-app</text>
+<line x1="96" x2="96" y1="100" y2="464" stroke="#2a3340" stroke-dasharray="4 3"/>
+<rect x="208" y="56" width="160" height="44" rx="8" fill="none" stroke="#3b6496" stroke-width="1.25"/>
+<text x="288.0" y="82.0" font-size="13" font-weight="600" fill="#e6eaf0" text-anchor="middle">Identity provider</text>
+<line x1="288" x2="288" y1="100" y2="464" stroke="#2a3340" stroke-dasharray="4 3"/>
+<rect x="400" y="56" width="160" height="44" rx="8" fill="#0e2a35" stroke="#18c3ef" stroke-width="2"/>
+<text x="480.0" y="82.0" font-size="13" font-weight="600" fill="#e6eaf0" text-anchor="middle">catena serve</text>
+<line x1="480" x2="480" y1="100" y2="464" stroke="#2a3340" stroke-dasharray="4 3"/>
+<rect x="592" y="56" width="160" height="44" rx="8" fill="none" stroke="#3b6496" stroke-width="1.25"/>
+<text x="672.0" y="82.0" font-size="13" font-weight="600" fill="#e6eaf0" text-anchor="middle">slurmrestd</text>
+<line x1="672" x2="672" y1="100" y2="464" stroke="#2a3340" stroke-dasharray="4 3"/>
+<path d="M100 136H282" fill="none" stroke="#3b6496" stroke-width="1.25" marker-end="url(#a)"/>
+<text x="192.0" y="128" font-size="11.5" font-weight="400" fill="#8a9aab" text-anchor="middle">sign in (code + PKCE)</text>
+<path d="M284 178H102" fill="none" stroke="#3b6496" stroke-width="1.25" stroke-dasharray="4 3" marker-end="url(#a)"/>
+<text x="192.0" y="170" font-size="11.5" font-weight="400" fill="#8a9aab" text-anchor="middle">access token</text>
+<path d="M100 220H474" fill="none" stroke="#3b6496" stroke-width="1.25" marker-end="url(#a)"/>
+<text x="288.0" y="212" font-size="11.5" font-weight="400" fill="#8a9aab" text-anchor="middle">POST /runs, Bearer token</text>
+<path d="M476 262H294" fill="none" stroke="#3b6496" stroke-width="1.25" marker-end="url(#a)"/>
+<text x="384.0" y="254" font-size="11.5" font-weight="400" fill="#8a9aab" text-anchor="middle">signing keys (cached)</text>
+<path d="M480 298H516V318H482" fill="none" stroke="#3b6496" stroke-width="1.25" marker-end="url(#a)"/>
+<text x="524" y="312" font-size="11.5" font-weight="400" fill="#8a9aab" text-anchor="start">validate: alice is Slurm user asmith</text>
+<path d="M484 346H666" fill="none" stroke="#3b6496" stroke-width="1.25" marker-end="url(#a)"/>
+<text x="576.0" y="338" font-size="11.5" font-weight="400" fill="#8a9aab" text-anchor="middle">check account asmith exists</text>
+<path d="M484 388H666" fill="none" stroke="#3b6496" stroke-width="1.25" marker-end="url(#a)"/>
+<text x="576.0" y="380" font-size="11.5" font-weight="400" fill="#8a9aab" text-anchor="middle">submit jobs as asmith</text>
+<path d="M476 430H102" fill="none" stroke="#3b6496" stroke-width="1.25" stroke-dasharray="4 3" marker-end="url(#a)"/>
+<text x="288.0" y="422" font-size="11.5" font-weight="400" fill="#8a9aab" text-anchor="middle">run, owned by alice</text>
+</svg>
