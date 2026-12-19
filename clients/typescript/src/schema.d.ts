@@ -99,6 +99,34 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/me/ssh-keys/{cluster}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * My Ssh Key
+         * @description Your ssh key for reading logs on a cluster: its public half, or null.
+         */
+        get: operations["my_ssh_key_api_v1_me_ssh_keys__cluster__get"];
+        put?: never;
+        /**
+         * Make My Ssh Key
+         * @description Make a new ssh key for reading your logs on a cluster (replacing any you had).
+         *     Add the returned `authorized_keys` line to ~/.ssh/authorized_keys on the cluster;
+         *     catena then reads your runs' files as you. The private half never leaves the
+         *     server's vault.
+         */
+        post: operations["make_my_ssh_key_api_v1_me_ssh_keys__cluster__post"];
+        /** Delete My Ssh Key */
+        delete: operations["delete_my_ssh_key_api_v1_me_ssh_keys__cluster__delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/clusters": {
         parameters: {
             query?: never;
@@ -1036,6 +1064,97 @@ export interface operations {
         };
     };
     delete_credential_api_v1_me_credentials__cluster__delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                cluster: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    my_ssh_key_api_v1_me_ssh_keys__cluster__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                cluster: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    make_my_ssh_key_api_v1_me_ssh_keys__cluster__post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                cluster: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    delete_my_ssh_key_api_v1_me_ssh_keys__cluster__delete: {
         parameters: {
             query?: never;
             header?: never;

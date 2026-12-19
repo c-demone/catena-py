@@ -223,7 +223,8 @@ class Run:
             from .lib.slurmrest import load_profile
             profile = self.record['profile']
             self._files = files_for(profile.split('@')[0], load_profile(profile),
-                                    bool(self.record.get('remote')))
+                                    bool(self.record.get('remote')),
+                                    owner=self.record.get('owner'))
         return self._files
 
     # ---------- refreshing ----------

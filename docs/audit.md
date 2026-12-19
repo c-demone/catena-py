@@ -12,6 +12,7 @@ cluster?", and to keep a copy in their SIEM.
 | `clusters.add`, `clusters.replace`, `clusters.delete` | an admin changes a cluster profile (the names of the fields, never their values) |
 | `clusters.token.store`, `clusters.token.delete` | a token is kept in, or removed from, this computer's keychain |
 | `credentials.store`, `credentials.delete` | a user stores or removes their own Slurm token on a team server |
+| `ssh_keys.create`, `ssh_keys.delete` | a user makes or removes their own ssh key for a cluster ([details](remote.md#logs-on-a-team-server-your-own-ssh-key)) |
 | `me.clusters.set` | a user sets their own values for a shared cluster ([details](clusters.md#on-a-team-server-profiles-in-the-run-store)) |
 | `auth.sign_in` | someone signs in (recorded by the sign-in plug-in, e.g. catena Enterprise) |
 | any of these with outcome `denied` | the call was refused, e.g. a user who isn't an admin tried to change a cluster |

@@ -163,6 +163,119 @@
     }
    }
   },
+  "/api/v1/me/ssh-keys/{cluster}": {
+   "get": {
+    "tags": [
+     "me"
+    ],
+    "summary": "My Ssh Key",
+    "description": "Your ssh key for reading logs on a cluster: its public half, or null.",
+    "operationId": "my_ssh_key_api_v1_me_ssh_keys__cluster__get",
+    "parameters": [
+     {
+      "name": "cluster",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string",
+       "title": "Cluster"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "Successful Response",
+      "content": {
+       "application/json": {
+        "schema": {}
+       }
+      }
+     },
+     "422": {
+      "description": "Validation Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      }
+     }
+    }
+   },
+   "post": {
+    "tags": [
+     "me"
+    ],
+    "summary": "Make My Ssh Key",
+    "description": "Make a new ssh key for reading your logs on a cluster (replacing any you had).\nAdd the returned `authorized_keys` line to ~/.ssh/authorized_keys on the cluster;\ncatena then reads your runs' files as you. The private half never leaves the\nserver's vault.",
+    "operationId": "make_my_ssh_key_api_v1_me_ssh_keys__cluster__post",
+    "parameters": [
+     {
+      "name": "cluster",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string",
+       "title": "Cluster"
+      }
+     }
+    ],
+    "responses": {
+     "201": {
+      "description": "Successful Response",
+      "content": {
+       "application/json": {
+        "schema": {}
+       }
+      }
+     },
+     "422": {
+      "description": "Validation Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      }
+     }
+    }
+   },
+   "delete": {
+    "tags": [
+     "me"
+    ],
+    "summary": "Delete My Ssh Key",
+    "operationId": "delete_my_ssh_key_api_v1_me_ssh_keys__cluster__delete",
+    "parameters": [
+     {
+      "name": "cluster",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string",
+       "title": "Cluster"
+      }
+     }
+    ],
+    "responses": {
+     "204": {
+      "description": "Successful Response"
+     },
+     "422": {
+      "description": "Validation Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
   "/api/v1/clusters": {
    "get": {
     "tags": [

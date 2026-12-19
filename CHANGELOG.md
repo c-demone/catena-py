@@ -12,6 +12,8 @@
 
 - Audit log: `catena serve` records every run submitted, retried or cancelled, every cluster, token and credential change, users' own cluster settings and refused admin calls, with who, when and from where. `GET /audit` (admins only on a team server, `format=jsonl` for a SIEM), `catena audit`, and `CATENA_AUDIT_LOG` to append each entry as a JSON line to a file or standard output for a log shipper ([Audit log](https://c-demone.github.io/catena-py/audit/))
 
+- Your own ssh key on a team server: `POST /me/ssh-keys/{cluster}` makes an ed25519 key, keeps the private half in the credential vault and returns an `authorized_keys` line (with `restrict`). Runs' logs and events are then read over ssh with their owner's key and the owner's own `ssh_files` (`{user}@login` works), so the cluster's permissions apply ([Remote execution](https://c-demone.github.io/catena-py/remote/#logs-on-a-team-server-your-own-ssh-key))
+
 ### Changed
 - Remote runs: the project's files now reach the cluster with the run's code snapshot, and jobs start in the run's own copy of it (`<lux_root>/<run>/_catena/code`) instead of `work_dir`, so scripts can use the project's other files by relative path. Jobs that set `current_directory` keep it
 

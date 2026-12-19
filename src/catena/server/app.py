@@ -345,6 +345,53 @@ def create_app(token: Optional[str] = None, poll: float = 5.0,
             raise HTTPException(404, f"no token stored for '{cluster}'")
         audit('credentials.delete', cluster)
 
+    # ---- your own ssh key for reading files on a cluster (team servers) ----
+
+    def _ssh_cluster(cluster: str) -> None:
+        from ..models import CatenaConfig
+        if cluster not in CatenaConfig.read(app.state.config).cluster_profiles():
+            raise HTTPException(404, f"no cluster '{cluster}'")
+
+    def _key_info(p, cluster: str, public: Optional[str]) -> Dict[str, Any]:
+        return {'cluster': cluster, 'public_key': public,
+                # restrict: no forwarding, no terminal; catena only runs cat and ls
+                'authorized_keys': f"restrict {public}" if public else None}
+
+    @app.get(f'{API}/me/ssh-keys/{{cluster}}', tags=['me'], dependencies=secured)
+    def my_ssh_key(cluster: str):
+        """Your ssh key for reading logs on a cluster: its public half, or null."""
+        from ..lib.files import public_key, user_key
+        p = _signed_in()
+        _ssh_cluster(cluster)
+        private = user_key(p.name, cluster)
+        return _key_info(p, cluster, public_key(private) if private else None)
+
+    @app.post(f'{API}/me/ssh-keys/{{cluster}}', tags=['me'], dependencies=secured,
+              status_code=201)
+    def make_my_ssh_key(cluster: str):
+        """Make a new ssh key for reading your logs on a cluster (replacing any you had).
+        Add the returned `authorized_keys` line to ~/.ssh/authorized_keys on the cluster;
+        catena then reads your runs' files as you. The private half never leaves the
+        server's vault."""
+        from ..lib.files import FileAccessError, make_user_key
+        p = _signed_in()
+        _ssh_cluster(cluster)
+        try:
+            public = make_user_key(p.name, cluster)
+        except FileAccessError as e:
+            raise HTTPException(501, str(e))
+        audit('ssh_keys.create', cluster)
+        return _key_info(p, cluster, public)
+
+    @app.delete(f'{API}/me/ssh-keys/{{cluster}}', tags=['me'], dependencies=secured,
+                status_code=204)
+    def delete_my_ssh_key(cluster: str):
+        from ..lib.files import delete_user_key
+        p = _signed_in()
+        if not delete_user_key(p.name, cluster):
+            raise HTTPException(404, f"no ssh key for '{cluster}'")
+        audit('ssh_keys.delete', cluster)
+
     # ---- clusters ----
 
     @app.get(f'{API}/clusters', tags=['clusters'], dependencies=secured)
