@@ -96,6 +96,17 @@ CREATE TABLE IF NOT EXISTS clusters (
     updated     REAL,
     updated_by  TEXT
 );
+CREATE TABLE IF NOT EXISTS audit (
+    id       TEXT PRIMARY KEY,
+    ts       REAL NOT NULL,
+    actor    TEXT,
+    action   TEXT NOT NULL,
+    target   TEXT,
+    outcome  TEXT,
+    detail   TEXT,
+    source   TEXT
+);
+CREATE INDEX IF NOT EXISTS audit_ts ON audit (ts);
 CREATE TABLE IF NOT EXISTS leases (
     name     TEXT PRIMARY KEY,
     holder   TEXT NOT NULL,
@@ -355,6 +366,40 @@ class RunStore:
         if exact:
             return exact[0]
         return rows[0]['run_id'] if len(rows) == 1 else None
+
+    # ---------- the audit log (catena.audit) ----------
+
+    @_locked
+    def add_audit(self, e: Dict[str, Any]) -> None:
+        with self._tx() as db:
+            db._q("INSERT INTO audit (id, ts, actor, action, target, outcome, detail, source) "
+                  "VALUES (?,?,?,?,?,?,?,?)",
+                  (e['id'], e['ts'], e.get('actor'), e['action'], e.get('target'),
+                   e.get('outcome'), _dump(e.get('detail') or {}), e.get('source')))
+
+    @_locked
+    def list_audit(self, since: Optional[float] = None, until: Optional[float] = None,
+                   actor: Optional[str] = None, action: Optional[str] = None,
+                   limit: int = 1000) -> List[Dict[str, Any]]:
+        where, args = [], []
+        if since is not None:
+            where.append("ts >= ?"); args.append(since)
+        if until is not None:
+            where.append("ts < ?"); args.append(until)
+        if actor:
+            where.append("actor = ?"); args.append(actor)
+        if action:
+            where.append("(action = ? OR action LIKE ?)"); args += [action, f"{action}.%"]
+        sql = ("SELECT id, ts, actor, action, target, outcome, detail, source FROM audit"
+               + (" WHERE " + " AND ".join(where) if where else "")
+               + " ORDER BY ts DESC LIMIT ?")
+        out = []
+        for r in self._q(sql, (*args, int(limit))):
+            row = dict(zip(('id', 'ts', 'actor', 'action', 'target', 'outcome', 'detail',
+                            'source'), tuple(r)))
+            row['detail'] = _load(row['detail']) or {}
+            out.append(row)
+        return out
 
     # ---------- leases: one replica does a piece of background work ----------
 

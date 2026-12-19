@@ -48,6 +48,7 @@ All under `/api/v1`.
 | | `GET /me/credentials` | clusters that need your own Slurm token, and whether one is stored |
 | | `PUT /me/credentials/{cluster}`, `DELETE …` | store (`{"token": "…"}`) or remove your token |
 | | `GET` / `PUT /me/clusters/{name}` | your own `work_dir`, `log_dir`, `ssh_files`, `ssh_tunnel` for a shared profile ([team servers](clusters.md#on-a-team-server-profiles-in-the-run-store)) |
+| **Audit** | `GET /audit` | who did what, newest first; admins only on a team server ([audit log](audit.md)) |
 | **Clusters** | `GET /clusters` | profiles from `~/.catena/conf.yml` (or the run store on a team server) and whether a sign-in is stored (no secrets) |
 | | `POST /clusters`, `PUT` / `DELETE /clusters/{name}` | add, replace, remove a profile ([Clusters](clusters.md#managing-clusters-from-catena-app-or-the-api)); admins only on a team server |
 | | `POST /clusters/test`, `POST /clusters/{name}/test` | the step-by-step connection test, before or after saving |

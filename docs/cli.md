@@ -27,6 +27,7 @@ Installing catena adds a `catena` command (also available as `python -m catena`)
 | `catena check --cluster PROFILE` | test the connection: token, controller ping, and the REST API versions slurmrestd serves |
 | `catena login PROFILE [--stdin]` | store a Slurm token for a profile with `auth: token` in the OS keychain ([how](clusters.md)) |
 | `catena logout PROFILE` | remove that token |
+| `catena audit` | who did what through `catena serve` ([audit log](audit.md)): `--since 7d`, `--actor`, `--action`, `--json` |
 | `catena gc` | remove [code snapshots](snapshots.md#cleaning-up) no recorded run uses (`--dry-run`, `--lux-root PATH`) |
 | `catena version` | print the version |
 

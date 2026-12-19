@@ -10,6 +10,8 @@
 - Cluster profiles in the run store: with `CATENA_CLUSTERS=store`, `catena serve` keeps profiles in the run store, so every replica of a team server sees the same ones. `conf.yml` is imported once on first start. Users set their own `work_dir`, `log_dir`, `ssh_files` and `ssh_tunnel` for a shared profile with `GET`/`PUT /me/clusters/{name}`; `GET /clusters` shows them under `mine` ([Clusters](https://c-demone.github.io/catena-py/clusters/#on-a-team-server-profiles-in-the-run-store))
 - Several replicas of `catena serve`: the webhook watcher runs on one replica at a time, by a lease in the run store, and another takes over if it stops; team servers now run the watcher too, checking each run as its owner (`Authenticator.principal_for`). Run and log streams resume with `Last-Event-ID` or `?after=` ([HTTP API: several replicas](https://c-demone.github.io/catena-py/serve/#several-replicas))
 
+- Audit log: `catena serve` records every run submitted, retried or cancelled, every cluster, token and credential change, users' own cluster settings and refused admin calls, with who, when and from where. `GET /audit` (admins only on a team server, `format=jsonl` for a SIEM), `catena audit`, and `CATENA_AUDIT_LOG` to append each entry as a JSON line to a file or standard output for a log shipper ([Audit log](https://c-demone.github.io/catena-py/audit/))
+
 ### Changed
 - Remote runs: the project's files now reach the cluster with the run's code snapshot, and jobs start in the run's own copy of it (`<lux_root>/<run>/_catena/code`) instead of `work_dir`, so scripts can use the project's other files by relative path. Jobs that set `current_directory` keep it
 
