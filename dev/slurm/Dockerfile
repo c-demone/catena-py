@@ -18,7 +18,7 @@ RUN echo 'Acquire::Retries "5";' > /etc/apt/apt.conf.d/80-retries \
            slurmctld slurmd slurmrestd slurm-client slurm-wlm-jwt-plugin munge \
            slurmdbd mariadb-server \
            python3 python3-venv python3-pip \
-           ca-certificates curl file procps less \
+           ca-certificates curl file procps less openssh-server \
       && break; \
       [ "$attempt" = 4 ] && exit 1; \
       echo "apt failed (attempt $attempt), retrying in 60 s"; rm -rf /var/lib/apt/lists/*; sleep 60; \

@@ -1,6 +1,6 @@
 {
   "name": "@c-demone/catena-client",
-  "version": "0.7.2",
+  "version": "0.8.0",
   "description": "TypeScript client for catena serve, the HTTP API of catena",
   "license": "Apache-2.0",
   "type": "module",

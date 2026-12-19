@@ -13,7 +13,8 @@ scripts and Lux data on a real scheduler before a release.
 | Size | container capped at 2 CPUs / 2 GB; Slurm offers 2 CPUs / 1.5 GB to jobs; ~60 MB idle, ~185 MB running the example; image ≈260 MB |
 | catena | installed from the repo (editable) into `/opt/catena`, profile `dev` |
 | Accounting | slurmdbd with MariaDB (`SLURM_ACCOUNTING=1`, the default), so `sacct` and the REST accounting endpoints work; `0` leaves the database out (about 150 MB less) |
-| Ports | slurmrestd on `127.0.0.1:6820` |
+| Ports | slurmrestd on `127.0.0.1:6820`; ssh on `127.0.0.1:2222` (keys only: put public keys in `dev/slurm/ssh/*.pub`) |
+| Users | `catena` (jobs from inside, and the remote profile); `alice` and `bob` for a team server to run jobs as (`TEAM_USERS`) |
 
 ## Quick start
 

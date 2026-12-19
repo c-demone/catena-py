@@ -7,7 +7,7 @@ directly. It covers clusters, manifests, runs, the job monitor, live updates and
 code-server sessions.
 
 ```console
-$ pip install "catena[serve] @ git+https://github.com/c-demone/catena-py@v0.7.2"
+$ pip install "catena[serve] @ git+https://github.com/c-demone/catena-py@v0.8.0"
 $ catena serve
 ╭──────────────────────────────────────────────────────────────╮
 │ catena serve 0.5.0 on http://127.0.0.1:8765                  │

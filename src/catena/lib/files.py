@@ -38,6 +38,10 @@ class Files:
     def list(self, folder: str, suffix: str = '') -> List[str]:
         raise NotImplementedError
 
+    def fetch(self, path: str, dest: str, max_bytes: int) -> int:
+        """Copy a (binary) file to `dest` here, refusing files over `max_bytes`."""
+        raise NotImplementedError
+
     def follow(self, path: str, poll: float = 1.0, stop=None, start: int = 0) -> Iterator[str]:
         """Yield the file's text as it grows (like tail -f) until stop() is true,
         from character `start` (to resume where an earlier follow stopped)."""
@@ -108,6 +112,28 @@ class SshFiles(Files):
             raise FileAccessError(f"ssh {self.target} failed: {out.stderr.strip()}")
         return None if out.stdout.rstrip().endswith('__CATENA_MISSING__') else out.stdout
 
+    def fetch(self, path: str, dest: str, max_bytes: int) -> int:
+        q = shlex.quote(path)
+        # the size first, so a big file is refused before any of it is sent
+        size = self._run(f"stat -c %s -- {q} 2>/dev/null || wc -c < {q}")
+        if size.returncode == 255:
+            raise FileAccessError(f"ssh {self.target} failed: {size.stderr.strip()}")
+        try:
+            n = int(size.stdout.split()[0])
+        except (ValueError, IndexError):
+            raise FileAccessError(f"{path} isn't there") from None
+        if n > max_bytes:
+            raise FileAccessError(f"{path} is {n / 1024 / 1024:.0f} MB, over the "
+                                  f"{max_bytes / 1024 / 1024:.0f} MB fetch limit")
+        cmd = (['ssh', '-o', 'BatchMode=yes'] + self._identity()
+               + shlex.split(self.target) + [f"cat -- {q}"])
+        with open(dest, 'wb') as f:
+            r = subprocess.run(cmd, stdout=f, stderr=subprocess.PIPE, timeout=600)
+        if r.returncode != 0:
+            raise FileAccessError(f"ssh {self.target}: copying {path} failed: "
+                                  f"{r.stderr.decode(errors='replace').strip()}")
+        return n
+
     def list(self, folder: str, suffix: str = '') -> List[str]:
         out = self._run(f"ls -1 -- {shlex.quote(folder)} 2>/dev/null")
         if out.returncode == 255:
@@ -129,6 +155,9 @@ class NoFiles(Files):
             f"the cluster.")
 
     def read(self, path: str) -> Optional[str]:
+        self._refuse(path)
+
+    def fetch(self, path: str, dest: str, max_bytes: int) -> int:
         self._refuse(path)
 
     def list(self, folder: str, suffix: str = '') -> List[str]:

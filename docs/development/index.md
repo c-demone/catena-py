@@ -7,6 +7,8 @@ Everything needed to work on catena itself: setting up, the layout of the code, 
 | --- | --- |
 | [Setup & project layout](index.md#setup) | environment, install, where things live |
 | [Testing](testing.md) | the test suite, the fake Slurm cluster, writing new tests, CI |
+| [Test cluster](test-cluster.md) | the Docker Slurm cluster in `dev/slurm` |
+| [Test environment (macOS)](test-environment.md) | trying a release by hand: the cluster, catena, the desktop app, a team server, an AI assistant |
 | [Documentation](docs.md) | previewing, building and publishing this site |
 | [Releasing](releasing.md) | versioning, changelog, change records, tagging, deploying docs |
 

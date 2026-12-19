@@ -17,7 +17,7 @@ between them unchanged. A cluster profile picks one:
 * **fabric** (Lux Fabric, the Rust Lux): multi-site, cloud bursting, the HSM-like
   mount. Outputs are sealed by `luxdf seal`, which also registers them with the
   fabric's catalog. Not in this release: a profile that asks for it is refused with
-  a clear message (catena 0.8 roadmap).
+  a clear message (planned for catena 0.9, with the Rust Lux's `luxdf`).
 """
 from __future__ import annotations
 

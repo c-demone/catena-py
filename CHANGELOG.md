@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.8.0 – 2026-12-19
 
 ### Added
 - Code snapshots: every run keeps the code it ran, stored once per version in `<lux_root>/_code/<hash>/` and listed in the run record (`code`) and `catena show`. `.git`, `.gitignore`d files and Lux data are left out. The size limit is configurable: `snapshot.max_mb` in the manifest, else `CATENA_SNAPSHOT_MAX_MB`, else 50 MB; `snapshot.exclude` adds patterns and `snapshot.enabled: false` turns it off. `catena gc` removes snapshots no recorded run uses ([Code snapshots](https://c-demone.github.io/catena-py/snapshots/))
@@ -15,6 +15,8 @@
 - Your own ssh key on a team server: `POST /me/ssh-keys/{cluster}` makes an ed25519 key, keeps the private half in the credential vault and returns an `authorized_keys` line (with `restrict`). Runs' logs and events are then read over ssh with their owner's key and the owner's own `ssh_files` (`{user}@login` works), so the cluster's permissions apply ([Remote execution](https://c-demone.github.io/catena-py/remote/#logs-on-a-team-server-your-own-ssh-key))
 
 - `catena mcp`: catena as read-only tools for AI assistants over the Model Context Protocol (stdio): runs, jobs, logs, events, resource samples, outputs, clusters, and checking or planning a manifest. Uses this machine's catena, or a server's API with `--server` and a token, as that user with their roles. `pip install 'catena[mcp]'` ([AI assistants](https://c-demone.github.io/catena-py/mcp/))
+
+- Previews of a remote run's table outputs: the first data files are copied over ssh (the profile's `ssh_files`, or the owner's own key), up to `CATENA_SAMPLE_MAX_MB` (default 64)
 
 ### Changed
 - Remote runs: the project's files now reach the cluster with the run's code snapshot, and jobs start in the run's own copy of it (`<lux_root>/<run>/_catena/code`) instead of `work_dir`, so scripts can use the project's other files by relative path. Jobs that set `current_directory` keep it

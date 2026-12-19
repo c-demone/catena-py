@@ -136,9 +136,10 @@ Interpreters by extension: `.py` python3, `.R` Rscript, `.jl` julia, `.sh` bash,
 `.js` node, `.pl` perl, `.m` `matlab -batch`. `command:` replaces the interpreter
 (`command: mpirun -n 4 python3`), and `job_script_args` are passed on.
 
-A sent script can't import other files from your machine; put multi-file code on
-the cluster and use `cluster:`. Shipping whole folders with a run comes with the
-Rust Lux (roadmap v0.8.0).
+Since v0.8 the rest of your project goes too, as the run's
+[code snapshot](snapshots.md), and jobs start in the run's copy of it, so a script can
+import your other files by relative path. Code that only exists on the cluster still
+works with `cluster:` paths.
 
 ### Environment
 
