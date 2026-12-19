@@ -6,14 +6,22 @@ Reading files that live on the cluster (job logs, driver events).
 slurmrestd doesn't serve files, so catena reads them the way you would:
 directly when it shares the cluster's filesystem, or over ssh for a remote
 profile with `ssh_files` (or `ssh_tunnel`) set. Read-only, never writes.
+
+On a team server, each user can have their own ssh key for a cluster (made by the
+server, kept in the credential vault, its public half added by the user to their
+~/.ssh/authorized_keys). A run's files are then read with its owner's key, as the
+owner, so the cluster's own file permissions decide what can be read. Without a
+key, the server's own ssh setup is used, as on a single-user server.
 """
 from __future__ import annotations
 
+import os
 import shlex
 import subprocess
+import tempfile
 import time
 from pathlib import Path
-from typing import Iterator, List, Optional
+from typing import Dict, Iterator, List, Optional
 
 
 class FileAccessError(RuntimeError):
@@ -61,12 +69,32 @@ class LocalFiles(Files):
 
 class SshFiles(Files):
 
-    def __init__(self, target: str):
+    def __init__(self, target: str, key: Optional[str] = None, owner: Optional[str] = None):
         self.target = target
-        self.where = f'ssh {target}'
+        self.where = f'ssh {target}' + (f" with {owner}'s key" if key else '')
+        self._key = key
+        self._key_file: Optional[str] = None
+
+    def _identity(self) -> List[str]:
+        if not self._key:
+            return []
+        if self._key_file is None:
+            fd, path = tempfile.mkstemp(prefix='catena-ssh-')
+            with os.fdopen(fd, 'w') as f:           # mkstemp: readable by this user only
+                f.write(self._key if self._key.endswith('\n') else self._key + '\n')
+            self._key_file = path
+        return ['-i', self._key_file, '-o', 'IdentitiesOnly=yes']
+
+    def __del__(self):
+        if getattr(self, '_key_file', None):
+            try:
+                os.unlink(self._key_file)
+            except OSError:
+                pass
 
     def _run(self, command: str) -> subprocess.CompletedProcess:
-        cmd = ['ssh', '-o', 'BatchMode=yes'] + shlex.split(self.target) + [command]
+        cmd = (['ssh', '-o', 'BatchMode=yes'] + self._identity()
+               + shlex.split(self.target) + [command])
         try:
             return subprocess.run(cmd, capture_output=True, text=True, timeout=60)
         except FileNotFoundError:
@@ -107,9 +135,121 @@ class NoFiles(Files):
         self._refuse(folder)
 
 
-def files_for(profile_name: str, profile, remote: bool) -> Files:
-    """How to read cluster files for a run made with this profile."""
+def files_for(profile_name: str, profile, remote: bool, owner: Optional[str] = None) -> Files:
+    """How to read cluster files for a run made with this profile, by `owner`."""
     if not remote:
         return LocalFiles()
     target = getattr(profile, 'ssh_files', None) or getattr(profile, 'ssh_tunnel', None)
-    return SshFiles(target) if target else NoFiles(profile_name)
+    key = user_key(owner, profile_name) if owner else None
+    if key:
+        target = _owner_target(profile_name, owner) or target
+    if not target:
+        return NoFiles(profile_name)
+    return SshFiles(_expand_user(target, owner), key=key, owner=owner)
+
+
+# ---------- each user's own ssh key (team servers) ----------
+
+def _vault_name(cluster: str) -> str:
+    return f"{cluster}#ssh"
+
+
+def user_key(owner: str, cluster: str) -> Optional[str]:
+    """`owner`'s private key for reading files on `cluster`, if they have one."""
+    from ..identity import Principal, vault
+    v = vault()
+    if v is None:
+        return None
+    try:
+        return v.get_token(Principal(owner), _vault_name(cluster))
+    except Exception:
+        return None
+
+
+def _owner_target(cluster: str, owner: str) -> Optional[str]:
+    """The owner's own ssh_files for a shared profile (CATENA_CLUSTERS=store)."""
+    from ..clusters import in_store, stored_config
+    if not in_store():
+        return None
+    mine = stored_config(owner=owner)['clusters'].get(cluster) or {}
+    return mine.get('ssh_files') or mine.get('ssh_tunnel')
+
+
+def _expand_user(target: str, owner: Optional[str]) -> str:
+    """`{user}` in ssh_files (`{user}@login`) is the run owner's cluster account."""
+    if '{user}' not in target:
+        return target
+    from ..identity import current, expand_user
+    p = current()
+    if owner and (p is None or p.name != owner):
+        return target.replace('{user}', owner)
+    return expand_user(target)
+
+
+def new_key(comment: str) -> Dict[str, str]:
+    """A new ed25519 key pair: {'private': OpenSSH private key, 'public': one line}.
+    With the `cryptography` package (catena Enterprise has it), else `ssh-keygen`."""
+    try:
+        from cryptography.hazmat.primitives import serialization as s
+        from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+    except ImportError:
+        return _keygen(comment)
+    key = Ed25519PrivateKey.generate()
+    private = key.private_bytes(s.Encoding.PEM, s.PrivateFormat.OpenSSH,
+                                s.NoEncryption()).decode()
+    public = key.public_key().public_bytes(s.Encoding.OpenSSH, s.PublicFormat.OpenSSH).decode()
+    return {'private': private, 'public': f"{public} {comment}"}
+
+
+def _keygen(comment: str) -> Dict[str, str]:
+    with tempfile.TemporaryDirectory(prefix='catena-keygen-') as d:
+        path = os.path.join(d, 'key')
+        try:
+            subprocess.run(['ssh-keygen', '-q', '-t', 'ed25519', '-N', '', '-C', comment,
+                            '-f', path], check=True, capture_output=True, timeout=30)
+        except FileNotFoundError:
+            raise FileAccessError("no `ssh-keygen` command on the server") from None
+        except subprocess.CalledProcessError as e:
+            raise FileAccessError(f"ssh-keygen failed: {e.stderr.decode().strip()}") from None
+        with open(path) as f:
+            private = f.read()
+        with open(path + '.pub') as f:
+            public = f.read().strip()
+    return {'private': private, 'public': public}
+
+
+def public_key(private: str) -> str:
+    """The public half of a stored private key."""
+    try:
+        from cryptography.hazmat.primitives import serialization as s
+    except ImportError:
+        pass
+    else:
+        key = s.load_ssh_private_key(private.encode(), password=None)
+        return key.public_key().public_bytes(s.Encoding.OpenSSH, s.PublicFormat.OpenSSH).decode()
+    with tempfile.NamedTemporaryFile('w', prefix='catena-key-', delete=False) as f:
+        f.write(private)
+        path = f.name
+    try:
+        out = subprocess.run(['ssh-keygen', '-y', '-f', path], capture_output=True,
+                             text=True, timeout=30)
+        return out.stdout.strip()
+    finally:
+        os.unlink(path)
+
+
+def make_user_key(owner: str, cluster: str) -> str:
+    """Make (or replace) `owner`'s key for `cluster`; returns the public key line."""
+    from ..identity import Principal, vault
+    v = vault()
+    if v is None:
+        raise FileAccessError('this server has no credential vault')
+    pair = new_key(f"catena:{owner}@{cluster}")
+    v.set_token(Principal(owner), _vault_name(cluster), pair['private'])
+    return pair['public']
+
+
+def delete_user_key(owner: str, cluster: str) -> bool:
+    from ..identity import Principal, vault
+    v = vault()
+    return bool(v and v.delete_token(Principal(owner), _vault_name(cluster)))

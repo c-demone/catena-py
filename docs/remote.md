@@ -151,6 +151,26 @@ Rust Lux (roadmap v0.8.0).
 - Keep `~/.bash_profile` quiet and non-interactive: it now runs at the start of
   every job.
 
+### Logs on a team server: your own ssh key
+
+A team server reads logs over ssh too. With the profile's `ssh_files` alone it connects
+with the server's own key and account. To have it read your runs' files **as you**, so
+the cluster's file permissions apply, give it a key of your own:
+
+1. Make one: `POST /api/v1/me/ssh-keys/<cluster>` (catena-app: your account page). The
+   server keeps the private half in its credential vault and shows you the public half.
+2. Add the line it returns to `~/.ssh/authorized_keys` on the cluster's login node. It
+   starts with `restrict`, so the key can't forward ports or open a terminal; catena
+   only runs `cat` and `ls` with it.
+3. If your login differs from the profile's, set your own `ssh_files`, e.g.
+   `{user}@login.hpc.example` (`PUT /api/v1/me/clusters/<cluster>`, see
+   [Clusters](clusters.md#on-a-team-server-profiles-in-the-run-store)). `{user}` is your
+   cluster account.
+
+From then on your runs' logs and events are read with your key, whoever opens them.
+`DELETE /api/v1/me/ssh-keys/<cluster>` removes it; `POST` again replaces it. Making and
+removing keys is recorded in the [audit log](audit.md).
+
 ## Troubleshooting
 
 | Symptom | Cause / fix |

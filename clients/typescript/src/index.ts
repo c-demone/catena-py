@@ -240,6 +240,14 @@ export interface AuditEntry {
   source: string | null;
 }
 
+/** Your ssh key for reading your logs on a cluster (team servers). */
+export interface SshKeyInfo {
+  cluster: string;
+  public_key: string | null;
+  /** The line to add to ~/.ssh/authorized_keys on the cluster. */
+  authorized_keys: string | null;
+}
+
 /** What a user may set for themselves on a shared cluster profile (team servers). */
 export interface MyClusterSettings {
   work_dir?: string;
@@ -363,6 +371,17 @@ export class Catena {
   }
   deleteCredential(cluster: string) {
     return this.req<void>("DELETE", `/me/credentials/${encodeURIComponent(cluster)}`);
+  }
+  /** Your ssh key for a cluster: its public half, or null. */
+  mySshKey(cluster: string) {
+    return this.req<SshKeyInfo>("GET", `/me/ssh-keys/${encodeURIComponent(cluster)}`);
+  }
+  /** Make (or replace) your ssh key for a cluster. */
+  makeSshKey(cluster: string) {
+    return this.req<SshKeyInfo>("POST", `/me/ssh-keys/${encodeURIComponent(cluster)}`);
+  }
+  deleteSshKey(cluster: string) {
+    return this.req<void>("DELETE", `/me/ssh-keys/${encodeURIComponent(cluster)}`);
   }
   /** Your own values for a shared cluster profile (team servers). */
   myCluster(name: string) {
