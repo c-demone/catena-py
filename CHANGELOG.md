@@ -14,6 +14,8 @@
 
 - Your own ssh key on a team server: `POST /me/ssh-keys/{cluster}` makes an ed25519 key, keeps the private half in the credential vault and returns an `authorized_keys` line (with `restrict`). Runs' logs and events are then read over ssh with their owner's key and the owner's own `ssh_files` (`{user}@login` works), so the cluster's permissions apply ([Remote execution](https://c-demone.github.io/catena-py/remote/#logs-on-a-team-server-your-own-ssh-key))
 
+- `catena mcp`: catena as read-only tools for AI assistants over the Model Context Protocol (stdio): runs, jobs, logs, events, resource samples, outputs, clusters, and checking or planning a manifest. Uses this machine's catena, or a server's API with `--server` and a token, as that user with their roles. `pip install 'catena[mcp]'` ([AI assistants](https://c-demone.github.io/catena-py/mcp/))
+
 ### Changed
 - Remote runs: the project's files now reach the cluster with the run's code snapshot, and jobs start in the run's own copy of it (`<lux_root>/<run>/_catena/code`) instead of `work_dir`, so scripts can use the project's other files by relative path. Jobs that set `current_directory` keep it
 
