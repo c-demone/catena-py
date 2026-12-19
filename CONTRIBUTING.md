@@ -14,7 +14,8 @@ Thanks for helping. Bug reports, ideas and pull requests are all welcome.
 
 1. Branch from `main`.
 2. Add or update tests; `pytest -q` must pass. For changes to job submission,
-   run the example on the test cluster (`dev/slurm`).
+   run the example on the test cluster (`dev/slurm`). To try a release by hand on a Mac
+   (cluster, app, team server), follow docs/development/test-environment.md.
 3. Update the docs and `CHANGELOG.md` when behaviour changes.
 4. Start new source files with the SPDX header for the part they belong to
    (see [LICENSING.md](LICENSING.md)):

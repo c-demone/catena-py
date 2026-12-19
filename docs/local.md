@@ -61,8 +61,10 @@ $ catena run pipeline.yml --cluster local --only stats --from-run latest
 
 The earlier run's outputs must be readable from this machine. That's the case for
 a local run, or for a cluster run whose Lux root is mounted here. Outputs of a
-remote cluster run stay on the cluster, and catena says so. Fetching a sample of
-them to your machine is planned for v0.8.
+remote cluster run stay on the cluster, and catena says so. Since v0.8 you can
+preview the first rows of a remote table output over ssh (`GET
+/runs/{id}/outputs/{job}/{output}/preview`); using such a sample as a local run's input
+comes with v0.9.
 
 ## A local profile of your own
 

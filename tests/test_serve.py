@@ -245,3 +245,37 @@ def test_run_with_a_partition_override(api, fake_cluster, tmp_path):
     assert r.status_code == 201, r.text
     parts = {b['job']['name']: b['job'].get('partition') for b in fake_cluster.requests}
     assert parts == {'clean': 'big', 'report': 'gpu'}
+
+
+def test_preview_of_a_remote_run_copies_a_sample(api, fake_cluster, tmp_path, monkeypatch):
+    pytest.importorskip('pyarrow')
+    import shutil
+    from catena.lib import files
+    from catena.store import open_store
+    submitted(api, fake_cluster, tmp_path, 's9')
+    api.get('/api/v1/runs/s9')
+    store = open_store()
+    rec = store.get_run('s9')
+    store.add_run({**rec, 'remote': True})
+    fetched = []
+
+    class OverSsh(files.LocalFiles):              # the cluster's files, as ssh would see them
+        def fetch(self, path, dest, max_bytes):
+            fetched.append(path)
+            shutil.copy(path, dest)
+            return len(open(path, 'rb').read())
+
+    monkeypatch.setattr(files, 'files_for', lambda *a, **k: OverSsh())
+    p = api.get('/api/v1/runs/s9/outputs/clean/rates/preview?rows=3').json()
+    assert len(p['rows']) == 3 and p['total_rows'] == 10 and p['sampled_files'] == 1
+    assert len(fetched) == 1 and fetched[0].endswith('.parquet')
+
+    monkeypatch.setenv('CATENA_SAMPLE_MAX_MB', '0')
+
+    class TooBig(OverSsh):
+        def fetch(self, path, dest, max_bytes):
+            raise files.FileAccessError(f'{path} is 9 MB, over the 0 MB fetch limit')
+
+    monkeypatch.setattr(files, 'files_for', lambda *a, **k: TooBig())
+    r = api.get('/api/v1/runs/s9/outputs/clean/rates/preview?rows=3')
+    assert r.status_code == 409 and 'fetch limit' in r.text

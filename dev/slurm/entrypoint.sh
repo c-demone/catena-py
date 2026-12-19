@@ -52,6 +52,14 @@ id "$USER_NAME" >/dev/null 2>&1 || useradd --create-home --uid 1000 --shell /bin
 USER_HOME="$(getent passwd "$USER_NAME" | cut -d: -f6)"
 chown "$USER_NAME:$USER_NAME" "$USER_HOME"
 runuser -u "$USER_NAME" -- mkdir -p "$USER_HOME/catena"
+# people for a team server to run jobs as (catena-enterprise's Compose has the same
+# users in Keycloak); each gets ~/catena, the dev profile's work_dir
+TEAM_USERS="${TEAM_USERS-alice bob}"
+for u in $TEAM_USERS; do
+  id "$u" >/dev/null 2>&1 || useradd --create-home --shell /bin/bash "$u"
+  runuser -u "$u" -- mkdir -p "/home/$u/catena" "/home/$u/.ssh"
+  chmod 700 "/home/$u/.ssh"
+done
 
 # --- keys ---------------------------------------------------------------------
 mkdir -p /etc/slurm /var/spool/slurmctld /var/spool/slurmd /var/log/slurm /run/munge
@@ -105,6 +113,7 @@ if [ "$ACCOUNTING" = "1" ]; then
   sacctmgr -i add cluster catena-dev >/dev/null 2>&1 || true
   sacctmgr -i add account default Cluster=catena-dev >/dev/null 2>&1 || true
   sacctmgr -i add user "$USER_NAME" Account=default >/dev/null 2>&1 || true
+  for u in $TEAM_USERS; do sacctmgr -i add user "$u" Account=default >/dev/null 2>&1 || true; done
   sacctmgr -i add user root Account=default >/dev/null 2>&1 || true
 fi
 log "starting slurmctld"
@@ -124,6 +133,26 @@ sinfo
 # install catena from the mounted repository (compose sets CATENA_SETUP=1)
 if [ "${CATENA_SETUP:-0}" = "1" ] && [ -f /data/pyproject.toml ]; then
   "$HERE/setup-catena.sh" /data || log "catena install failed: run $HERE/setup-catena.sh /data to retry"
+fi
+
+# ssh for reading files from the host (ssh_files: catena@127.0.0.1 -p 2222): keys only.
+# Public keys in dev/slurm/ssh/*.pub are added for the catena user at every start.
+if [ "${SSH_SERVER:-1}" = "1" ] && [ -x /usr/sbin/sshd ]; then
+  mkdir -p /run/sshd "/home/${USER_NAME}/.ssh"
+  ssh-keygen -A >/dev/null 2>&1
+  cat > /etc/ssh/sshd_config.d/catena.conf <<'SSHD'
+PasswordAuthentication no
+KbdInteractiveAuthentication no
+PermitRootLogin no
+SSHD
+  touch "/home/${USER_NAME}/.ssh/authorized_keys"
+  for key in /data/dev/slurm/ssh/*.pub; do   # the repository mount
+    [ -f "$key" ] && ! grep -qF "$(cat "$key")" "/home/${USER_NAME}/.ssh/authorized_keys" \
+      && cat "$key" >> "/home/${USER_NAME}/.ssh/authorized_keys"
+  done
+  chown -R "${USER_NAME}:${USER_NAME}" "/home/${USER_NAME}/.ssh"
+  chmod 700 "/home/${USER_NAME}/.ssh" && chmod 600 "/home/${USER_NAME}/.ssh/authorized_keys"
+  /usr/sbin/sshd && log "sshd on port 22 (host: 127.0.0.1:2222), keys from dev/slurm/ssh/*.pub"
 fi
 
 log "ready: jobs run as '${USER_NAME}'; token with: scontrol token username=${USER_NAME}"

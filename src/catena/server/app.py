@@ -188,6 +188,27 @@ def _dag(run: Run) -> Dict[str, Any]:
     return {'nodes': nodes, 'edges': edges}
 
 
+def _table_preview(source, meta: Dict[str, Any], rows: int) -> Dict[str, Any]:
+    import pyarrow.dataset as ds
+    data = ds.dataset(source, format=meta.get('format', 'parquet'),
+                      exclude_invalid_files=isinstance(source, str))
+    table = data.head(rows)
+    return {'kind': 'table', 'schema': [{'name': f.name, 'type': str(f.type)}
+                                        for f in table.schema],
+            'rows': table.to_pylist(), 'total_rows': meta.get('rows')}
+
+
+def _rows_in(path: str, meta: Dict[str, Any]) -> int:
+    try:
+        if meta.get('format', 'parquet') == 'parquet':
+            import pyarrow.parquet as pq
+            return pq.ParquetFile(path).metadata.num_rows
+        import pyarrow.dataset as ds
+        return ds.dataset(path, format=meta.get('format')).count_rows()
+    except Exception:
+        return 0
+
+
 def _summary(run: Run) -> Dict[str, Any]:
     r = dict(run.record)
     r.pop('jobs', None)
@@ -818,23 +839,53 @@ def create_app(token: Optional[str] = None, poll: float = 5.0,
     @app.get(f'{API}/runs/{{run_id}}/outputs/{{job}}/{{output}}/preview', tags=['monitor'],
              dependencies=secured)
     def preview(run_id: str, job: str, output: str, rows: int = Query(20, le=1000)):
-        """First rows of a table output (runs whose data is on this machine's filesystem)."""
+        """First rows of a table output. For a remote run the first data files are
+        copied over ssh (`ssh_files`, or your own key), up to $CATENA_SAMPLE_MAX_MB
+        (default 64) in all."""
         run = _run(run_id)
         if run.record.get('remote'):
-            raise HTTPException(409, "previews of remote runs come with the Rust Lux (v0.8.0)")
+            return _remote_preview(run, job, output, rows)
         path = Path(run.record['lux_root']) / run.run_id / job / output
         if not (path / '_lux.json').is_file():
             raise HTTPException(404, f"{job}.{output} isn't sealed yet")
         meta = json.loads((path / '_lux.json').read_text())
         if meta.get('kind') != 'table':
             return {'kind': meta.get('kind'), 'files': meta.get('files'), 'rows': None}
-        import pyarrow.dataset as ds
-        data = ds.dataset(str(path), format=meta.get('format', 'parquet'),
-                          exclude_invalid_files=True)
-        table = data.head(rows)
-        return {'kind': 'table', 'schema': [{'name': f.name, 'type': str(f.type)}
-                                            for f in table.schema],
-                'rows': table.to_pylist(), 'total_rows': meta.get('rows')}
+        return _table_preview(str(path), meta, rows)
+
+    def _remote_preview(run, job: str, output: str, rows: int):
+        import os
+        import tempfile
+        from ..lib.files import FileAccessError
+        root = f"{run.record['lux_root'].rstrip('/')}/{run.run_id}/{job}/{output}"
+        try:
+            text = run.files.read(f'{root}/_lux.json')
+        except FileAccessError as e:
+            raise HTTPException(409, str(e))
+        if not text:
+            raise HTTPException(404, f"{job}.{output} isn't sealed yet")
+        meta = json.loads(text)
+        if meta.get('kind') != 'table':
+            return {'kind': meta.get('kind'), 'files': meta.get('files'), 'rows': None}
+        budget = int(float(os.environ.get('CATENA_SAMPLE_MAX_MB', '64')) * 1024 * 1024)
+        with tempfile.TemporaryDirectory(prefix='catena-sample-') as d:
+            got, fetched = 0, []
+            for i, f in enumerate(meta.get('files') or []):
+                name = f['path'] if isinstance(f, dict) else str(f)
+                dest = os.path.join(d, f"{i:05d}-{os.path.basename(name)}")
+                try:
+                    budget -= run.files.fetch(f'{root}/{name}', dest, budget)
+                except FileAccessError as e:
+                    if not fetched:
+                        raise HTTPException(409, str(e))
+                    break                                    # enough for a sample
+                fetched.append(dest)
+                got += _rows_in(dest, meta)
+                if got >= rows:
+                    break
+            if not fetched:
+                return {'kind': 'table', 'schema': [], 'rows': [], 'total_rows': meta.get('rows')}
+            return {**_table_preview(fetched, meta, rows), 'sampled_files': len(fetched)}
 
     # ---- live updates ----
 

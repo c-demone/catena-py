@@ -65,6 +65,7 @@ of catena versions:
 | catena-app | Bundles catena | Works with servers running |
 | --- | --- | --- |
 | 0.1.0 | 0.7.1 | 0.6.2 up to 0.8 |
+| 0.2.0 | 0.7.2 | 0.6.2 up to 0.8 |
 
 catena's patch releases (0.6.x) only add to the API, so an older app keeps working with a
 newer server in the same minor version; breaking changes wait for the next minor version,

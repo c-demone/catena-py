@@ -116,6 +116,7 @@ nav:
       - Setup & Layout: 'development/index.md'
       - Testing: 'development/testing.md'
       - Test cluster: 'development/test-cluster.md'
+      - Test environment (macOS): 'development/test-environment.md'
       - Documentation: 'development/docs.md'
       - Releasing: 'development/releasing.md'
     - Releases:
@@ -123,6 +124,7 @@ nav:
       - Changelog: 'changelog.md'
       - License: 'license.md'
       - Change Record v0.7.1: 'changes/v0.7.1.md'
+      - Change Record v0.8.0: 'changes/v0.8.0.md'
       - Change Record v0.7.2: 'changes/v0.7.2.md'
       - Change Record v0.7.0: 'changes/v0.7.0.md'
       - Change Record v0.6.2: 'changes/v0.6.2.md'

@@ -7,7 +7,7 @@ run fail?" and it reads the run, finds the job that failed first, and reads that
 error log and events.
 
 ```console
-$ pip install 'catena[mcp]'
+$ pip install "catena[mcp] @ git+https://github.com/c-demone/catena-py@v0.8.0"
 ```
 
 ## Tools

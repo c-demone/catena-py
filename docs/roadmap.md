@@ -1,9 +1,9 @@
 # catena — Roadmap
 
-> **Current status:** v0.7.2 released: fixes found building catena-app
-> **Next up:** v0.8.0 — Lux backends (with fetching a sample of cluster outputs for local runs); the hands-on checklist runs alongside and gates v1.0
+> **Current status:** v0.8.0 released: Lux backends, code snapshots, team servers with several replicas, the audit log, `catena mcp`
+> **Next up:** v0.9.0 — Insights; the hands-on checklist runs alongside and gates v1.0
 > **Goal:** v1.0.0 — a stable backend on Slurm and Kubernetes that catena-app and other tools build on
-> **Last updated:** 2026-12-17 (plan to 1.0: `catena mcp` with v0.8, v0.9 insights, v0.10 Kubernetes, v0.11 release candidate)
+> **Last updated:** 2026-12-19 (v0.8.0; Lux Fabric moves to v0.9, when the Rust Lux has a `luxdf` command)
 
 catena-py is the backend: everything the UI shows comes from here. A rule that runs
 through every release below: **all state, events, logs, metrics and data about a run
@@ -32,7 +32,7 @@ The UI (`catena-app`) and Lux (Rust) are separate projects with their own roadma
 | **v0.7.0** | Day-to-day operations: cancel a run, retry from the failed step, run one node (or a sub-graph) with stored upstream outputs, timeouts and retries | ✅ Released |
 | **v0.7.1** | Local executor, Slurm job arrays, Apptainer containers, webhook notifications | ✅ Released |
 | **v0.7.2** | Patch: the runs list checks running runs with their cluster; every cluster setting in `GET /clusters`; TypeScript client fixes | ✅ Released |
-| **v0.8.0** | Lux backends: Lux Local built in (single site, no daemon), Lux Fabric (Rust) as an optional backend; code snapshots, output samples; `catena mcp` (catena's API as MCP tools for any agent) | Planned |
+| **v0.8.0** | Lux backends (Lux Local built in; Lux Fabric chosen per profile, refused until the Rust Lux is ready), code snapshots, samples of remote outputs; team servers: cluster profiles in the store, several replicas, the audit log, per-user ssh keys; `catena mcp` | ✅ Released |
 | **v0.9.0** | Insights: requested vs used per job, recommendations, and automatic tuning of resource requests | Planned |
 | **v0.10.0** | Kubernetes executor: the same manifest runs on Slurm or Kubernetes | Planned |
 | **v0.11.0** | Release candidate: real-cluster runs on Slurm and Kubernetes, security review, docs finalized, PyPI | Planned |
@@ -225,7 +225,7 @@ In catena-enterprise:
 - [x] TypeScript client: `RunSummary` as each endpoint sends it (`job_count` and
       `completed` in lists, `counts` per run); `followLogs` passes on the server's warnings
 
-## v0.8.0 — Lux backends
+## v0.8.0 — Lux backends ✅
 
 catena runs without the Lux data fabric. Two tiers share one contract (manifest
 `inputs`/`outputs`, the `LUX_*` variables, the Lux v1 on-disk format), so a pipeline moves
@@ -237,19 +237,27 @@ between them unchanged:
 - **Lux Fabric** (the Rust Lux, optional): multi-site and cloud bursting, the HSM-like mount,
   caching, and later Lux's compute engine (built on Sail: Spark Connect, SQL and DataFrames on the fabric).
 
-- [ ] A Lux backend interface in catena (`lux_backend: local | fabric` per cluster profile)
-- [ ] Lux Local stays in catena (Apache-2.0); the `lux` Python SDK uses the Rust core when it
-      is installed and the pure-Python code otherwise
-- [ ] Lux Fabric backend: the job driver calls the `lux` binary to seal outputs
-- [ ] Code delivery through Lux: the project folder is snapshotted into Lux per run (content-addressed) and staged before the job starts, so code no longer has to be on the cluster; each run records the code it ran
-- [ ] Fetch a sample (first rows, or a slice) of a Lux output to your machine, for the local
-      executor and previews
-- [ ] Conformance tests shared with the Lux repository: both backends pass them
-- [ ] `catena mcp`: catena's API as MCP tools (runs, events, logs, jobs, clusters,
-      manifests), acting as the signed-in user with their roles. Any MCP client can use it:
-      Claude, ChatGPT, Gemini, GitHub Copilot in VS Code or code-server. Read-only tools
-      first; changing tools (submit, retry, cancel) follow as separate tools the client
-      confirms. catena-app's assistant is built on the same tools
+- [x] A Lux backend interface in catena (`lux_backend: local | fabric` per cluster profile);
+      `fabric` is refused with a clear message until the Rust Lux ships `luxdf`
+- [x] Lux Local stays in catena (Apache-2.0), built in
+- [x] Code snapshots: the project's files are snapshotted per run (content-addressed, in
+      `<lux_root>/_code/<hash>/`, size limit configurable), and remote runs carry them to
+      the cluster and start in the run's own copy, so code no longer has to be there first;
+      each run records the code it ran ([Code snapshots](snapshots.md))
+- [x] A sample of a remote run's table output, copied over ssh for previews
+- [x] Manifests sent as text are checked in a private temporary folder; `--partition` for a run
+- [x] Team servers: cluster profiles in the run store, every replica sees the same ones,
+      users set their own `work_dir`/`ssh_files`; one webhook watcher across replicas; run and
+      log streams resume on another replica
+- [x] Audit log: who did what, `GET /audit`, `catena audit`, JSON lines for a SIEM ([Audit log](audit.md))
+- [x] Per-user ssh keys for reading logs on a team server, so the cluster's permissions apply
+- [x] `catena mcp`: catena's API as read-only MCP tools (runs, events, logs, jobs, outputs,
+      clusters, manifests), acting as the signed-in user with their roles
+      ([AI assistants](mcp.md)). Changing tools (submit, retry, cancel) follow as separate
+      tools the client confirms; catena-app's assistant is built on the same tools
+- [ ] Moved to v0.9: Lux Fabric backend (`luxdf seal`), conformance tests shared with the Lux
+      repository, and fetching a sample of a remote run's outputs as inputs for the local
+      executor
 
 ## v0.9.0 — Insights
 

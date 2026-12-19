@@ -611,7 +611,9 @@ export interface paths {
         };
         /**
          * Preview
-         * @description First rows of a table output (runs whose data is on this machine's filesystem).
+         * @description First rows of a table output. For a remote run the first data files are
+         *     copied over ssh (`ssh_files`, or your own key), up to $CATENA_SAMPLE_MAX_MB
+         *     (default 64) in all.
          */
         get: operations["preview_api_v1_runs__run_id__outputs__job___output__preview_get"];
         put?: never;

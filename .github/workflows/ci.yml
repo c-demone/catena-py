@@ -96,6 +96,10 @@ jobs:
         working-directory: dev/slurm
     steps:
       - uses: actions/checkout@v4
+      - name: An ssh key for reading the cluster's files from outside
+        run: |
+          ssh-keygen -q -t ed25519 -N '' -f ~/.ssh/catena-ci
+          cp ~/.ssh/catena-ci.pub ssh/ci.pub
       - name: Start the test cluster
         run: docker compose up -d --build
       - name: Wait until it is ready
@@ -124,12 +128,17 @@ jobs:
               api_version: '${{ matrix.api }}'
               auth: token
               work_dir: /home/catena/catena
+              ssh_files: -i ~/.ssh/catena-ci -o StrictHostKeyChecking=accept-new -p 2222 catena@127.0.0.1
           YAML
           token=$(docker compose exec -T slurm scontrol token username=catena lifespan=3600)
           export CATENA_TOKEN_DEV_REMOTE="${token#SLURM_JWT=}"
           catena check --cluster dev-remote
           catena run example/pipeline.yml --cluster dev-remote --wait --poll 2 --run-id ci-remote
           docker compose exec -T slurm cat /home/catena/catena/lux/ci-remote/report/report/report.txt
+          # logs and events of the remote run, read over ssh (ssh_files)
+          catena logs ci-remote clean | tee /tmp/clean.log
+          grep -q "wrote" /tmp/clean.log
+          catena events ci-remote | grep -qi seal
       - name: Slurm logs
         if: failure()
         run: |
