@@ -146,7 +146,7 @@ KbdInteractiveAuthentication no
 PermitRootLogin no
 SSHD
   touch "/home/${USER_NAME}/.ssh/authorized_keys"
-  for key in "$HERE"/ssh/*.pub; do
+  for key in /data/dev/slurm/ssh/*.pub; do   # the repository mount
     [ -f "$key" ] && ! grep -qF "$(cat "$key")" "/home/${USER_NAME}/.ssh/authorized_keys" \
       && cat "$key" >> "/home/${USER_NAME}/.ssh/authorized_keys"
   done
