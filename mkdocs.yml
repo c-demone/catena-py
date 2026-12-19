@@ -82,6 +82,7 @@ nav:
       - Re-running and Recovering: 'operations.md'
       - Code Snapshots: 'snapshots.md'
       - Audit Log: 'audit.md'
+      - AI Assistants (MCP): 'mcp.md'
       - Parameter Sweeps (Job Arrays): 'arrays.md'
       - Containers (Apptainer): 'containers.md'
       - Run on Your Machine: 'local.md'

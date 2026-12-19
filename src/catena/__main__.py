@@ -754,6 +754,23 @@ def cmd_audit(args) -> int:
     return 0
 
 
+def cmd_mcp(args) -> int:
+    """catena's tools for AI assistants (MCP over stdio)."""
+    try:
+        from .mcp import ApiError, main
+    except ImportError as e:
+        sys.stderr.write(f"catena mcp needs the mcp package: pip install 'catena[mcp]' ({e})\n")
+        return 2
+    try:
+        return main(args.server, args.token)
+    except ImportError as e:
+        sys.stderr.write(f"catena mcp needs the mcp package: pip install 'catena[mcp]' ({e})\n")
+        return 2
+    except ApiError as e:
+        sys.stderr.write(f"catena mcp: {e}\n")
+        return 1
+
+
 def cmd_version(args) -> int:
     console.print(f'catena [bold]{__version__}[/bold]')
     return 0
@@ -912,6 +929,12 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument('--limit', type=int, default=1000)
     p.add_argument('--json', action='store_true', help='JSON lines, oldest first (for a SIEM)')
     p.set_defaults(func=cmd_audit)
+
+    p = sub.add_parser('mcp', parents=[common],
+                       help="catena's tools for AI assistants (Model Context Protocol, stdio)")
+    p.add_argument('--server', help='a catena server (default: this machine; $CATENA_SERVER_URL)')
+    p.add_argument('--token', help='its API token or sign-in token ($CATENA_SERVER_TOKEN)')
+    p.set_defaults(func=cmd_mcp)
 
     p = sub.add_parser('version', parents=[common], help='print the catena version')
     p.set_defaults(func=cmd_version)
