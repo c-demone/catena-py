@@ -79,3 +79,13 @@ jobs:
           args=(--verify-tag --title "catena $TAG" --notes-file notes.md)
           case "$TAG" in *-*) args+=(--prerelease);; esac
           gh release create "$TAG" dist/* "${args[@]}"
+
+  # Typeset the docs and booklets as PDFs and attach them to the release just published
+  # (docs-pdf.yml; run that workflow by hand to rebuild one release's PDFs).
+  docs:
+    needs: publish
+    permissions:
+      contents: write
+    uses: ./.github/workflows/docs-pdf.yml
+    with:
+      tag: ${{ github.ref_name }}
