@@ -65,10 +65,15 @@ catena uses [semantic versioning](https://semver.org/): **major** for breaking c
 | `docs.yml` | PRs and pushes to `main` that touch the docs or code | `mkdocs build --strict`; on `main`, publishes to GitHub Pages (`gh-pages` branch) |
 | `release.yml` | a `v*` tag | runs `ci.yml`, checks the tag matches the version in `pyproject.toml` and `__init__.py`, builds the sdist and wheel, runs `sidecar.yml`, and creates the GitHub Release with everything attached, `SHA256SUMS.txt` and that version's `CHANGELOG.md` section as notes. Tags with a suffix (`v1.1.0-rc.1`) become pre-releases |
 | `sidecar.yml` | from `release.yml`; PRs that change `packaging/` | the frozen catena that catena-app bundles (`packaging/sidecar/catena.spec`, PyInstaller), built on Linux x64, macOS arm64 and x64 and Windows x64, each started and called once by `packaging/sidecar/smoke.py` |
+| `docs-pdf.yml` | from `release.yml` once the release exists; by hand; PRs that touch the docs | typesets the docs as two PDF books (*User Guide*, *Design and Development*) and every booklet in `papers/`, and attaches them to the release with `docs-SHA256SUMS.txt`. Run it by hand from Actions with a tag (and optionally a branch to build from) to rebuild and replace that release's PDFs only |
 
 So a release fails early if you forget to bump the version or write the changelog
 section. If it fails after the tag is pushed, fix it on `main`, delete the tag
 (`git push --delete origin v1.1.0 && git tag -d v1.1.0`), and tag again.
+
+To typeset the PDFs yourself: `python3 papers/build.py --version 1.1.0 --out dist` (needs
+[pandoc](https://pandoc.org/installing.html) and `pip install -r papers/requirements.txt`;
+see `papers/handbook/README.md`).
 
 The README badges show the state of `ci.yml` and `docs.yml` on `main` and the
 latest release.

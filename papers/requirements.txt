@@ -1,0 +1,4 @@
+# What papers/build.py needs, besides pandoc 3.6 or later (https://pandoc.org/installing.html)
+typst==0.13.0
+fonttools
+pyyaml
