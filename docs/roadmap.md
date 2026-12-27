@@ -276,7 +276,7 @@ since v0.4). v0.9 turns that into recommendations, and can apply them.
       and pauses `auto` for that job. Each change is a `tuned` event on the run, kept in the
       run store (the manifest stays the source of truth) and reversible
 - [ ] Insights tools in `catena mcp`
-- [ ] catena's own CI runs against Postgres too (catena-enterprise's store), so a store
+- [x] catena's own CI runs against Postgres too (catena-enterprise's store), so a store
       change can't break team servers again
 
 ## v0.10.0 — Kubernetes executor

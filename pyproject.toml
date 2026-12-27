@@ -63,6 +63,7 @@ catena = "catena.__main__:main"
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 pythonpath = ["src"]
+markers = ["sqlite_only: skipped when the tests run on Postgres ($CATENA_TEST_POSTGRES)"]
 
 [build-system]
 requires = ["poetry-core>=1.0.0"]

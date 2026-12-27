@@ -86,7 +86,19 @@ Tips:
 
 ## Continuous integration
 
-`.github/workflows/ci.yml` runs `pytest -q` on Python 3.10, 3.12, 3.13 and 3.14 for every push to `main` or a `v*` branch and for every pull request, checks the package builds, and runs the example pipeline on the [test cluster](test-cluster.md). A PR should be green before it's merged. See [Releasing](releasing.md#what-the-workflows-do) for all workflows.
+`.github/workflows/ci.yml` runs `pytest -q` on Python 3.10, 3.12, 3.13 and 3.14 for every push to `main` or a `v*` branch and for every pull request, runs it again on Postgres (the `postgres` job), checks the package builds, and runs the example pipeline on the [test cluster](test-cluster.md). A PR should be green before it's merged. See [Releasing](releasing.md#what-the-workflows-do) for all workflows.
+
+### On Postgres
+
+Team servers keep runs in Postgres through catena-enterprise's `PostgresStore`, so the `postgres` job runs the whole suite there too. With `CATENA_TEST_POSTGRES` set to a `postgresql://` URL, every test that opens the run store with `open_store()` uses that database, emptied before each test; tests that make a `RunStore(path)` themselves still test SQLite. Mark a test that only applies to SQLite with `@pytest.mark.sqlite_only`.
+
+To run it yourself, with catena-enterprise installed next to catena and a throwaway database:
+
+    $ docker run -d --rm -p 5432:5432 -e POSTGRES_USER=catena -e POSTGRES_PASSWORD=catena postgres:16-alpine
+    $ pip install ../catena-enterprise
+    $ CATENA_TEST_POSTGRES=postgresql://catena:catena@127.0.0.1:5432/catena pytest -q
+
+catena-enterprise is private, so the job checks it out with `CATENA_ENTERPRISE_TOKEN`, a read-only fine-grained token in the repository's Actions secrets. Where that secret isn't available, as on a pull request from a fork, the job skips with a notice. Read rows by column name in store code (`row['name']`, `dict(row)`): Postgres rows are dicts, and a positional `row[0]` passes on SQLite only.
 
 ## Testing against a real cluster
 

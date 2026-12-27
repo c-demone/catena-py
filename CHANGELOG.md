@@ -1,5 +1,15 @@
 # Changelog
 
+## Unreleased
+
+### Fixed
+- Team servers on Postgres: cluster profiles in the run store, users' own cluster settings and the `meta` table read rows by position, which Postgres rows don't allow, so `CATENA_CLUSTERS=store` failed there. They read by column name now
+- Team servers on Postgres: `GET /audit` and `catena audit` returned the column names in place of each entry's values
+- The tables added in 0.8 (`audit`, `leases`, `clusters`, `cluster_overrides`) kept times as `REAL`, a 4-byte float on Postgres, which rounds a time to about two minutes: audit entries lost their order and leases could look expired. They're `DOUBLE PRECISION` now (catena-enterprise widens existing columns)
+
+### Changed
+- CI runs the test suite on Postgres too, with catena-enterprise's store, so a store change can't break team servers ([Testing: on Postgres](https://c-demone.github.io/catena-py/development/testing/#on-postgres))
+
 ## 0.8.0 – 2026-12-19
 
 ### Added
