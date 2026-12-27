@@ -1,0 +1,36 @@
+# The documentation books that papers/handbook/build.py typesets from docs/.
+# Each [[book]] takes whole sections of the MkDocs nav (mkdocs.yml), in nav order.
+
+[site]
+name = "catena"
+short = "catena"                    # PDF names start with this
+repo = "c-demone/catena-py"
+mkdocs = "mkdocs.yml"
+online = "c-demone.github.io/catena-py"
+author = "Chris Demone"
+logo = "docs/img/catena-logo-dark.svg"   # drawn on the dark cover
+fonts = ["papers/handbook/fonts"]        # Inter and JetBrains Mono (OFL)
+
+# The Catena Design System (light theme), as in the enterprise Administrator's Guide.
+[brand]
+text-font = "Inter"
+code-font = "JetBrains Mono"
+ink = "#0f1622"          # cover, part pages, code blocks, headings
+text = "#0f1622"         # body text
+accent = "#18c3ef"       # cyan: rules and marks on the dark pages
+accent-text = "#0a7396"  # teal: links and labels on white
+muted = "#4e5d6e"
+border = "#d0d8e4"
+wash = "#f2f4f7"
+
+[[book]]
+slug = "user-guide"
+title = "User Guide"
+subtitle = "Running Slurm jobs and pipelines with catena: the guide, worked examples and the reference."
+sections = ["Home", "How It Fits Together", "Guide", "Examples", "Reference"]
+
+[[book]]
+slug = "developer-guide"
+title = "Design and Development"
+subtitle = "How catena is built: architecture, catena-app's design and roadmap, development, releases and change records."
+sections = ["How It Fits Together", "catena-app", "Development", "Releases"]

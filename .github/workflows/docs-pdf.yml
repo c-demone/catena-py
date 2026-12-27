@@ -1,0 +1,147 @@
+name: Typeset docs
+
+# Typesets every document in the repository as PDF (the Markdown docs as books, plus each
+# booklet in papers/) with papers/build.py, and attaches the PDFs to a GitHub release.
+#
+#   - The release workflow calls this once the release is published.
+#   - A release made by hand on GitHub triggers it too.
+#   - Run it yourself (Actions > Typeset docs > Run workflow) to rebuild one release's
+#     PDFs: give the tag, and optionally a branch to build from (for example main, to put
+#     corrected docs on an older release). It replaces only that release's PDFs.
+#   - On a pull request that touches the docs it builds the PDFs as a check, and keeps
+#     them as a workflow artifact for a week, without touching any release.
+
+on:
+  workflow_call:
+    inputs:
+      tag:
+        description: Release tag to attach the PDFs to
+        required: true
+        type: string
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Release whose PDFs to rebuild and replace (e.g. v0.8.0)
+        required: true
+        type: string
+      ref:
+        description: Build from this branch or commit instead (blank = the tag itself)
+        required: false
+        type: string
+        default: ""
+  release:
+    types: [published]
+  pull_request:
+    paths: ["docs/**", "papers/**", "mkdocs.yml", "README.md", "CHANGELOG.md", ".github/workflows/docs-pdf.yml"]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: docs-pdf-${{ inputs.tag || github.event.release.tag_name || github.ref }}
+  cancel-in-progress: false
+
+env:
+  # pandoc reads the Markdown; pinned, and checked against the release's checksum
+  PANDOC_VERSION: "3.6.4"
+  PANDOC_SHA256: "68e5516a5464b12354146e9e23bc41a4c05f302f4ba5def9bdc49f1e2db0d1e0"
+
+jobs:
+  typeset:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write   # to attach the PDFs to the release
+    steps:
+      - name: Work out the release and the source to build
+        id: pick
+        env:
+          TAG: ${{ inputs.tag || github.event.release.tag_name || '' }}
+          REF: ${{ inputs.ref || inputs.tag || github.event.release.tag_name || github.sha }}
+        run: |
+          set -euo pipefail
+          for v in "$TAG" "$REF"; do
+            if [[ -n "$v" && ! "$v" =~ ^[A-Za-z0-9._/+-]+$ ]]; then
+              echo "::error::not a tag or branch name: $v"; exit 1
+            fi
+          done
+          version="${TAG#v}"
+          {
+            echo "tag=$TAG"
+            echo "ref=$REF"
+            echo "version=${version:-dev}"
+          } >> "$GITHUB_OUTPUT"
+          echo "Release: ${TAG:-none (check build only)} · source: $REF"
+
+      - name: Check the release exists
+        if: steps.pick.outputs.tag != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ steps.pick.outputs.tag }}
+        run: gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json tagName --jq .tagName
+
+      - name: Check out the source
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ steps.pick.outputs.ref }}
+
+      # Releases made before the PDF tooling existed don't have papers/build.py; those
+      # are typeset with the tooling from this workflow's own commit.
+      - name: Check out the typesetting tools
+        uses: actions/checkout@v4
+        with:
+          path: .docs-tools
+      - name: Use these tools where the source has none
+        run: |
+          set -euo pipefail
+          mkdir -p papers
+          for item in build.py requirements.txt handbook; do
+            if [ ! -e "papers/$item" ] && [ -e ".docs-tools/papers/$item" ]; then
+              echo "using this commit's papers/$item"
+              cp -R ".docs-tools/papers/$item" "papers/$item"
+            fi
+          done
+          rm -rf .docs-tools
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install pandoc and Typst
+        run: |
+          set -euo pipefail
+          curl -fsSL -o /tmp/pandoc.deb \
+            "https://github.com/jgm/pandoc/releases/download/${PANDOC_VERSION}/pandoc-${PANDOC_VERSION}-1-amd64.deb"
+          echo "${PANDOC_SHA256}  /tmp/pandoc.deb" | sha256sum -c -
+          sudo dpkg -i /tmp/pandoc.deb
+          pip install -r papers/requirements.txt
+
+      - name: Typeset
+        env:
+          VERSION: ${{ steps.pick.outputs.version }}
+          REF: ${{ steps.pick.outputs.ref }}
+        run: |
+          set -euo pipefail
+          python3 papers/build.py --version "$VERSION" --ref "$REF" --out dist
+          cd dist && sha256sum ./*.pdf | sed 's| \./| |' > docs-SHA256SUMS.txt && cat docs-SHA256SUMS.txt
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: docs-pdf-${{ steps.pick.outputs.version }}
+          path: dist/
+          retention-days: 7
+
+      - name: Attach to the release (replacing its earlier PDFs)
+        if: steps.pick.outputs.tag != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ steps.pick.outputs.tag }}
+        run: |
+          set -euo pipefail
+          # only the PDFs and their checksum file; installers and other assets stay
+          gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json assets \
+            --jq '.assets[].name | select(endswith(".pdf") or . == "docs-SHA256SUMS.txt")' |
+          while read -r name; do
+            echo "removing $name"
+            gh release delete-asset "$TAG" "$name" --repo "$GITHUB_REPOSITORY" --yes
+          done
+          gh release upload "$TAG" dist/*.pdf dist/docs-SHA256SUMS.txt --repo "$GITHUB_REPOSITORY"
