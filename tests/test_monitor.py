@@ -85,6 +85,7 @@ def test_store_events_and_states(tmp_path):
     assert store.find_run('latest') == 'r' and store.find_run('nope') is None
 
 
+@pytest.mark.sqlite_only            # the v0.1-v0.3 JSON records only go to a SQLite store
 def test_old_json_records_are_imported_once(tmp_path, monkeypatch):
     home = tmp_path / 'home'
     (home / 'runs').mkdir(parents=True)

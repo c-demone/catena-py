@@ -1,7 +1,8 @@
 name: ci
 
-# Unit tests on every push and PR, a package build check, and an end-to-end run
-# on the real Slurm test cluster in dev/slurm. release.yml reuses this workflow.
+# Unit tests on every push and PR (on SQLite, and on Postgres with catena-enterprise's
+# store), a package build check, and an end-to-end run on the real Slurm test cluster
+# in dev/slurm. release.yml reuses this workflow.
 on:
   push:
     branches: [main, "v*"]
@@ -34,6 +35,56 @@ jobs:
           python -m pip install --upgrade pip
           pip install -e ".[all]" pytest pandas httpx
       - name: Test
+        run: pytest -q
+
+  # The same tests on Postgres, the run store of team servers (catena-enterprise's
+  # PostgresStore from its main branch), so a store change can't break them.
+  # catena-enterprise is private: this job reads it with CATENA_ENTERPRISE_TOKEN, a
+  # read-only token kept in this repository's Actions secrets, and skips with a notice
+  # where the secret isn't available (for example a pull request from a fork).
+  postgres:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: catena
+          POSTGRES_PASSWORD: catena
+          POSTGRES_DB: catena
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U catena" --health-interval 5s --health-retries 20
+    env:
+      HAS_TOKEN: ${{ secrets.CATENA_ENTERPRISE_TOKEN != '' }}
+    steps:
+      - name: Without the catena-enterprise token, skip
+        if: env.HAS_TOKEN != 'true'
+        run: echo "::notice::CATENA_ENTERPRISE_TOKEN isn't available here, so the tests didn't run on Postgres"
+      - uses: actions/checkout@v4
+        if: env.HAS_TOKEN == 'true'
+      - name: Check out catena-enterprise
+        if: env.HAS_TOKEN == 'true'
+        uses: actions/checkout@v4
+        with:
+          repository: c-demone/catena-enterprise
+          token: ${{ secrets.CATENA_ENTERPRISE_TOKEN }}
+          path: .enterprise
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        if: env.HAS_TOKEN == 'true'
+        with:
+          python-version: "3.12"
+          cache: pip
+      - name: Install catena and catena-enterprise
+        if: env.HAS_TOKEN == 'true'
+        run: |
+          python -m pip install --upgrade pip
+          pip install -e ".[all]" pytest pandas httpx
+          pip install ./.enterprise
+      - name: Test on Postgres
+        if: env.HAS_TOKEN == 'true'
+        env:
+          CATENA_TEST_POSTGRES: postgresql://catena:catena@127.0.0.1:5432/catena
         run: pytest -q
 
   package:

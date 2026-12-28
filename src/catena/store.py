@@ -88,17 +88,18 @@ CREATE TABLE IF NOT EXISTS sessions (
 """
 
 # tables added since 0.7, in SQL every store runs as written (SQLite and Postgres),
-# so a store that brings its own SCHEMA gets them too
+# so a store that brings its own SCHEMA gets them too. Times are DOUBLE PRECISION, not
+# REAL: on Postgres REAL is a 4-byte float, which rounds a Unix time to about 2 minutes
 ADDED_TABLES = """
 CREATE TABLE IF NOT EXISTS clusters (
     name        TEXT PRIMARY KEY,
     fields      TEXT NOT NULL,
-    updated     REAL,
+    updated     DOUBLE PRECISION,
     updated_by  TEXT
 );
 CREATE TABLE IF NOT EXISTS audit (
     id       TEXT PRIMARY KEY,
-    ts       REAL NOT NULL,
+    ts       DOUBLE PRECISION NOT NULL,
     actor    TEXT,
     action   TEXT NOT NULL,
     target   TEXT,
@@ -110,13 +111,13 @@ CREATE INDEX IF NOT EXISTS audit_ts ON audit (ts);
 CREATE TABLE IF NOT EXISTS leases (
     name     TEXT PRIMARY KEY,
     holder   TEXT NOT NULL,
-    expires  REAL NOT NULL
+    expires  DOUBLE PRECISION NOT NULL
 );
 CREATE TABLE IF NOT EXISTS cluster_overrides (
     name        TEXT,
     owner       TEXT,
     fields      TEXT NOT NULL,
-    updated     REAL,
+    updated     DOUBLE PRECISION,
     PRIMARY KEY (name, owner)
 );
 """
@@ -163,7 +164,10 @@ def _load(value):
 
 class RunStore:
     """The run store on SQLite. A store for another database overrides `connect()`,
-    `SCHEMA` and `PARAM` (its DB-API parameter marker); the SQL is otherwise shared."""
+    `SCHEMA` and `PARAM` (its DB-API parameter marker); the SQL is otherwise shared.
+
+    Read result rows by column name (`row['name']`, `dict(row)`), never by position:
+    Postgres rows are dicts. CI runs the tests on Postgres too ($CATENA_TEST_POSTGRES)."""
 
     SCHEMA = SCHEMA
     PARAM = '?'
@@ -395,8 +399,7 @@ class RunStore:
                + " ORDER BY ts DESC LIMIT ?")
         out = []
         for r in self._q(sql, (*args, int(limit))):
-            row = dict(zip(('id', 'ts', 'actor', 'action', 'target', 'outcome', 'detail',
-                            'source'), tuple(r)))
+            row = dict(r)
             row['detail'] = _load(row['detail']) or {}
             out.append(row)
         return out
@@ -433,7 +436,7 @@ class RunStore:
     @_locked
     def cluster_rows(self) -> Dict[str, Dict[str, Any]]:
         """Every stored cluster profile: name -> fields as saved."""
-        return {r[0]: _load(r[1]) for r in
+        return {r['name']: _load(r['fields']) for r in
                 self._q("SELECT name, fields FROM clusters ORDER BY name")}
 
     @_locked
@@ -462,7 +465,7 @@ class RunStore:
     @_locked
     def cluster_overrides(self, owner: str) -> Dict[str, Dict[str, Any]]:
         """One user's own settings, per cluster."""
-        return {r[0]: _load(r[1]) for r in
+        return {r['name']: _load(r['fields']) for r in
                 self._q("SELECT name, fields FROM cluster_overrides WHERE owner=?", (owner,))}
 
     @_locked
@@ -476,7 +479,7 @@ class RunStore:
     @_locked
     def meta_get(self, key: str) -> Optional[str]:
         row = self._q("SELECT value FROM meta WHERE key=?", (key,)).fetchone()
-        return None if row is None else row[0]
+        return None if row is None else row['value']
 
     @_locked
     def meta_set(self, key: str, value: str) -> None:
@@ -498,7 +501,8 @@ class RunStore:
 
     @_locked
     def remote_lux_roots(self) -> set:
-        return {r[0] for r in self._q("SELECT DISTINCT lux_root FROM runs WHERE remote = 1")}
+        return {r['lux_root'] for r in
+                self._q("SELECT DISTINCT lux_root FROM runs WHERE remote = 1")}
 
     @_locked
     def list_runs(self, limit: int = 20, owner: Optional[str] = None) -> List[Dict[str, Any]]:

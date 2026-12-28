@@ -222,6 +222,34 @@ def clean_state(monkeypatch, tmp_path_factory):
     catena_env.MAIN_MANIFEST = None
 
 
+# ---------- the run store on Postgres ----------
+#
+# With $CATENA_TEST_POSTGRES set to a postgresql:// URL, every test that opens the run
+# store with open_store() uses that database instead of a SQLite file, through
+# catena-enterprise's PostgresStore (team servers' store). CI's postgres job sets it.
+# The tables are emptied before each test, so each starts with an empty store, as on
+# SQLite. Tests that make a RunStore(path) themselves still test SQLite, and a test
+# marked @pytest.mark.sqlite_only is skipped on Postgres.
+
+POSTGRES = os.environ.get('CATENA_TEST_POSTGRES')
+
+
+@pytest.fixture(autouse=True)
+def postgres_store(request, monkeypatch, clean_state):
+    if not POSTGRES:
+        yield
+        return
+    if request.node.get_closest_marker('sqlite_only'):
+        pytest.skip('only applies to the SQLite store')
+    from catena.store import open_store
+    monkeypatch.setenv('CATENA_STORE', POSTGRES)
+    store = open_store()        # needs catena-enterprise installed; says so if it isn't
+    tables = [r['tablename'] for r in store._q(
+        "SELECT tablename FROM pg_tables WHERE schemaname = current_schema()")]
+    store._q(f"TRUNCATE {', '.join(tables)} RESTART IDENTITY CASCADE")
+    yield
+
+
 @pytest.fixture
 def fake_cluster(tmp_path, monkeypatch):
     bindir = tmp_path / 'bin'
