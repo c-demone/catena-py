@@ -7,10 +7,13 @@ state of a run is its latest events, so the job monitor can show history and
 not only a snapshot.
 
 The SQL is portable: SQLite here, and the enterprise edition runs the same class on
-Postgres by overriding `connect()`, `SCHEMA` and `PARAM`. `open_store()` picks the
-backend from $CATENA_STORE: a path or sqlite:///path (default ~/.catena/catena.db),
-or a URL whose scheme a plug-in registers under the `catena.stores` entry points
-(postgresql://...).
+Postgres by overriding `connect()`, `SCHEMA`, `PARAM` and `_tx()`. The schema changes
+by numbered migrations (catena.migrations), applied when the store is opened or by
+`catena migrate`.
+
+`open_store()` picks the backend from $CATENA_STORE: a path or sqlite:///path
+(default ~/.catena/catena.db), or a URL whose scheme a plug-in registers under the
+`catena.stores` entry points (postgresql://...).
 
     runs      one row per run (manifest, profile, paths, status, owner)
 
@@ -31,7 +34,10 @@ from contextlib import contextmanager
 from pathlib import Path
 from typing import Any, Dict, Iterator, List, Optional
 
-SCHEMA_VERSION = 4
+from . import migrations
+
+# the newest of catena's own migrations (catena.migrations.CATENA); also kept in meta
+SCHEMA_VERSION = 5
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT);
@@ -86,6 +92,10 @@ CREATE TABLE IF NOT EXISTS sessions (
     owner     TEXT
 );
 """
+
+# The tables and columns below are migration catena 4 (catena.migrations), which makes
+# them on a new database and adds what's missing on one made before 0.9. A change to
+# the schema from now on is a new migration there, not an edit here.
 
 # tables added since 0.7, in SQL every store runs as written (SQLite and Postgres),
 # so a store that brings its own SCHEMA gets them too. Times are DOUBLE PRECISION, not
@@ -171,6 +181,7 @@ class RunStore:
 
     SCHEMA = SCHEMA
     PARAM = '?'
+    MIGRATIONS = migrations.CATENA                # a plug-in's store adds its own
 
     def __init__(self, path: Optional[Path] = None):
         self.path = Path(path or default_path())
@@ -189,17 +200,50 @@ class RunStore:
         return db
 
     def _setup(self) -> None:
+        """Bring the schema up to date, or check it is (CATENA_MIGRATE; see migrations)."""
         with self._lock:
-            for statement in (self.SCHEMA + ';' + ADDED_TABLES).split(';'):
-                if statement.strip():
-                    self._db.execute(statement)
-            for table, column, kind in ADDED_COLUMNS:
-                if column not in self._columns(table):
-                    # quoted: `array` is a reserved word in Postgres
-                    self._db.execute(f'ALTER TABLE {table} ADD COLUMN "{column}" {kind}')
-            self._q("DELETE FROM meta WHERE key='schema'")
-            self._q("INSERT INTO meta VALUES ('schema', ?)", (str(SCHEMA_VERSION),))
-            self._db.commit()
+            migrations.on_open(self)
+
+    # ---------- what migrations need from a database ----------
+    #
+    # SQLite and Postgres (catena-enterprise's store, whose connection is psycopg's).
+    # Another database's store overrides these three.
+
+    @property
+    def dialect(self) -> str:
+        """'sqlite' or 'postgres'; migrations branch on it where the SQL differs."""
+        return 'sqlite' if isinstance(self._db, sqlite3.Connection) else 'postgres'
+
+    def _has_table(self, name: str) -> bool:
+        if self.dialect == 'sqlite':
+            sql = "SELECT 1 AS found FROM sqlite_master WHERE type='table' AND name=?"
+        else:                                     # in the schema the search path finds
+            sql = "SELECT 1 AS found WHERE to_regclass(?) IS NOT NULL"
+        return self._q(sql, (name,)).fetchone() is not None
+
+    @contextmanager
+    def _migration_tx(self) -> Iterator["RunStore"]:
+        """A transaction that only one process at a time can hold, so a replica applying
+        the same migration waits for this one and then finds it done. Both databases run
+        DDL inside a transaction, so a migration that fails part way leaves nothing.
+
+        SQLite: BEGIN IMMEDIATE takes the database's write lock at once. Postgres: an
+        advisory lock, held until the transaction ends."""
+        with self._lock:
+            if self.dialect != 'sqlite':
+                with self._tx() as db:
+                    db._q("SELECT pg_advisory_xact_lock(?)", (migrations.LOCK_ID,))
+                    yield db
+                return
+            if self._db.in_transaction:
+                self._db.commit()
+            self._db.execute('BEGIN IMMEDIATE')
+            try:
+                yield self
+                self._db.commit()
+            except BaseException:
+                self._db.rollback()
+                raise
 
     def _columns(self, table: str) -> List[str]:
         cur = self._db.execute(f'SELECT * FROM {table} WHERE 1=0')
@@ -620,7 +664,10 @@ def open_store(path: Optional[Path] = None) -> RunStore:
     if target.startswith('sqlite:///'):
         target = target[len('sqlite:///'):]          # sqlite:////abs/path, sqlite:///relative
     store = RunStore(Path(target).expanduser() if target else None)
-    if store._q("SELECT value FROM meta WHERE key='json_imported'").fetchone() is None:
+    # (a store opened without migrating, by `catena migrate`, may have no tables yet:
+    # the import waits until it has them)
+    if store._has_table('meta') and \
+            store._q("SELECT value FROM meta WHERE key='json_imported'").fetchone() is None:
         store.import_json_records(store.path.parent / 'runs')
         with store._tx() as db:
             db._q("INSERT INTO meta VALUES ('json_imported', '1')")

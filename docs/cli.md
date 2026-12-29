@@ -29,6 +29,7 @@ Installing catena adds a `catena` command (also available as `python -m catena`)
 | `catena logout PROFILE` | remove that token |
 | `catena mcp` | catena's read-only tools for AI assistants over MCP ([details](mcp.md)): `--server URL`, `--token` |
 | `catena audit` | who did what through `catena serve` ([audit log](audit.md)): `--since 7d`, `--actor`, `--action`, `--json` |
+| `catena migrate` | bring the run store's schema up to date (`--status`, `--check`); needed before an upgrade only on servers with `CATENA_MIGRATE=check` ([how](serve.md#upgrading-the-run-store)) |
 | `catena gc` | remove [code snapshots](snapshots.md#cleaning-up) no recorded run uses (`--dry-run`, `--lux-root PATH`) |
 | `catena version` | print the version |
 

@@ -227,8 +227,8 @@ def clean_state(monkeypatch, tmp_path_factory):
 # With $CATENA_TEST_POSTGRES set to a postgresql:// URL, every test that opens the run
 # store with open_store() uses that database instead of a SQLite file, through
 # catena-enterprise's PostgresStore (team servers' store). CI's postgres job sets it.
-# The tables are emptied before each test, so each starts with an empty store, as on
-# SQLite. Tests that make a RunStore(path) themselves still test SQLite, and a test
+# The tables (but schema_migrations) are emptied before each test, so each starts with
+# an empty store, as on SQLite. Tests that make a RunStore(path) themselves still test SQLite, and a test
 # marked @pytest.mark.sqlite_only is skipped on Postgres.
 
 POSTGRES = os.environ.get('CATENA_TEST_POSTGRES')
@@ -244,8 +244,11 @@ def postgres_store(request, monkeypatch, clean_state):
     from catena.store import open_store
     monkeypatch.setenv('CATENA_STORE', POSTGRES)
     store = open_store()        # needs catena-enterprise installed; says so if it isn't
+    # every table but schema_migrations, which records the schema itself (emptying it
+    # would make the next store opened run every migration again)
     tables = [r['tablename'] for r in store._q(
-        "SELECT tablename FROM pg_tables WHERE schemaname = current_schema()")]
+        "SELECT tablename FROM pg_tables WHERE schemaname = current_schema()")
+        if r['tablename'] != 'schema_migrations']
     store._q(f"TRUNCATE {', '.join(tables)} RESTART IDENTITY CASCADE")
     yield
 
