@@ -270,6 +270,12 @@ class SlurmExecutor(Executor):
     def cancel(self, job_id) -> None:
         self.rest.cancel(job_id)
 
+    def find_tagged(self, prefix: str) -> Dict[str, Any]:
+        """Every job slurmctld still holds (GET /jobs), by its catena tag. Finished jobs
+        drop out of slurmctld after MinJobAge (5 minutes by default)."""
+        from ..lib.slurmrest import tagged_jobs
+        return tagged_jobs(self._get(f"{self.rest.base}/jobs"), prefix)
+
     def nodes(self, partition: Optional[str] = None) -> List[NodeUsage]:
         response = requests.get(f"{self.rest.base}/nodes", headers=self.rest.headers(),
                                 **self.rest.endpoint.request_kwargs())

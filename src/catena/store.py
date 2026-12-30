@@ -328,6 +328,17 @@ class RunStore:
                                 'job_reused', _dump({'from': job['reused_from']})))
 
     @_locked
+    def set_job_id(self, run_id: str, job: str, job_id) -> None:
+        """A job of a recorded run was accepted by Slurm: store its id, as it happens."""
+        if job_id is None:
+            return
+        with self._tx() as db:
+            db._q("UPDATE jobs SET job_id=? WHERE run_id=? AND name=?",
+                  (str(job_id), run_id, job))
+            db._q("INSERT INTO events (run_id, job, ts, kind, data) VALUES (?,?,?,?,?)",
+                  (run_id, job, time.time(), 'job_submitted', _dump({'job_id': job_id})))
+
+    @_locked
     def record_state(self, run_id: str, job: str, state: Optional[str],
                      ts: Optional[float] = None) -> bool:
         """Store a job's state; adds a state_changed event when it changed."""

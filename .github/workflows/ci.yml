@@ -204,12 +204,24 @@ jobs:
             catena-bench run E2 --out "$RUN" --prepare --step floor,submit \
               --tools sbatch-loop,sbatch,catena --reps 2
             catena-bench check E2 "$RUN" || echo "::notice::E2 has a rule that did not pass on this runner"'
-          docker compose cp slurm:/tmp/catena-bench/results ../../bench-results
+      # E1's small fault run: catena killed, an answer lost, slurmrestd unreachable,
+      # on a 20-job DAG, twice each. These rules are about correctness, not speed, so
+      # unlike E2 a failed rule fails the job.
+      - name: catena-bench fault run (E1, change tier)
+        run: |
+          docker compose exec -T -u catena -e CATENA_BENCH_RESULTS=/tmp/catena-bench/results slurm bash -lc '
+            set -e
+            RUN=$(catena-bench env --exp E1 --tier change)
+            catena-bench run E1 --out "$RUN" --prepare --step clean,faults --tools catena --reps 2
+            catena-bench check E1 "$RUN"'
+      - name: Copy the catena-bench results out
+        if: always()
+        run: docker compose cp slurm:/tmp/catena-bench/results ../../bench-results || true
       - name: Keep the catena-bench results
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: catena-bench-e2-slurm-${{ matrix.slurm }}
+          name: catena-bench-slurm-${{ matrix.slurm }}
           path: bench-results
           if-no-files-found: ignore
       - uses: actions/setup-python@v5

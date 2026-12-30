@@ -33,6 +33,13 @@ from catena.lib.scripts import JobScript
 
 CLUSTER_PREFIX = 'cluster:'
 
+# Submitting: how often to try when slurmrestd can't be reached or answers 502-504,
+# and the first wait between tries (doubled each time, at most 30 s).
+# CATENA_SUBMIT_ATTEMPTS overrides the count.
+SUBMIT_ATTEMPTS = 5
+SUBMIT_BACKOFF = 1.0
+RETRY_STATUS = {502, 503, 504}
+
 # how to run a script that lives on the cluster, by extension
 CLUSTER_RUNNERS = {
     '.py': ('Python', ['python3']),
@@ -421,21 +428,92 @@ class SlurmJob:
         if dep:
             self.request.job.dependency = dep
 
-        response = requests.post(self.url,
-                                 data=json.dumps(self.payload()),
-                                 headers=self.request_header(),
-                                 **self.endpoint.request_kwargs())
+        # Every job carries a tag in Slurm's `comment`, so a submission whose answer was
+        # lost can be found instead of sent again (test plan E1: a connection that drops
+        # after slurmctld accepted the job used to stop the run, and a blind retry would
+        # submit the job twice). A comment the manifest set is kept after the tag.
+        tag = self.submit_tag
+        own = self.request.job.comment
+        if not (own or '').startswith(tag):
+            self.request.job.comment = f"{tag} {own}" if own else tag
+
+        attempts = max(1, int(os.environ.get('CATENA_SUBMIT_ATTEMPTS', SUBMIT_ATTEMPTS)))
+        for attempt in range(1, attempts + 1):
+            try:
+                response = requests.post(self.url,
+                                         data=json.dumps(self.payload()),
+                                         headers=self.request_header(),
+                                         **self.endpoint.request_kwargs())
+            except (requests.exceptions.ConnectionError, requests.exceptions.Timeout) as e:
+                problem = e
+            else:
+                if response.status_code not in RETRY_STATUS:
+                    break
+                problem = RuntimeError(f"HTTP {response.status_code}")
+            # The request may still have reached slurmctld: look before sending it again.
+            found = self.find_submitted(tag)
+            if found is not None:
+                self.jobid = found
+                self.response = {'job_id': found, 'errors': [], 'found_by_tag': True}
+                logger.warning(f"submitted {self.name} as {found}: the answer was lost "
+                               f"({problem}), and the job was found by its tag")
+                return self._submitted(dep, delay)
+            if attempt == attempts:
+                from catena.lib.slurmrest import explain
+                raise RuntimeError(
+                    f"submit of '{self.name}' failed after {attempts} attempts: "
+                    f"{explain(problem) if isinstance(problem, requests.RequestException) else problem}. "
+                    "Nothing was submitted for this job; `catena retry` submits what is missing"
+                ) from None
+            wait = min(SUBMIT_BACKOFF * 2 ** (attempt - 1), 30)
+            logger.warning(f"submit of {self.name} failed ({problem}); "
+                           f"trying again in {wait:g} s ({attempt}/{attempts})")
+            time.sleep(wait)
+
         self.response = read_json(response, self.api_version)
         errors = [e for e in self.response.get('errors', []) if e]
         if not response.ok or errors or 'job_id' not in self.response:
             raise RuntimeError(f"submit of '{self.name}' failed "
                                f"(HTTP {response.status_code}): {errors or self.response}")
         self.jobid = self.response['job_id']
+        return self._submitted(dep, delay)
+
+    def _submitted(self, dep: str, delay: Optional[int]):
         logger.info(f"submitted {self.name} as {self.jobid}"
                     + (f" ({dep})" if dep else ""))
-
-        if delay > 0: 
+        if delay and delay > 0:
             time.sleep(delay)
+
+    @property
+    def submit_tag(self) -> str:
+        """`catena:<run id>:<job name>`, unique to this job of this run. Outside a manifest
+        run (a job submitted on its own) a random id stands in for the run."""
+        from catena.lib.slurmrest import tag_for
+        run = (self.env_extra or {}).get('LUX_RUN')
+        if not run:
+            if getattr(self, '_tag_id', None) is None:
+                import uuid
+                self._tag_id = uuid.uuid4().hex[:12]
+            run = self._tag_id
+        return tag_for(run, self.name)
+
+    def find_submitted(self, tag: str) -> Optional[int]:
+        """The id of a job slurmctld already has with this tag, or None. Asks for every job
+        the controller knows (GET /jobs): only used after a submit's answer went missing.
+        If the controller can't be asked either, None: the caller then tries again, which
+        is the same risk as before the tag existed, and no worse."""
+        try:
+            response = requests.get(f"{self.endpoint.base(self.api_version)}/jobs",
+                                    headers=self.request_header(),
+                                    **self.endpoint.request_kwargs())
+            data = read_json(response, self.api_version)
+        except (requests.RequestException, RuntimeError):
+            return None
+        if not response.ok:
+            return None
+        from catena.lib.slurmrest import tagged_jobs
+        prefix, _, name = tag.rpartition(':')
+        return tagged_jobs(data.get('jobs') or [], prefix + ':').get(name)
 
     def payload(self) -> dict:
         """

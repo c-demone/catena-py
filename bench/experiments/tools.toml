@@ -6,6 +6,11 @@
 #   planned    the tool or feature isn't built yet: the step records "waiting", not a miss
 #   submit     the command a `submit` step runs, in a fresh copy of the generated
 #              pipeline ({work}); it must submit every job and may keep running after
+#   start      the command a fault step (E1) starts and then breaks
+#   recover    what the tool's user runs after a fault left jobs missing (none: the
+#              tool can't recover, as with a bare sbatch loop)
+#   rest       true if the tool talks to slurmrestd, so the proxy's faults apply
+#   catena     true for catena itself: the harness also reads its run store
 #
 # Values: {work} the run's folder, {cluster} and {partition} from lab.toml, {jobs} the
 # pipeline's job count, {token} the run's job-name token.
@@ -15,6 +20,7 @@
 version = "sbatch --version"
 requires = ["cmd:sbatch"]
 submit = "bash {work}/submit.sh"
+start = "bash {work}/submit.sh"
 
 # The thing under test. No --wait: the run ends when every job is accepted, which is
 # what a submit step measures.
@@ -22,6 +28,11 @@ submit = "bash {work}/submit.sh"
 version = "catena version"
 requires = ["cmd:catena"]
 submit = "catena run {work}/catena.yml --cluster {cluster} --partition {partition}"
+# {profile} is the cluster profile, or a copy of it that goes through the fault proxy
+start = "catena run {work}/catena.yml --cluster {profile} --partition {partition} --run-id {token}"
+recover = "catena retry {token} --run-id {token}-retry --wait --poll 2"
+rest = true
+catena = true
 
 # Snakemake 8+ with its Slurm executor plugin. Snakemake hands a job to Slurm only once
 # its parents have finished, so on a DAG its "accepted" time includes the jobs' own run
@@ -33,6 +44,9 @@ submit = "catena run {work}/catena.yml --cluster {cluster} --partition {partitio
 version = "snakemake --version"
 requires = ["cmd:snakemake"]
 submit = "snakemake -s {work}/Snakefile -d {work} --executor slurm --jobs {jobs} --default-resources slurm_partition={partition} --quiet"
+start = "snakemake -s {work}/Snakefile -d {work} --executor slurm --jobs {jobs} --default-resources slurm_partition={partition} --quiet"
+# run again: Snakemake reruns what has no output yet (--rerun-incomplete for half-written)
+recover = "snakemake -s {work}/Snakefile -d {work} --executor slurm --jobs {jobs} --default-resources slurm_partition={partition} --quiet --rerun-incomplete"
 
 # Nextflow with its Slurm executor; nextflow.config lifts its submit-rate throttle.
 [nextflow]

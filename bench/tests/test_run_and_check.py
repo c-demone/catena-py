@@ -168,3 +168,14 @@ def test_cli_end_to_end(lab_dir, fake_slurm, tmp_path, capsys):
     import pyarrow.parquet as pq
     t = pq.read_table(Path(out) / 'samples.parquet')
     assert t.num_rows > 0 and 'value' in t.column_names
+
+
+def test_one_run_at_a_time(lab_dir, fake_slurm, tmp_path, monkeypatch):
+    monkeypatch.setenv('TMPDIR', str(tmp_path))
+    held = runner.take_lock()
+    try:
+        with pytest.raises(spec.SpecError, match='another catena-bench run'):
+            runner.take_lock()
+    finally:
+        held.close()
+    runner.take_lock().close()

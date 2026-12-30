@@ -9,7 +9,7 @@ Job collections, job manifests and the task DAG.
     TaskDAG   - networkx DiGraph of job names built from `dependencies:`
                 and Lux `inputs:`; validates references and cycles
 """
-from typing import Optional, List, Any, Dict
+from typing import Any, Callable, Dict, List, Optional
 from collections import defaultdict
 from pathlib import Path
 import json
@@ -18,6 +18,7 @@ import sys
 import time
 import textwrap
 
+from loguru import logger
 import networkx as nx
 from rich.columns import Columns
 from rich.panel import Panel
@@ -184,10 +185,15 @@ class Jobs:
                 job.depmap[dep_type] = [self.dag.get_job(n) for n in names]
         return self.dag
 
-    def submit(self, delay: Optional[int] = 0):
+    def submit(self, delay: Optional[int] = 0, on_submit: Optional[Callable] = None):
+        """Submit every job, parents first. `on_submit(job)` is called as each job is
+        accepted, so its id can be recorded before the next one goes."""
         dag = self.build_dag(self.dag.external if self.dag is not None else ())
         for name in dag.order():
-            dag.get_job(name).submit(delay=delay)
+            job = dag.get_job(name)
+            job.submit(delay=delay)
+            if on_submit is not None:
+                on_submit(job)
         self.submitted = True
         return self
 
@@ -378,6 +384,7 @@ class Manifest:
         A manifest set up to retry `run` (a catena.runs.Run): same manifest file
         (as it is now, so fixes apply), cluster profile and Lux root.
         """
+        run = cls._settle(run)
         record = run.record
         path = manifest or record.get('manifest')
         if not path or not Path(path).is_file():
@@ -385,6 +392,52 @@ class Manifest:
                                     f"give its new path")
         return cls(str(path), _submit=_submit, run_id=run_id, lux_root=record.get('lux_root'),
                    cluster=record.get('profile'), retry=run.run_id)
+
+    @staticmethod
+    def _settle(run):
+        """Before a retry, bring the run's job states up to date from the cluster.
+
+        The run store only knows what a catena that was watching saw. One that stopped
+        early (killed, its terminal closed, `catena run` without --wait) leaves jobs
+        that Slurm finished long ago still pending in the store, and a retry from those
+        states would run them again (test plan E1). A job that is still pending or
+        running can't be retried at all: it would run twice.
+        """
+        from ..executors import FINAL_STATES
+        from ..lib.slurmrest import tag_for
+        # A job Slurm accepted just before catena stopped has no id in the store yet.
+        # Find it by its tag, so the retry waits for it or reuses it instead of
+        # submitting it a second time.
+        unknown = [j for j in run.jobs if j.jobid is None and j.state != 'REUSED']
+        if unknown:
+            try:
+                tagged = run.executor.find_tagged(tag_for(run.run_id, ''))
+            except Exception as e:
+                tagged = {}
+                logger.debug(f"couldn't look for {run.run_id}'s jobs by tag: {e}")
+            for j in unknown:
+                if j.name in tagged:
+                    run.store.set_job_id(run.run_id, j.name, tagged[j.name])
+                    logger.warning(f"{j.name} of {run.run_id} was submitted as {tagged[j.name]} "
+                                   "but not recorded: found it by its tag")
+            if tagged:
+                run.reload()
+        if all(j.state in FINAL_STATES for j in run.jobs if j.jobid is not None):
+            return run
+        try:
+            run.refresh(events=False)
+        except Exception as e:
+            raise ValueError(f"can't check run {run.run_id} with the cluster before retrying "
+                             f"({e}); its recorded states may be out of date") from None
+        busy = [j.name for j in run.jobs if j.jobid is not None and j.state not in FINAL_STATES]
+        if busy:
+            shown = ', '.join(busy[:5]) + (f' and {len(busy) - 5} more' if len(busy) > 5 else '')
+            raise ValueError(f"{len(busy)} job{'s' if len(busy) > 1 else ''} of run {run.run_id} "
+                             f"{'are' if len(busy) > 1 else 'is'} still pending or running "
+                             f"({shown}): retrying now would run them twice. Wait for them "
+                             f"(catena status {run.run_id} --watch), or cancel the run "
+                             f"(catena cancel {run.run_id}), then retry")
+        return run
 
     # ---------- partial runs ----------
 
@@ -665,11 +718,13 @@ class Manifest:
         if getattr(self, '_snap', None) is not None and not self.remote:
             from ..lib import snapshot
             snapshot.store(self._snap, self.lux_root)
-        try:
-            self.jobs.submit()
-        finally:
-            # record whatever was submitted, even if a later job failed to submit
-            self.save_run()
+        # The run is recorded before its first job goes, and each job's id as soon as
+        # Slurm accepts it. A catena that is killed half way (test plan E1) then leaves a
+        # run that `catena status` shows and `catena retry` finishes, instead of jobs in
+        # Slurm that no run knows about.
+        store = self.save_run()
+        self.jobs.submit(on_submit=lambda job: store.set_job_id(self.run_id, job.name,
+                                                                job.jobid))
         self.submitted = True
         return self.jobs
 

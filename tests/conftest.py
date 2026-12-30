@@ -17,6 +17,7 @@ from pathlib import Path
 from typing import Dict
 
 import pytest
+import requests
 
 import catena.lib.env as catena_env
 from catena.lib import credentials, connection
@@ -44,6 +45,10 @@ class FakeSlurm:
         self.jobs: Dict[int, dict] = {}
         self.requests = []
         self.headers = []
+        # faults for the next submits, in order (test plan E1): 'refuse' (the connection
+        # fails before the request arrives), 'drop-answer' (the job is accepted, then the
+        # connection drops before the answer leaves), or an HTTP status such as 503
+        self.faults = []
 
     def _deps_ok(self, dep: str) -> bool:
         if not dep:
@@ -56,6 +61,19 @@ class FakeSlurm:
         return True
 
     def post(self, url, data=None, headers=None, **kw):
+        import json
+        fault = self.faults.pop(0) if self.faults else None
+        if fault == 'refuse':
+            raise requests.exceptions.ConnectionError('Connection refused')
+        if isinstance(fault, int):
+            return FakeResponse({'errors': [{'error': 'unavailable'}]}, status=fault)
+        response = self._accept(data, headers)
+        if fault == 'drop-answer':
+            raise requests.exceptions.ConnectionError(
+                ('Connection aborted.', ConnectionResetError(104, 'Connection reset by peer')))
+        return response
+
+    def _accept(self, data, headers):
         import json
         body = json.loads(data)
         self.requests.append(body)
@@ -131,6 +149,13 @@ class FakeSlurm:
             name = url.rstrip('/').split('/')[-1]
             known = self.slurm_users is None or name in self.slurm_users
             return FakeResponse({'users': [{'name': name}] if known else []})
+        if url.rstrip('/').endswith('/jobs'):
+            # every job the controller knows, as GET /slurm/vX/jobs answers
+            return FakeResponse({'jobs': [
+                {'job_id': jid, 'name': rec['name'], 'job_state': [rec['state']],
+                 'comment': rec['body']['job'].get('comment'),
+                 'array_job_id': {'set': True, 'infinite': False, 'number': 0}}
+                for jid, rec in self.jobs.items()]})
         if url.rstrip('/').endswith('/nodes'):
             data = json.loads((Path(__file__).parent / 'data' / 'slurm-23.11-nodes.json').read_text())
             node = data['nodes'][0]

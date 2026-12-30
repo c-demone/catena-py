@@ -743,6 +743,9 @@ def create_app(token: Optional[str] = None, poll: float = 5.0,
         except FileNotFoundError as e:
             _cleanup(cleanup)
             raise HTTPException(404, f"{e} (or send it as `yaml`)")
+        except ValueError as e:              # jobs still pending or running
+            _cleanup(cleanup)
+            raise HTTPException(409, str(e))
         if base:
             m.base_dir = base
         out = _open_and_submit(m, cleanup)

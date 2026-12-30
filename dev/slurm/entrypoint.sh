@@ -121,8 +121,17 @@ log "starting slurmctld"
 log "starting slurmd (${CPUS} CPUs, ${MEMORY_MB} MB)"
 /usr/sbin/slurmd
 log "starting slurmrestd on port ${PORT}"
-SLURM_JWT=daemon runuser -u slurmrest -- /usr/sbin/slurmrestd -a rest_auth/jwt -s "$REST_PLUGINS" "0.0.0.0:${PORT}" \
-  >/var/log/slurm/slurmrestd.log 2>&1 &
+# Started again if it stops, as systemd's Restart=on-failure does on a real cluster:
+# slurmrestd 23.11 can crash when a client drops a connection mid-request (found by
+# the test plan's E1 kill-client fault), and a dead slurmrestd would fail every later
+# test instead of the one that broke it. Each restart is logged.
+(
+  while true; do
+    SLURM_JWT=daemon runuser -u slurmrest -- /usr/sbin/slurmrestd -a rest_auth/jwt -s "$REST_PLUGINS" "0.0.0.0:${PORT}"
+    echo "entrypoint: slurmrestd exited with status $?, starting it again in 1 s"
+    sleep 1
+  done
+) >>/var/log/slurm/slurmrestd.log 2>&1 &
 
 for _ in $(seq 1 30); do
   if scontrol ping >/dev/null 2>&1 && sinfo -h -o %T 2>/dev/null | grep -qE "idle|mix"; then break; fi
