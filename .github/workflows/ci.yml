@@ -108,7 +108,7 @@ jobs:
       - name: Install
         run: |
           python -m pip install --upgrade pip
-          pip install -e . -e "./bench[test,parquet]" ${{ matrix.extra }}
+          pip install -e ".[serve]" -e "./bench[test,parquet]" ${{ matrix.extra }}
       - name: Test
         run: pytest -q bench/tests
 
@@ -204,12 +204,56 @@ jobs:
             catena-bench run E2 --out "$RUN" --prepare --step floor,submit \
               --tools sbatch-loop,sbatch,catena --reps 2
             catena-bench check E2 "$RUN" || echo "::notice::E2 has a rule that did not pass on this runner"'
-          docker compose cp slurm:/tmp/catena-bench/results ../../bench-results
+      # E1's small fault run: catena killed, an answer lost, slurmrestd unreachable,
+      # on a 20-job DAG, twice each. These rules are about correctness, not speed, so
+      # unlike E2 a failed rule fails the job.
+      - name: catena-bench fault run (E1, change tier)
+        run: |
+          docker compose exec -T -u catena -e CATENA_BENCH_RESULTS=/tmp/catena-bench/results slurm bash -lc '
+            set -e
+            RUN=$(catena-bench env --exp E1 --tier change)
+            catena-bench run E1 --out "$RUN" --prepare --step clean,faults --tools catena --reps 2
+            catena-bench check E1 "$RUN"'
+      # E4's retry loop: a job that fails once, catena retry, --only and --downstream
+      # from the retry, every output checked byte for byte, then catena gc. Correctness
+      # again, so a failed rule fails the job. (The snapshot step needs git, which the
+      # container doesn't have, and 150 MB of generated repositories: it runs nightly.)
+      - name: catena-bench retry run (E4, change tier)
+        run: |
+          docker compose exec -T -u catena -e CATENA_BENCH_RESULTS=/tmp/catena-bench/results slurm bash -lc '
+            set -e
+            RUN=$(catena-bench env --exp E4 --tier change)
+            catena-bench run E4 --out "$RUN" --prepare --step retry-loop --tools catena --reps 2
+            catena-bench check E4 "$RUN"'
+      # E3's correctness steps: the type matrix through every leg the image has (Python
+      # with pyarrow, plus polars and pandas where installed), an array's parts and the
+      # Lux contract's errors. A failed rule fails the job. The seal-cost timings need a
+      # quiet machine and a 1 GB table: they run nightly.
+      - name: catena-bench Lux hand-off run (E3, change tier)
+        run: |
+          docker compose exec -T -u catena -e CATENA_BENCH_RESULTS=/tmp/catena-bench/results slurm bash -lc '
+            set -e
+            RUN=$(catena-bench env --exp E3 --tier change)
+            catena-bench run E3 --out "$RUN" --prepare --step roundtrip,parts,contract
+            catena-bench check E3 "$RUN"'
+      # E10: Insights against the generated answer key, optimize: auto replayed in each
+      # mode, and a job whose input doubles. It runs catena's own Tuner and run store
+      # with generated use, so it's quick and every rule is judged.
+      - name: catena-bench insights run (E10, change tier)
+        run: |
+          docker compose exec -T -u catena -e CATENA_BENCH_RESULTS=/tmp/catena-bench/results slurm bash -lc '
+            set -e
+            RUN=$(catena-bench env --exp E10 --tier change)
+            catena-bench run E10 --out "$RUN" --prepare
+            catena-bench check E10 "$RUN"'
+      - name: Copy the catena-bench results out
+        if: always()
+        run: docker compose cp slurm:/tmp/catena-bench/results ../../bench-results || true
       - name: Keep the catena-bench results
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: catena-bench-e2-slurm-${{ matrix.slurm }}
+          name: catena-bench-slurm-${{ matrix.slurm }}
           path: bench-results
           if-no-files-found: ignore
       - uses: actions/setup-python@v5
@@ -237,6 +281,10 @@ jobs:
           catena logs ci-remote clean | tee /tmp/clean.log
           grep -q "wrote" /tmp/clean.log
           catena events ci-remote | grep -qi seal
+          # one job on this machine, against a sample of the remote run's output (C-147)
+          catena run example/pipeline.yml --cluster local --only stats --from-run ci-remote \
+            --sample 1 --wait --poll 1 --run-id ci-sample
+          catena events ci-sample --json | grep -q '"kind": "sampled"'
       - name: Slurm logs
         if: failure()
         run: |

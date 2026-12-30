@@ -9,7 +9,7 @@ Job collections, job manifests and the task DAG.
     TaskDAG   - networkx DiGraph of job names built from `dependencies:`
                 and Lux `inputs:`; validates references and cycles
 """
-from typing import Optional, List, Any, Dict
+from typing import Any, Callable, Dict, List, Optional
 from collections import defaultdict
 from pathlib import Path
 import json
@@ -18,6 +18,7 @@ import sys
 import time
 import textwrap
 
+from loguru import logger
 import networkx as nx
 from rich.columns import Columns
 from rich.panel import Panel
@@ -29,6 +30,7 @@ import catena.lib.env as env
 from ..lib import lux
 from ..lib.yaml_loader import Loader, safe_loader
 from ..models import JobManifest, CatenaConfig
+from ..insights import Tuner, job_code, pipeline_key, record_tuned, requested_from
 
 
 RUNS_DIR = Path.home() / ".catena" / "runs"
@@ -184,10 +186,15 @@ class Jobs:
                 job.depmap[dep_type] = [self.dag.get_job(n) for n in names]
         return self.dag
 
-    def submit(self, delay: Optional[int] = 0):
+    def submit(self, delay: Optional[int] = 0, on_submit: Optional[Callable] = None):
+        """Submit every job, parents first. `on_submit(job)` is called as each job is
+        accepted, so its id can be recorded before the next one goes."""
         dag = self.build_dag(self.dag.external if self.dag is not None else ())
         for name in dag.order():
-            dag.get_job(name).submit(delay=delay)
+            job = dag.get_job(name)
+            job.submit(delay=delay)
+            if on_submit is not None:
+                on_submit(job)
         self.submitted = True
         return self
 
@@ -256,7 +263,8 @@ class Manifest:
                  run_id: Optional[str] = None, lux_root: Optional[str] = None,
                  cluster: Optional[str] = None, only: Optional[List[str]] = None,
                  downstream: bool = False, from_run: Optional[str] = None,
-                 retry: Optional[str] = None, partition: Optional[str] = None):
+                 retry: Optional[str] = None, partition: Optional[str] = None,
+                 sample: Optional[float] = None):
         self.jobs = Jobs()
         self.manifest = manifest
         self.submitted = False
@@ -281,6 +289,10 @@ class Manifest:
         self.selected: Optional[set] = None          # None: every job
         self.reuse: Dict[str, Dict[str, Any]] = {}   # job -> {run, lux_root}
         self.notify: List[Dict[str, Any]] = []        # webhooks for the run's end
+        # a run here reading a remote run's outputs: copy a sample of each, up to this
+        # many MB (catena.lib.sample); None reads them where they are
+        self.sample_mb: Optional[float] = sample
+        self.sampled: Dict[str, Dict[str, Any]] = {}  # 'job.output' -> the sample's manifest
         # where relative paths in the manifest resolve; default its own folder (a manifest
         # sent as text sits in a temporary folder, its paths still mean the project's)
         self.base_dir: Optional[Path] = None
@@ -289,6 +301,13 @@ class Manifest:
         # the run's code (catena.lib.snapshot): set by build_jobs, kept in the run record
         self.snapshot_spec: Optional[Dict[str, Any]] = None
         self.code: Optional[Dict[str, Any]] = None
+        # insights (catena.insights): the pipeline's name and `optimize:` settings, and
+        # per job what it asks for (after tuning) and a hash of what it runs
+        self.pipeline_name: Optional[str] = None
+        self.optimize_spec = None
+        self.requested: Dict[str, Dict[str, Any]] = {}
+        self.job_codes: Dict[str, str] = {}
+        self.tuning_notes: Dict[str, List[str]] = {}
 
         # add custom yaml constructor for manifest
         Loader.add_constructor('!include', Loader.include)
@@ -358,6 +377,8 @@ class Manifest:
         parsed = JobManifest(**data)
         self.notify = [n.model_dump() for n in parsed.notifications()]
         self.snapshot_spec = parsed.snapshot.model_dump() if parsed.snapshot else None
+        self.pipeline_name = parsed.name
+        self.optimize_spec = parsed.optimize
         self.cluster_profile = parsed.cluster_profile
         self.catena_config = data.get('catena_config')
         if self.cluster_override:
@@ -378,6 +399,7 @@ class Manifest:
         A manifest set up to retry `run` (a catena.runs.Run): same manifest file
         (as it is now, so fixes apply), cluster profile and Lux root.
         """
+        run = cls._settle(run)
         record = run.record
         path = manifest or record.get('manifest')
         if not path or not Path(path).is_file():
@@ -385,6 +407,38 @@ class Manifest:
                                     f"give its new path")
         return cls(str(path), _submit=_submit, run_id=run_id, lux_root=record.get('lux_root'),
                    cluster=record.get('profile'), retry=run.run_id)
+
+    @staticmethod
+    def _settle(run):
+        """Before a retry, bring the run's job states up to date from the cluster.
+
+        The run store only knows what a catena that was watching saw. One that stopped
+        early (killed, its terminal closed, `catena run` without --wait) leaves jobs
+        that Slurm finished long ago still pending in the store, and a retry from those
+        states would run them again (test plan E1). A job that is still pending or
+        running can't be retried at all: it would run twice.
+        """
+        from ..executors import FINAL_STATES
+        # A job Slurm accepted just before catena stopped has no id in the store yet.
+        # Find it by its tag, so the retry waits for it or reuses it instead of
+        # submitting it a second time.
+        run.adopt_tagged(force=True)
+        if all(j.state in FINAL_STATES for j in run.jobs if j.jobid is not None):
+            return run
+        try:
+            run.refresh(events=False)
+        except Exception as e:
+            raise ValueError(f"can't check run {run.run_id} with the cluster before retrying "
+                             f"({e}); its recorded states may be out of date") from None
+        busy = [j.name for j in run.jobs if j.jobid is not None and j.state not in FINAL_STATES]
+        if busy:
+            shown = ', '.join(busy[:5]) + (f' and {len(busy) - 5} more' if len(busy) > 5 else '')
+            raise ValueError(f"{len(busy)} job{'s' if len(busy) > 1 else ''} of run {run.run_id} "
+                             f"{'are' if len(busy) > 1 else 'is'} still pending or running "
+                             f"({shown}): retrying now would run them twice. Wait for them "
+                             f"(catena status {run.run_id} --watch), or cancel the run "
+                             f"(catena cancel {run.run_id}), then retry")
+        return run
 
     # ---------- partial runs ----------
 
@@ -471,7 +525,9 @@ class Manifest:
         return self.selected is None or name in self.selected
 
     def _check_reused_outputs(self) -> None:
-        """On the cluster's own filesystem, check every reused input is still there."""
+        """On the cluster's own filesystem, check every reused input is still there. A run
+        on this machine reading a remote run's outputs copies a sample of each with
+        `sample` (catena.lib.sample), and refuses without it."""
         if self.remote or not self.reuse:
             return
         for jobdef in self.definitions:
@@ -482,17 +538,47 @@ class Manifest:
                 src = self.reuse.get(producer)
                 if src is None:
                     continue
+                if src.get('remote') and self.sample_mb is not None:
+                    self._sample_input(producer, output, src)
+                    continue
                 path = Path(str(lux.run_folder(src['lux_root'], src['run']))) / producer / output
                 if not (path / '_lux.json').is_file():
                     if src.get('remote'):
                         raise ValueError(
                             f"'{jobdef.name}' reads {ref} from run {src['run']}, which ran on "
                             f"cluster {src.get('cluster') or '?'}: its outputs are on the cluster "
-                            f"({path}), not on this machine. Run '{producer}' here too (add it "
-                            f"to --only), or run on the cluster")
+                            f"({path}), not on this machine. Copy a sample of them here with "
+                            f"--sample [MB], run '{producer}' here too (add it to --only), or "
+                            f"run on the cluster")
                     raise ValueError(f"'{jobdef.name}' reads {ref} from run {src['run']}, but "
                                      f"{path} is gone or incomplete; run '{producer}' again "
                                      f"(add it to --only)")
+
+    def _sample_input(self, producer: str, output: str, src: Dict[str, Any]) -> None:
+        """Copy a sample of a remote run's output to this run's Lux root and read it from
+        there: the producer's reused outputs then come from <lux root>/_samples/<run>."""
+        from ..lib.files import FileAccessError
+        from ..lib.sample import fetch_sample
+        from ..runs import Run
+        samples = Path(self.lux_root) / '_samples'
+        if not src.get('sampled'):
+            src['remote_lux_root'] = src['lux_root']
+        root = f"{lux.run_folder(src['remote_lux_root'], src['run'])}/{producer}/{output}"
+        dest = Path(str(lux.run_folder(str(samples), src['run']))) / producer / output
+        try:
+            files = Run.load(src['run']).files
+            budget = None if self.sample_mb < 0 else self.sample_mb     # < 0: the default
+            meta = fetch_sample(files, root, dest, budget, run=src['run'])
+        except FileAccessError as e:
+            raise ValueError(f"couldn't copy a sample of {producer}.{output} from run "
+                             f"{src['run']}: {e}") from None
+        src.update(lux_root=str(samples), sampled=True)
+        self.sampled[f'{producer}.{output}'] = meta
+        s = meta.get('sample') or {}
+        logger.info(f"{producer}.{output}: a sample of {s.get('files')} of "
+                    f"{s.get('of_files')} files ({(s.get('bytes') or 0) / 1024 / 1024:.1f} MB"
+                    + (f", {meta.get('rows')} of {s.get('rows_of')} rows" if 'rows' in meta
+                       else '') + f") from run {src['run']}")
 
     def plan(self) -> TaskDAG:
         """Validate the manifest and return its DAG without touching the cluster."""
@@ -558,6 +644,7 @@ class Manifest:
             self.lux_backend.check()
         snap = self._snapshot()
         self._names = {d.name for d in self.definitions}
+        tuner = self._tuner(cp)
         for jobdef in self.definitions:
             if not self.runs(jobdef.name):
                 continue
@@ -574,6 +661,16 @@ class Manifest:
             if self.partition and cp.backend == 'slurm':
                 opts.setdefault('partition', self.partition)
             own_cwd = 'current_directory' in opts
+            # insights: what the job runs, and the requests `optimize` changes
+            code = self.job_codes[jobdef.name] = job_code(jobdef, self._base())
+            if tuner is not None:
+                try:
+                    opts, self.requested[jobdef.name] = tuner.apply(jobdef.name, opts, code)
+                except Exception as e:           # never let insights stop a run
+                    logger.warning(f"insights: couldn't tune {jobdef.name}: {e}")
+                    self.requested[jobdef.name] = requested_from(opts)
+            else:
+                self.requested[jobdef.name] = requested_from(opts)
 
             # one log per array task: %A is the array's job id, %a the task
             jid = '%A_%a' if jobdef.array is not None else '%j'
@@ -620,6 +717,33 @@ class Manifest:
         # build now so bad references / cycles fail before anything is submitted
         self.jobs.build_dag(external={d.name for d in self.definitions if not self.runs(d.name)})
 
+    def _base(self) -> Path:
+        return Path(self.base_dir) if self.base_dir else Path(self.manifest).parent
+
+    @property
+    def pipeline(self) -> Optional[str]:
+        """The key insights group this manifest's runs by (catena.insights.pipeline_key)."""
+        from_text = (self.base_dir is not None
+                     and Path(self.manifest).parent.resolve() != Path(self.base_dir).resolve())
+        return pipeline_key(self.pipeline_name, str(self.manifest),
+                            str(self.base_dir) if self.base_dir else None, from_text)
+
+    def _tuner(self, cp):
+        """The Tuner for this submit, or None when `optimize: off` or the run store
+        can't be read (insights never stop a run)."""
+        spec = self.optimize_spec
+        if spec is not None and spec.mode == 'off':
+            return None
+        try:
+            from ..store import _owner, open_store
+            tuner = Tuner(open_store(), self.pipeline, spec, owner=_owner(),
+                          limits=getattr(cp, 'optimize_limits', None))
+        except Exception as e:
+            logger.warning(f"insights: couldn't read this pipeline's history: {e}")
+            return None
+        self.tuning_notes = tuner.notes
+        return tuner
+
     def _snapshot(self):
         """
         Take the project's code snapshot (also when only planning, so code over the
@@ -665,11 +789,24 @@ class Manifest:
         if getattr(self, '_snap', None) is not None and not self.remote:
             from ..lib import snapshot
             snapshot.store(self._snap, self.lux_root)
+        # The run is recorded before its first job goes, and each job's id as soon as
+        # Slurm accepts it. A catena that is killed half way (test plan E1) then leaves a
+        # run that `catena status` shows and `catena retry` finishes, instead of jobs in
+        # Slurm that no run knows about.
+        store = self.save_run()
+        for ref, meta in self.sampled.items():
+            producer = ref.split('.', 1)[0]
+            store.add_event(self.run_id, producer, 'sampled',
+                            {'output': ref, **(meta.get('sample') or {}),
+                             'rows': meta.get('rows')})
         try:
-            self.jobs.submit()
-        finally:
-            # record whatever was submitted, even if a later job failed to submit
-            self.save_run()
+            record_tuned(store, self.run_id,
+                         [{'name': n, 'requested': r} for n, r in self.requested.items()],
+                         self.optimize_spec.mode if self.optimize_spec else 'suggest')
+        except Exception as e:
+            logger.warning(f"insights: couldn't record tuned events: {e}")
+        self.jobs.submit(on_submit=lambda job: store.set_job_id(self.run_id, job.name,
+                                                                job.jobid))
         self.submitted = True
         return self.jobs
 
@@ -691,6 +828,8 @@ class Manifest:
                     "array": ({"count": job.array.count, "slurm": job.array.slurm,
                                "params": job.array.params}
                               if getattr(job, 'array', None) is not None else None),
+                    "code": self.job_codes.get(job.name),
+                    "requested": self.requested.get(job.name),
                 })
             elif jobdef.name in self.reuse:
                 jobs.append({
@@ -712,6 +851,9 @@ class Manifest:
             "parent_run": self.parent_run,
             "notify": self.notify or None,
             "code": self.code,
+            "pipeline": self.pipeline,
+            "optimize": (self.optimize_spec.model_dump() if self.optimize_spec is not None
+                         else None),
             "jobs": jobs,
         }
 

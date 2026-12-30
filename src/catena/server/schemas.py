@@ -25,6 +25,10 @@ class RunIn(ManifestIn):
     from_run: Optional[str] = Field(
         None, description="reuse outputs of this run (id, prefix, or 'latest' for this "
                           "manifest) for the jobs that don't run")
+    sample_mb: Optional[float] = Field(
+        None, description="when `from_run` ran on a cluster and this run doesn't: copy a "
+                          "sample of each output it reads, up to this many MB per output "
+                          "(0 or less: the server's default)")
 
 
 class RetryIn(BaseModel):
@@ -35,6 +39,12 @@ class RetryIn(BaseModel):
     yaml: Optional[str] = Field(None, description="the manifest as YAML text")
     base_dir: Optional[str] = Field(None, description="folder scripts are relative to (with yaml)")
     run_id: Optional[str] = Field(None, description="id for the new run")
+
+
+class ApplyIn(BaseModel):
+    """Which of a job's recommendations to keep applying at submit (all of memory, time
+    and CPUs that have one when not given)."""
+    kinds: Optional[List[str]] = Field(None, description="memory, time and/or cpus")
 
 
 class GraphIn(BaseModel):

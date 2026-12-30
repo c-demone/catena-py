@@ -168,7 +168,8 @@ def cmd_run(args) -> int:
     manifest = Manifest(args.manifest, _submit=False, run_id=args.run_id,
                         lux_root=args.lux_root, cluster=args.cluster,
                         only=_names(args.only), downstream=args.downstream,
-                        from_run=args.from_run, partition=args.partition)
+                        from_run=args.from_run, partition=args.partition,
+                        sample=args.sample)
     return _submit_and_show(manifest, args, 'catena run')
 
 
@@ -178,7 +179,7 @@ def cmd_retry(args) -> int:
     try:
         run = load_run(args.run)
         manifest = Manifest.retry_of(run, manifest=args.manifest, run_id=args.run_id)
-    except (RunNotFound, FileNotFoundError) as e:
+    except (RunNotFound, FileNotFoundError, ValueError) as e:
         console.print(f'[bold red]✖ {e}[/bold red]')
         return 1
     return _submit_and_show(manifest, args, f'catena retry · from {run.run_id}')
@@ -310,6 +311,113 @@ def cmd_runs(args) -> int:
                       r['manifest'] or '')
     console.print(table if runs else '[dim]no runs recorded yet[/dim]')
     return 0
+
+
+def cmd_insights(args) -> int:
+    """Per job of a pipeline: requested against used over recent runs, and what to ask for
+    next time (catena.insights)."""
+    from . import insights
+    from .store import _owner, open_store
+    store = open_store()
+    owner = _owner()
+    if not args.pipeline:
+        rows = store.pipelines(owner=owner)
+        if args.json:
+            print(json.dumps([{**r, 'name': insights.display_name(r['pipeline'])}
+                              for r in rows], indent=1))
+            return 0
+        table = Table(title='pipelines', box=box.SIMPLE_HEAVY, title_justify='left')
+        for col in ('name', 'runs', 'last run', 'pipeline'):
+            table.add_column(col, justify='right' if col == 'runs' else 'left')
+        for r in rows:
+            table.add_row(insights.display_name(r['pipeline']), str(r['runs']),
+                          _when(r['last_submitted']), r['pipeline'])
+        console.print(table if rows else '[dim]no runs recorded yet[/dim]')
+        return 0
+    try:
+        pipeline = insights.resolve(store, args.pipeline, owner=owner)
+    except LookupError as e:
+        console.print(f'[red]{e}[/red]')
+        return 1
+    try:
+        if args.apply:
+            kinds = args.only.split(',') if args.only else None
+            out = insights.apply_recommendations(store, pipeline, args.apply, owner, kinds,
+                                                 by=owner or 'cli')
+            console.print(f"[green]✔[/green] {args.apply}: the next runs ask for "
+                          + ', '.join(f'{k} {v}' for k, v in out.items())
+                          + f" (until `catena insights {args.pipeline} --reset {args.apply}`)")
+            return 0
+        if args.reset:
+            insights.reset(store, pipeline, args.reset, owner)
+            console.print(f"[green]✔[/green] {args.reset}: back to the manifest's own values")
+            return 0
+        if args.resume:
+            insights.resume(store, pipeline, args.resume, owner, by=owner or 'cli')
+            console.print(f"[green]✔[/green] {args.resume}: tuning is on again")
+            return 0
+    except LookupError as e:
+        console.print(f'[red]{e}[/red]')
+        return 1
+    report = insights.pipeline_insights(store, pipeline, owner=owner, window=args.window,
+                                        job=args.job)
+    if args.json:
+        print(json.dumps(report, indent=1, default=str))
+        return 0
+    _print_insights(report)
+    return 0
+
+
+def _print_insights(report) -> None:
+    p = report['settings']['percentile']
+    console.print(f"[bold]{report['name']}[/bold]  optimize: {report['mode']}  "
+                  f"[dim]last {report['runs']} runs · {report['pipeline']}[/dim]")
+    table = Table(box=box.SIMPLE_HEAVY)
+    for col in ('job', 'runs', 'memory MB (asked / peak)', 'time (limit / longest)',
+                'CPUs (eff.)', 'wait p50', 'core-h', 'ended'):
+        table.add_column(col)
+    recs = []
+    for j in report['jobs']:
+        req, used = j['requested'], j['used']
+        peak = (used['peak_memory_mb'] or {}).get('max')
+        long = (used['elapsed_seconds'] or {}).get('max')
+        eff = (used['cpu_efficiency'] or {}).get('p50')
+        wait = (j['queue_wait_seconds'] or {}).get('p50')
+        table.add_row(
+            j['job'], str(j['runs']),
+            f"{req.get('memory_mb') or '-'} / {peak:.0f}" if peak else f"{req.get('memory_mb') or '-'} / -",
+            f"{req.get('time_minutes') or '-'} min / {_secs(long)}",
+            f"{req.get('cpus') or '-'}" + (f" ({eff:.0%})" if eff is not None else ''),
+            _secs(wait), f"{(j['core_hours'] or {}).get('total', 0):.1f}",
+            ', '.join(f'{n} {k.lower()}' for k, n in j['endings'].items()))
+        if j['tuning'] and j['tuning']['paused']:
+            recs.append(f"[yellow]⏸[/yellow] {j['job']}: tuning paused, {j['tuning']['reason']}")
+        for r in j['recommendations']:
+            if r['value'] is None or r['kind'] == 'reuse':
+                recs.append(f"[dim]·[/dim] {j['job']} {r['kind']}: {r['reason']}")
+            else:
+                cur = r['current'] if r['current'] is not None else 'not set'
+                recs.append(f"[cyan]→[/cyan] {j['job']} {r['kind']}: {cur} → [bold]{r['value']}"
+                            f"[/bold] {r['unit']}  [dim]{r['reason']}[/dim]"
+                            + ('' if r['auto'] else ' [dim](suggestion)[/dim]'))
+    console.print(table)
+    if recs:
+        console.print('[bold]recommendations[/bold]')
+        for line in recs:
+            console.print('  ' + line)
+        if report['mode'] != 'auto':
+            console.print(f"[dim]apply one with `catena insights {report['name']} --apply <job>`,"
+                          f" or set `optimize: auto` in the manifest[/dim]")
+    else:
+        console.print(f'[dim]no recommendations: jobs ask for about what they use '
+                      f'(p{p:g}), or have too few runs yet[/dim]')
+
+
+def _secs(seconds) -> str:
+    if seconds is None:
+        return '-'
+    seconds = int(seconds)
+    return _dur(seconds) if seconds >= 60 else f'{seconds}s'
 
 
 def _bar(start, end, t0, t1, width=30, style='cyan') -> str:
@@ -857,6 +965,10 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument('--from-run', default=None, metavar='RUN',
                    help="reuse outputs of this run (id, prefix, or 'latest' for this manifest) "
                         "for the jobs that don't run")
+    p.add_argument('--sample', nargs='?', type=float, const=-1, default=None, metavar='MB',
+                   help="when --from-run ran on a cluster and this run doesn't: copy a sample "
+                        "of each output it reads, up to MB per output (default "
+                        "$CATENA_SAMPLE_MAX_MB, else 64)")
     p.set_defaults(func=cmd_run)
 
     p = sub.add_parser('retry', parents=[common],
@@ -882,6 +994,23 @@ def build_parser() -> argparse.ArgumentParser:
     p = sub.add_parser('runs', parents=[common], help='list recent runs')
     p.add_argument('--limit', type=int, default=20)
     p.set_defaults(func=cmd_runs)
+
+    p = sub.add_parser('insights', parents=[common],
+                       help='requested against used per job of a pipeline, and recommendations')
+    p.add_argument('pipeline', nargs='?',
+                   help="a pipeline's name or manifest (none: list the pipelines with runs)")
+    p.add_argument('--job', default=None, help='only this job')
+    p.add_argument('--window', type=int, default=None,
+                   help="how many recent runs to look at (default: the manifest's, else 20)")
+    p.add_argument('--json', action='store_true')
+    g = p.add_mutually_exclusive_group()
+    g.add_argument('--apply', metavar='JOB',
+                   help="ask for JOB's recommended memory, time and CPUs from the next run on")
+    g.add_argument('--reset', metavar='JOB', help="back to the manifest's own values for JOB")
+    g.add_argument('--resume', metavar='JOB',
+                   help='turn tuning back on for JOB after a failure paused it')
+    p.add_argument('--only', metavar='KINDS', help='with --apply: memory, time, cpus (comma-separated)')
+    p.set_defaults(func=cmd_insights)
 
     p = sub.add_parser('show', parents=[common], help='timeline, details and resource use of a run')
     p.add_argument('run', help="run id, a unique prefix of it, or 'latest'")

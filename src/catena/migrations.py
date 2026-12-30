@@ -62,7 +62,7 @@ DEFAULT_ORG = 'default'
 # `schema_migrations` (the database's own bookkeeping) and `leases` (which replica does
 # the server's background work), which belong to the server, not to an organisation.
 ORG_TABLES = ('runs', 'jobs', 'events', 'sessions', 'clusters', 'audit',
-              'cluster_overrides')
+              'cluster_overrides')      # tuning (catena 7) is made with its org_id
 
 MODES = ('auto', 'check', 'off')
 
@@ -131,11 +131,62 @@ def add_org_id(store: "RunStore", tables: Sequence[str]) -> None:
                               f"DEFAULT '{DEFAULT_ORG}'")
 
 
+def _index_runs_by_time(store: "RunStore") -> None:
+    """The runs list, a user's runs and `--from-run latest` all want the newest runs
+    first: index runs by submission time, alone, by owner and by manifest. Without
+    them every list read the whole table (test plan E6)."""
+    for name, cols in (('runs_submitted', 'submitted'), ('runs_owner_submitted', 'owner, submitted'),
+                       ('runs_manifest_submitted', 'manifest, submitted')):
+        store._db.execute(f'CREATE INDEX IF NOT EXISTS {name} ON runs ({cols})')
+
+
+TUNING = """
+CREATE TABLE IF NOT EXISTS tuning (
+    pipeline    TEXT NOT NULL,
+    job         TEXT NOT NULL,
+    owner       TEXT NOT NULL DEFAULT '',
+    overrides   TEXT,
+    paused      INTEGER NOT NULL DEFAULT 0,
+    reason      TEXT,
+    updated     DOUBLE PRECISION,
+    updated_by  TEXT,
+    org_id      TEXT NOT NULL DEFAULT 'default',
+    PRIMARY KEY (pipeline, job, owner)
+)"""
+
+
+def _insights(store: "RunStore") -> None:
+    """Insights (0.9, catena.insights):
+
+    runs.pipeline   what a pipeline's runs have in common: the manifest's `name:`, else
+                    its path (a manifest sent as text: its project folder). Runs made
+                    before this migration get their manifest's path.
+    runs.optimize   the manifest's `optimize:` settings when the run was submitted
+    jobs.code       a hash of what the job runs (script, command, arguments, container,
+                    modules, environment), so a changed job starts a new history
+    jobs.requested  CPUs, memory, time limit and partition catena asked for, and which
+                    of them `optimize` changed (and from what)
+    tuning          per pipeline, job and owner: values applied on top of the manifest
+                    at submit, and whether `auto` is paused for the job (after a
+                    failure that followed a change)
+    """
+    for table, column in (('runs', 'pipeline'), ('runs', 'optimize'), ('jobs', 'code'),
+                          ('jobs', 'requested')):
+        if column not in store._columns(table):
+            store._db.execute(f'ALTER TABLE {table} ADD COLUMN "{column}" TEXT')
+    store._db.execute("UPDATE runs SET pipeline = manifest WHERE pipeline IS NULL")
+    store._db.execute('CREATE INDEX IF NOT EXISTS runs_pipeline_submitted '
+                      'ON runs (pipeline, submitted)')
+    store._db.execute(TUNING)
+
+
 # Numbered on from the schema versions catena kept in `meta` before 0.9 (1 to 4), so
 # version 4 means the same thing in both places.
 CATENA: Tuple[Migration, ...] = (
     Migration('catena', 4, 'tables made before migrations', _tables_before_migrations),
     Migration('catena', 5, 'organisation id', lambda s: add_org_id(s, ORG_TABLES)),
+    Migration('catena', 6, 'index runs by time', _index_runs_by_time),
+    Migration('catena', 7, 'insights', _insights),
 )
 
 

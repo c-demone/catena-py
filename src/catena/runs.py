@@ -19,9 +19,14 @@ from typing import Any, Dict, Iterator, List, Optional
 
 from loguru import logger
 
+from . import insights
 from .executors import (FINAL_STATES, SUCCESS_STATES, JobDetails, Usage, executor_for,
                         expand_log_path)
 from .store import RunStore, open_store
+
+
+# run id -> when adopt_tagged last asked Slurm (it costs a query)
+_ADOPT_ASKED: Dict[str, float] = {}
 
 
 class RunNotFound(LookupError):
@@ -233,6 +238,39 @@ class Run:
     def done(self) -> bool:
         return all(j.state in FINAL_STATES for j in self.jobs if j.jobid is not None)
 
+    def adopt_tagged(self, force: bool = False) -> int:
+        """Record the ids of jobs Slurm accepted that the run store doesn't know: a
+        `catena run` killed between Slurm's answer and recording it leaves a job running
+        that no run knows about (test plan E1). Slurm has each job's tag in its comment
+        (catena:<run>:<job>), so one query finds them. Returns how many it found.
+
+        `refresh()` asks at most once a minute per run, and only while jobs lack an id;
+        `force` asks now (before a retry)."""
+        from .lib.slurmrest import tag_for
+        unknown = [j for j in self.jobs if j.jobid is None
+                   and j.state not in ('REUSED', 'SKIPPED')]
+        if not unknown:
+            return 0
+        now = time.time()
+        if not force and now - _ADOPT_ASKED.get(self.run_id, 0) < 60:
+            return 0
+        _ADOPT_ASKED[self.run_id] = now
+        try:
+            tagged = self.executor.find_tagged(tag_for(self.run_id, ''))
+        except Exception as e:
+            logger.debug(f"couldn't look for {self.run_id}'s jobs by tag: {e}")
+            return 0
+        found = 0
+        for j in unknown:
+            if j.name in tagged:
+                self.store.set_job_id(self.run_id, j.name, tagged[j.name])
+                logger.warning(f"{j.name} of {self.run_id} was submitted as {tagged[j.name]} "
+                               "but not recorded: found it by its tag")
+                found += 1
+        if found:
+            self.reload()
+        return found
+
     def refresh(self, events: bool = True) -> Dict[str, Optional[str]]:
         """
         Poll the cluster once and record what changed: states, details of jobs
@@ -240,7 +278,18 @@ class Run:
         driver's events. Children of a failed afterok parent are cancelled and
         marked SKIPPED (Slurm would leave them pending forever).
         """
+        if self.status in ('RUNNING', 'UNKNOWN'):
+            self.adopt_tagged()
         states = {j.name: j.state for j in self.jobs}
+        # one request for every unfinished job, not one per job (test plan E2)
+        asking = [j.jobid for j in self.jobs
+                  if j.jobid is not None and j.state not in FINAL_STATES and not j.array]
+        live: Dict[str, Optional[str]] = {}
+        if asking:
+            try:
+                live = self.executor.states(asking)
+            except Exception as e:
+                logger.debug(f"states of {self.run_id}: {e}")
         for job in self.jobs:
             if job.jobid is None:
                 continue
@@ -262,6 +311,8 @@ class Run:
                     if d is not None and d.array_tasks:
                         self.store.set_tasks(self.run_id, job.name, d.array_tasks)
                     new = d.state if d is not None and d.state else self.executor.state(job.jobid)
+                elif str(job.jobid) in live:
+                    new = live[str(job.jobid)]
                 else:
                     new = self.executor.state(job.jobid)
                 if self.store.record_state(self.run_id, job.name, new):
@@ -269,6 +320,13 @@ class Run:
                 states[job.name] = new
             if states[job.name] in FINAL_STATES:
                 self._capture(job, states[job.name])
+                if states[job.name] in insights.FAILED_FOR:
+                    # out of memory or time after `optimize` changed that request:
+                    # pause tuning for the job (cheap when nothing was tuned)
+                    try:
+                        insights.after_final(self, job, states[job.name])
+                    except Exception as e:
+                        logger.warning(f"insights: {job.name}: {e}")
         self.reload()
         if self.done and self.status in ('RUNNING', 'UNKNOWN'):
             ok = all(j.state == 'COMPLETED' for j in self.jobs if j.jobid is not None)

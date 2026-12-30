@@ -6,6 +6,24 @@
 #   planned    the tool or feature isn't built yet: the step records "waiting", not a miss
 #   submit     the command a `submit` step runs, in a fresh copy of the generated
 #              pipeline ({work}); it must submit every job and may keep running after
+#   start      the command a fault step (E1) starts and then breaks
+#   recover    what the tool's user runs after a fault left jobs missing (none: the
+#              tool can't recover, as with a bare sbatch loop)
+#   watch      what a watch step (E2) runs: submit a long pipeline and keep watching it
+#   rest       true if the tool talks to slurmrestd, so the proxy's faults apply
+#   catena     true for catena itself: the harness also reads its run store
+#   first, retry, only, downstream
+#              the phases of a retry step (E4): run the pipeline with one job set to
+#              fail, finish what the failure left undone, then run one job and that job
+#              with everything after it from the retry's outputs. A tool without one of
+#              these skips that phase. {only} is the job the harness chose.
+#   outputs    where a retry step finds the jobs' outputs: lux (catena's run folders
+#              under $LUX_ROOT) or files ({work}/out/<job>.txt)
+#   gc         (E4) the command that removes code snapshots no run uses
+#   snapshot   what a snapshot step runs on {repo_dir} (E4)
+#   serve      the server an api or streams step loads (E6); {port} and {api_token}
+#              are chosen by the harness, the store comes in CATENA_STORE
+#   live, cancel  (E6) start one run that stays live, {run_id}; cancel it
 #
 # Values: {work} the run's folder, {cluster} and {partition} from lab.toml, {jobs} the
 # pipeline's job count, {token} the run's job-name token.
@@ -15,13 +33,48 @@
 version = "sbatch --version"
 requires = ["cmd:sbatch"]
 submit = "bash {work}/submit.sh"
+start = "bash {work}/submit.sh"
 
 # The thing under test. No --wait: the run ends when every job is accepted, which is
 # what a submit step measures.
 [catena]
 version = "catena version"
 requires = ["cmd:catena"]
-submit = "catena run {work}/catena.yml --cluster {cluster} --partition {partition}"
+# --run-id: the harness reads the run back by the token (E5 compares its task states)
+submit = "catena run {work}/catena.yml --cluster {cluster} --partition {partition} --run-id {token}"
+# {profile} is the cluster profile, or a copy of it that goes through the fault proxy
+start = "catena run {work}/catena.yml --cluster {profile} --partition {partition} --run-id {token}"
+recover = "catena retry {token} --run-id {token}-retry --wait --poll 2"
+# catena run --wait watches the way catena status --watch does (both refresh the run)
+watch = "catena run {work}/catena.yml --cluster {cluster} --partition {partition} --run-id {token} --wait --poll {poll}"
+rest = true
+catena = true
+# E4: one run with a job that fails once, then retry, then --only and --downstream from
+# the retry's outputs. The harness sets LUX_ROOT to {work}/lux for every phase.
+first = "catena run {work}/catena.yml --cluster {cluster} --partition {partition} --run-id {token} --wait --poll 2"
+retry = "catena retry {token} --run-id {token}-r --wait --poll 2"
+only = "catena run {work}/catena.yml --cluster {cluster} --partition {partition} --only {only} --from-run {token}-r --run-id {token}-o --wait --poll 2"
+downstream = "catena run {work}/catena.yml --cluster {cluster} --partition {partition} --only {only} --downstream --from-run {token}-r --run-id {token}-d --wait --poll 2"
+outputs = "lux"
+gc = "catena gc --lux-root {work}/lux"
+# a snapshot timed inside a fresh Python with catena installed (reuse.snap)
+snapshot = "{python} -m catena_bench.reuse snap {repo_dir}"
+# E6: catena serve with no webhook watcher (it would add its own reads to the store)
+serve = "catena serve --host 127.0.0.1 --port {port} --token {api_token} --watch 0"
+live = "catena run {work}/live.yml --cluster {cluster} --partition {partition} --run-id {run_id}"
+cancel = "catena cancel {run_id}"
+# E7: one replica of a team server, with its run watcher on (it sends the webhooks of
+# runs nobody watches; only the lease holder works). --no-plugins: no sign-in provider
+# in the change tier, one shared token instead
+replica = "catena serve --host 127.0.0.1 --port {port} --token {api_token} --watch {watch} --no-plugins"
+# E3: the round trip ({pipeline}: sdk or plain), an array's parts, the contract's errors
+roundtrip = "catena run {work}/roundtrip-{pipeline}.yml --cluster {cluster} --partition {partition} --run-id {token} --wait --poll 2"
+# E10: Insights against the answer key, and the replay's jump (tuning.py; rep n is
+# pipeline n of the history)
+recommend = "{python} -m catena_bench.tuning recommend {dag} {rep} {work}"
+jump = "{python} -m catena_bench.tuning replay {dag} {rep} auto {work} --runs {runs} --warm {warm} --jump-at {jump_at}"
+parts = "catena run {work}/array-parts.yml --cluster {cluster} --partition {partition} --run-id {token} --wait --poll 2"
+contract = "catena run {work}/contract-errors.yml --cluster {cluster} --partition {partition} --run-id {token} --wait --poll 2"
 
 # Snakemake 8+ with its Slurm executor plugin. Snakemake hands a job to Slurm only once
 # its parents have finished, so on a DAG its "accepted" time includes the jobs' own run
@@ -33,15 +86,81 @@ submit = "catena run {work}/catena.yml --cluster {cluster} --partition {partitio
 version = "snakemake --version"
 requires = ["cmd:snakemake"]
 submit = "snakemake -s {work}/Snakefile -d {work} --executor slurm --jobs {jobs} --default-resources slurm_partition={partition} --quiet"
+start = "snakemake -s {work}/Snakefile -d {work} --executor slurm --jobs {jobs} --default-resources slurm_partition={partition} --quiet"
+# run again: Snakemake reruns what has no output yet (--rerun-incomplete for half-written)
+recover = "snakemake -s {work}/Snakefile -d {work} --executor slurm --jobs {jobs} --default-resources slurm_partition={partition} --quiet --rerun-incomplete"
+watch = "snakemake -s {work}/Snakefile -d {work} --executor slurm --jobs {jobs} --default-resources slurm_partition={partition} --quiet"
+# E4's baseline: --keep-going runs every job the failure doesn't block, as catena does;
+# running again with --rerun-incomplete is how Snakemake finishes a broken run
+first = "snakemake -s {work}/Snakefile -d {work} --executor slurm --jobs {jobs} --default-resources slurm_partition={partition} --quiet --keep-going"
+retry = "snakemake -s {work}/Snakefile -d {work} --executor slurm --jobs {jobs} --default-resources slurm_partition={partition} --quiet --keep-going --rerun-incomplete"
+outputs = "files"
 
 # Nextflow with its Slurm executor; nextflow.config lifts its submit-rate throttle.
 [nextflow]
 version = "nextflow -version 2>&1 | grep -m1 version"
 requires = ["cmd:nextflow"]
 submit = "nextflow -q run {work}/main.nf -c {work}/nextflow.config -process.queue={partition} -w {work}/nf-work"
+watch = "nextflow -q run {work}/main.nf -c {work}/nextflow.config -process.queue={partition} -w {work}/nf-work"
+
+# E3's ways to write one table ({lib}: pyarrow, polars or pandas; {mb} megabytes),
+# each timed in a fresh Python after the table is built (handoff.write_once)
+[lux]
+requires = ["python:{lib}", "python:lux"]
+seal = "{python} -m catena_bench.handoff write lux {lib} {mb} {work}/out"
+
+[plain]
+requires = ["python:{lib}", "python:lux"]
+seal = "{python} -m catena_bench.handoff write plain {lib} {mb} {work}/out"
+
+[direct]
+requires = ["python:{lib}"]
+seal = "{python} -m catena_bench.handoff write direct {lib} {mb} {work}/out"
+
+[same]
+requires = ["python:{lib}"]
+seal = "{python} -m catena_bench.handoff write same {lib} {mb} {work}/out"
+
+# E10's replay: one pipeline run `runs` times in each `optimize:` mode, through catena's
+# own Tuner and run store, with each job's use drawn from the history's distributions
+[off]
+requires = ["python:catena"]
+replay = "{python} -m catena_bench.tuning replay {dag} {rep} off {work} --runs {runs} --warm {warm}"
+
+[suggest]
+requires = ["python:catena"]
+replay = "{python} -m catena_bench.tuning replay {dag} {rep} suggest {work} --runs {runs} --warm {warm}"
+
+[auto]
+requires = ["python:catena"]
+replay = "{python} -m catena_bench.tuning replay {dag} {rep} auto {work} --runs {runs} --warm {warm}"
+
+# E4's floor for snapshots: git's own archive of the same files, compressed the same way
+# (the generated repositories are committed with a fixed author and date)
+[git-archive]
+version = "git --version"
+requires = ["cmd:git", "path:{repo_dir}/.git"]
+snapshot = "git -C {repo_dir} archive --format=tar.gz HEAD | wc -c"
 
 # The plain sbatch loop of E2's floor step: {count} trivial jobs, nothing else.
 [sbatch-loop]
 version = "sbatch --version"
 requires = ["cmd:sbatch"]
 submit = "for i in $(seq {count}); do sbatch --parsable -p {partition} -o /dev/null -e /dev/null -J {token}_floor_$i --wrap true >/dev/null; done"
+
+# The scheduler's floor while a pipeline sits in the queue and nobody watches it:
+# the sbatch loop submits, then nothing asks.
+[no-watcher]
+requires = ["cmd:sbatch"]
+watch = "bash {work}/submit.sh && sleep 1000000"
+
+# catena serve's watcher with catena-app's monitor open on the run.
+[catena-serve]
+planned = "a team server with catena-app's monitor open on the run, which the nightly lab sets up (booklet Appendix A)"
+watch = "true"
+
+# E4's remote snapshot: catena run on a work_dir profile, timed until the first job
+# starts on the cluster.
+[catena-remote]
+planned = "a remote profile (lab-remote, with work_dir and ssh_files) in the nightly lab (booklet Appendix A)"
+submit = "true"

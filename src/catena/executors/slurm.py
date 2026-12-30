@@ -229,6 +229,10 @@ def parse_node(node: Dict[str, Any]) -> NodeUsage:
         free_memory_mb=_int(node.get('free_mem')))
 
 
+# a refresh asks for every job at once from this many unfinished jobs up
+BATCH_MIN = 4
+
+
 class SlurmExecutor(Executor):
 
     def __init__(self, profile: str):
@@ -255,6 +259,41 @@ class SlurmExecutor(Executor):
             state = acct.state if acct else None
         return state
 
+    def states(self, job_ids: List[Any]) -> Dict[str, Optional[str]]:
+        """Several jobs' states in one request to slurmctld, not one per job.
+
+        Watching a run used to ask for each unfinished job on every poll: about two
+        controller requests per job per poll, so a 1,000-job run polled every 10 s asked
+        slurmctld some 200 times a second (test plan E2). Now one GET /jobs answers for
+        all of them. Jobs slurmctld has already forgotten (MinJobAge) are looked up one
+        at a time, from accounting, as before. A run with only a few jobs left keeps
+        asking for each, since a list of every job on a busy cluster costs more than a
+        handful of single lookups."""
+        ids = [str(j) for j in job_ids]
+        if len(ids) < BATCH_MIN:
+            return super().states(ids)
+        from ..lib.slurmrest import parse_job_state
+        try:
+            jobs = self._get(f"{self.rest.base}/jobs")
+        except requests.RequestException:
+            return super().states(ids)
+        wanted = set(ids)
+        grouped: Dict[str, List[Dict[str, Any]]] = {}
+        for job in jobs:
+            parent = job.get('array_job_id')
+            if isinstance(parent, dict):
+                parent = parent.get('number') if parent.get('set', True) else None
+            key = str(parent) if parent else str(job.get('job_id'))
+            if key in wanted:
+                grouped.setdefault(key, []).append(job)
+        out: Dict[str, Optional[str]] = {}
+        for jid in ids:
+            if jid in grouped:
+                out[jid] = parse_job_state({'jobs': grouped[jid]})
+            else:
+                out[jid] = self.state(jid)           # forgotten by slurmctld: accounting
+        return out
+
     def details(self, job_id) -> Optional[JobDetails]:
         return parse_jobs(self._get(f"{self.rest.base}/job/{job_id}"))
 
@@ -269,6 +308,12 @@ class SlurmExecutor(Executor):
 
     def cancel(self, job_id) -> None:
         self.rest.cancel(job_id)
+
+    def find_tagged(self, prefix: str) -> Dict[str, Any]:
+        """Every job slurmctld still holds (GET /jobs), by its catena tag. Finished jobs
+        drop out of slurmctld after MinJobAge (5 minutes by default)."""
+        from ..lib.slurmrest import tagged_jobs
+        return tagged_jobs(self._get(f"{self.rest.base}/jobs"), prefix)
 
     def nodes(self, partition: Optional[str] = None) -> List[NodeUsage]:
         response = requests.get(f"{self.rest.base}/nodes", headers=self.rest.headers(),

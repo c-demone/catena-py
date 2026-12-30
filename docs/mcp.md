@@ -26,6 +26,7 @@ separate tools your client asks you to confirm.
 | `job_metrics` | CPU, memory and GPU samples next to what the job asked for |
 | `run_outputs`, `preview_output` | the data a run produced, and the first rows of a table |
 | `list_clusters`, `cluster_partitions` | the clusters, their partitions and idle nodes |
+| `list_pipelines`, `pipeline_insights` | per job of a pipeline: requested against used over recent runs, and recommendations ([insights](insights.md)) |
 | `validate_manifest`, `plan_manifest` | check a manifest, or see what it would submit, without running it |
 
 ## Connecting a client

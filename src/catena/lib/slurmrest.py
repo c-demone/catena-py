@@ -37,6 +37,27 @@ def parse_job_state(data: Dict[str, Any]) -> Optional[str]:
     return one(jobs[0])
 
 
+def tag_for(run_id: str, job: str) -> str:
+    """The tag catena puts in each job's Slurm `comment`: `catena:<run id>:<job name>`."""
+    return f"catena:{run_id}:{job}"
+
+
+def tagged_jobs(jobs: List[Dict[str, Any]], prefix: str) -> Dict[str, int]:
+    """From a GET /jobs answer, the jobs whose comment starts with a catena tag under
+    `prefix` ('catena:<run id>:'), as {job name: Slurm job id}. An array counts once,
+    by its array job id. A comment the manifest set follows the tag after a space."""
+    found: Dict[str, int] = {}
+    for job in jobs or []:
+        comment = (job.get('comment') or '').split(' ', 1)[0]
+        if not comment.startswith(prefix):
+            continue
+        jid = job.get('array_job_id')
+        if isinstance(jid, dict):
+            jid = jid.get('number') if jid.get('set', True) else None
+        found.setdefault(comment[len(prefix):], int(jid or job['job_id']))
+    return found
+
+
 def read_json(response, api_version: str) -> Dict[str, Any]:
     """
     Body of a slurmrestd response. A non-JSON answer almost always means the

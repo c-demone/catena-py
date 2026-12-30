@@ -140,7 +140,9 @@ def collect(base: Path, max_mb: float = DEFAULT_MAX_MB, exclude: Iterable[str] =
     limit = int(max_mb * 1024 * 1024)
     if total > limit:
         biggest = sorted(files, key=lambda x: -x[1].stat().st_size)[:5]
-        names = ', '.join(f"{r} ({_mb(f.stat().st_size)})" for r, f in biggest)
+        # name the files that matter: the big ones, not four small ones after them (E4)
+        big = [x for x in biggest if x[1].stat().st_size * 20 >= limit] or biggest
+        names = ', '.join(f"{r} ({_mb(f.stat().st_size)})" for r, f in big)
         raise SnapshotTooBig(
             f"the project's code is {_mb(total)}, over the snapshot limit of {_mb(limit)}. "
             f"Biggest files: {names}. Leave data out with .gitignore or snapshot.exclude, "
@@ -148,8 +150,9 @@ def collect(base: Path, max_mb: float = DEFAULT_MAX_MB, exclude: Iterable[str] =
 
     listed, digest = [], hashlib.sha256()
     buf = io.BytesIO()
-    # mtime=0 in the gzip header too, so the same files give the same bytes
-    with gzip.GzipFile(fileobj=buf, mode='wb', mtime=0) as gz, \
+    # mtime=0 in the gzip header too, so the same files give the same bytes. Level 6, as
+    # git archive and gzip use: level 9 took three times as long for a few % less (E4)
+    with gzip.GzipFile(fileobj=buf, mode='wb', mtime=0, compresslevel=6) as gz, \
             tarfile.open(fileobj=gz, mode='w', format=tarfile.PAX_FORMAT) as tar:
         for rel, full in files:
             data = full.read_bytes()
@@ -230,4 +233,7 @@ cd "$catena_run_code" || exit 6
 
 
 def _mb(n: int) -> str:
+    """A size for a message: KB under a megabyte, so a small file never reads 0.0 MB."""
+    if n < 1024 * 1024:
+        return f"{max(n / 1024, 0.1):.1f} KB" if n else "0 KB"
     return f"{n / 1024 / 1024:.1f} MB"

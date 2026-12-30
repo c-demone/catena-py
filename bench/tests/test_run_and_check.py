@@ -143,8 +143,8 @@ def test_ratio_verdicts_need_the_whole_interval(tmp_path):
 def test_cli_names_commands_that_come_later(capsys):
     assert cli.main(['cloud', 'up', 'aks']) == 2
     assert 'spend' in capsys.readouterr().err
-    assert cli.main(['gen', 'array', '--seed', '5']) == 2
-    assert 'C-154' in capsys.readouterr().err
+    with pytest.raises(SystemExit, match='--out'):                 # gen lux is real now (E3)
+        cli.main(['gen', 'lux', '--seed', '3'])
 
 
 def test_cli_passes_unknown_options_to_the_step():
@@ -168,3 +168,58 @@ def test_cli_end_to_end(lab_dir, fake_slurm, tmp_path, capsys):
     import pyarrow.parquet as pq
     t = pq.read_table(Path(out) / 'samples.parquet')
     assert t.num_rows > 0 and 'value' in t.column_names
+
+
+def test_one_run_at_a_time(lab_dir, fake_slurm, tmp_path, monkeypatch):
+    monkeypatch.setenv('TMPDIR', str(tmp_path))
+    held = runner.take_lock()
+    try:
+        with pytest.raises(spec.SpecError, match='another catena-bench run'):
+            runner.take_lock()
+    finally:
+        held.close()
+    runner.take_lock().close()
+
+
+def test_a_watch_step_counts_requests_in_the_window(lab_dir, fake_slurm, monkeypatch):
+    """A watch step waits for every job, then reads the counters around the window."""
+    from catena_bench import slurm
+    readings = iter([{'rpc_by_type': {'REQUEST_JOB_INFO': 10, 'REQUEST_STATS_INFO': 3},
+                      'rpc_by_user': {}},
+                     {'rpc_by_type': {'REQUEST_JOB_INFO': 70, 'REQUEST_STATS_INFO': 9},
+                      'rpc_by_user': {}}])
+    monkeypatch.setattr(slurm, 'sdiag', lambda: next(readings))
+    monkeypatch.setattr(runner.time, 'sleep', lambda s: None)   # no real minutes
+    step = spec.Step('watch', 'w', ['fast'], measure='watch', timeout=30)
+    work = lab_dir.parent / 'w'
+    from catena_bench import gen
+    [folder] = gen.gen_dags(['wide:3'], 0, lab_dir.parent / 'd')
+    gen.stamp(folder, work, 'cbw')
+    values = {'work': str(work), 'jobs': 3, 'minutes': 1, 'settle': 0}
+    cmd = f'python3 {HERE}/fake_tool.py {work} {fake_slurm} 0'
+    res = runner.run_watch(cmd, step, values, lab_dir.parent / 'w.log', dict(__import__('os').environ))
+    assert res.ok, res.note
+    # 60 requests (the sdiag ones left out) over a window of ~0 real minutes is huge;
+    # what matters here is that the window was read and STATS_INFO dropped
+    assert res.metrics['rpc_per_min'] > 0 and 'REQUEST_JOB_INFO' in res.note
+    assert 'STATS_INFO' not in res.note
+
+
+def test_a_complete_step_measures_submission_and_makespan(lab_dir, monkeypatch, tmp_path):
+    """run_complete waits for every task, then reads makespan from the tasks' times."""
+    from catena_bench import slurm
+    t0 = __import__('time').time()
+    done = [{'id': f'7_{i}', 'name': 'cbx_arr', 'state': 'FAILED' if i == 2 else 'COMPLETED',
+             'submit': t0, 'start': t0 + i, 'end': t0 + i + 10} for i in range(4)]
+    monkeypatch.setattr(slurm, 'tasks_since', lambda start, who=None: done)
+    monkeypatch.setattr(slurm, 'queue_size', lambda who=None: 0)
+    monkeypatch.setattr(slurm, 'wait_empty', lambda who=None, timeout=0: True)
+    monkeypatch.setattr(slurm, 'cancel', lambda ids: None)
+    monkeypatch.setattr(runner, '_next_second', lambda: None)
+    monkeypatch.setattr(runner.time, 'sleep', lambda s: None)
+    step = spec.Step('run', 'r', ['x'], measure='complete', timeout=30)
+    res = runner.run_complete('true', step, {'jobs': 4, 'work': str(tmp_path)},
+                              tmp_path / 'r.log', dict(__import__('os').environ))
+    assert res.ok, res.note
+    assert res.metrics['makespan_s'] == 13 and res.metrics['failed'] == 1
+    assert res.metrics['tasks_seen'] == 4 and 'accepted_s' in res.metrics

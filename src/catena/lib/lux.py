@@ -192,6 +192,10 @@ catena_cmd+=({shlex.quote(container.image)} "$task_script")
 
 # Lux Local's sealing (catena.lib.lux_backends.LocalBackend)
 LOCAL_SEAL = 'if command -v lux >/dev/null 2>&1; then lux seal "$1"; else python3 -m lux seal "$1"; fi'
+# what a failed seal says next: Lux Local seals with whatever python3 the job's PATH
+# finds, so a job that puts another Python first (a venv, a module) fails here (E4)
+SEAL_HINT = ("sealing runs the lux command, else python3 -m lux: put catena's environment "
+             "on the job's PATH, or pip install catena where python3 points")
 
 
 def wrap_script(script: str, task: str, outputs: Optional[Dict[str, dict]],
@@ -241,6 +245,7 @@ def wrap_script(script: str, task: str, outputs: Optional[Dict[str, dict]],
         return script
 
     marker = f"CATENA_SCRIPT_{uuid.uuid4().hex}"
+    seal_hint = SEAL_HINT if seal_shell is None else "the Lux backend's seal command failed"
     parts = [f"#!/bin/bash{' -l' if login else ''}",
              f"# --- catena driver for task '{task}' ---"]
     if array is not None:
@@ -348,7 +353,7 @@ lux_collect() {{
     n="$(ls -d "$2"/task-*/_lux.json 2>/dev/null | wc -l)"
     [ "$n" -ge {len(array.indices)} ] || return 0
     mkdir "$2/.catena-collect" 2>/dev/null || return 0
-    lux_seal "$2" >/dev/null || {{ rmdir "$2/.catena-collect"; echo "catena: failed to seal output '$1'" >&2; return 1; }}
+    lux_seal "$2" >/dev/null || {{ rmdir "$2/.catena-collect"; echo "catena: failed to seal output '$1' ({seal_hint})" >&2; return 1; }}
     rmdir "$2/.catena-collect"
     {ev_sealed}
 }}
@@ -366,7 +371,7 @@ lux_finish() {{
             {ev_missing}
             return 1
         fi
-        lux_seal "$2" >/dev/null || {{ echo "catena: failed to seal output '$1'" >&2; return 1; }}
+        lux_seal "$2" >/dev/null || {{ echo "catena: failed to seal output '$1' ({seal_hint})" >&2; return 1; }}
     fi
     {ev_sealed}
 }}

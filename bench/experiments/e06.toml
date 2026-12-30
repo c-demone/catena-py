@@ -1,0 +1,125 @@
+# SPDX-License-Identifier: AGPL-3.0-only
+# E6 · The API and live streams under load (booklet section 8, procedure e6.typ, C-155)
+#
+# The api step seeds a store of each kind and size (once; seed-store keeps it) and loads
+# catena serve on it at each rate. Postgres comes from CATENA_BENCH_POSTGRES (a server
+# the harness may create databases on); without it the Postgres settings are skipped.
+# The streams step needs Slurm: run it in the dev container or the lab.
+# Running the whole test suite on Postgres (step 2 of the procedure) is CI's `postgres`
+# job, so it isn't repeated here.
+
+id = "E6"
+title = "The API and live streams under load"
+release = "0.9"
+tiers = ["change", "nightly"]
+seed = 6
+question = "How fast do the runs list, a run's detail and its live stream answer when the store holds 100,000 runs, and 100 people watch at once? Does the store behave the same on SQLite and Postgres?"
+hypothesis = "On Postgres, the runs list and a run's detail answer in under 200 ms at the 95th percentile with 100,000 runs and 100 open streams; on SQLite, a desktop store of 10,000 runs does the same."
+decides = ["Whether catena serve's store queries hold up at a team's history", "How many live streams one replica serves"]
+
+[[steps]]
+id = "api"
+title = "The app's mix of calls at a fixed rate, on each store and size"
+tools = ["catena"]
+measure = "api"
+matrix = { store = ["sqlite", "postgres"], size = { change = ["0", "10k", "100k"], nightly = ["0", "10k", "100k", "300k"] }, rate = { change = [10, 50], nightly = [10, 50, 200] } }
+vars = { seconds = { change = 20, nightly = 120 }, events = 30 }
+reps = { change = 2, nightly = 5 }
+warmup = 0
+timeout = 3600
+
+[[steps]]
+id = "streams"
+title = "N live streams over three running runs; every event must arrive, quickly"
+tools = ["catena"]
+measure = "streams"
+requires = ["cmd:sbatch"]
+matrix = { streams = { change = [10, 50, 100], nightly = [20, 100, 500] } }
+# interval: how often each stream looks (?interval=, as the app's monitor asks);
+# tick_every: how often the harness adds an event to each run
+vars = { minutes = { change = 1, nightly = 10 }, live_runs = 3, interval = 2, tick_every = 2 }
+reps = { change = 1, nightly = 3 }
+warmup = 0
+timeout = 3600
+
+[[rules]]
+id = "E6.1"
+status = "proposed"
+text = "The runs list answers in under 200 ms (p95) at 100,000 runs on Postgres"
+kind = "max"
+step = "api"
+metric = "list_p95_ms"
+subject = "catena"
+where = { store = "postgres", size = "100k" }
+bar = 200
+
+[[rules]]
+id = "E6.2"
+status = "proposed"
+text = "A run's detail answers in under 200 ms (p95) at 100,000 runs on Postgres"
+kind = "max"
+step = "api"
+metric = "detail_p95_ms"
+subject = "catena"
+where = { store = "postgres", size = "100k" }
+bar = 200
+
+[[rules]]
+id = "E6.3"
+status = "proposed"
+text = "On SQLite, the runs list answers in under 200 ms (p95) at 10,000 runs"
+kind = "max"
+step = "api"
+metric = "list_p95_ms"
+subject = "catena"
+where = { store = "sqlite", size = "10k" }
+bar = 200
+
+[[rules]]
+id = "E6.4"
+status = "proposed"
+text = "On SQLite, a run's detail answers in under 200 ms (p95) at 10,000 runs"
+kind = "max"
+step = "api"
+metric = "detail_p95_ms"
+subject = "catena"
+where = { store = "sqlite", size = "10k" }
+bar = 200
+
+[[rules]]
+id = "E6.5"
+status = "proposed"
+text = "No request fails under load"
+kind = "zero"
+step = "api"
+metric = "errors"
+subject = "catena"
+
+[[rules]]
+id = "E6.6"
+status = "proposed"
+text = "No stream misses an event at 100 streams"
+kind = "zero"
+step = "streams"
+metric = "missed_events"
+subject = "catena"
+where = { streams = 100 }
+
+[[rules]]
+id = "E6.7"
+status = "proposed"
+text = "No event reaches a stream more than 5 seconds after it happened"
+kind = "zero"
+step = "streams"
+metric = "late_events"
+subject = "catena"
+
+[[rules]]
+id = "E6.8"
+status = "proposed"
+text = "The runs list still answers in under 200 ms (p95) while the streams are open"
+kind = "max"
+step = "streams"
+metric = "list_during_streams_p95_ms"
+subject = "catena"
+bar = 200

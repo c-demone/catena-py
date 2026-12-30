@@ -12,9 +12,10 @@ $ catena-bench run E2 --out $RUN --prepare   # generate the pipelines, then ever
 $ catena-bench check E2 $RUN                 # summary.md: every rule and its verdict
 ```
 
-It starts with E2's submit steps. Each experiment's own Linear issue (C-150 to C-159)
-adds its experiment file and the commands it needs; a command the booklet names that
-isn't written yet says which issue brings it.
+It has E1 (faults during submission), E2 (submitting, with and without background load,
+and watching) and E5 (job arrays and sweeps). Each other experiment's Linear issue adds
+its experiment file and the commands it needs; a command the booklet names that isn't
+written yet says which issue brings it.
 
 ## Contents
 
@@ -23,10 +24,18 @@ isn't written yet says which issue brings it.
 3. [How a run works](#how-a-run-works)
 4. [Experiment files](#experiment-files)
 5. [Generated pipelines](#generated-pipelines)
-6. [Result format](#result-format)
-7. [Verdicts and statistics](#verdicts-and-statistics)
-8. [Testing the harness](#testing-the-harness)
-9. [What it never does](#what-it-never-does)
+6. [Arrays (E5)](#arrays-e5)
+7. [Retries, reuse and snapshots (E4)](#retries-reuse-and-snapshots-e4)
+8. [The Lux hand-off (E3)](#the-lux-hand-off-e3)
+9. [The API and streams (E6)](#the-api-and-streams-e6)
+10. [A team server losing a replica (E7)](#a-team-server-losing-a-replica-e7)
+11. [Insights and tuning (E10)](#insights-and-tuning-e10)
+12. [Watching (E2)](#watching-e2)
+13. [Faults (E1)](#faults-e1)
+14. [Result format](#result-format)
+15. [Verdicts and statistics](#verdicts-and-statistics)
+16. [Testing the harness](#testing-the-harness)
+17. [What it never does](#what-it-never-does)
 
 ## What's here
 
@@ -35,6 +44,8 @@ isn't written yet says which issue brings it.
 | `catena_bench/cli.py` | The commands. Start here. |
 | `catena_bench/runner.py` | How a step runs: settings, warm-ups, interleaving, measuring, cleaning up. |
 | `catena_bench/gen.py` | Seeded DAGs, written for catena, `sbatch`, Snakemake and Nextflow. |
+| `catena_bench/probes.py` | E5's timings of `catena show` and the API, and the task-by-task state check. |
+| `catena_bench/faults.py` | E1's faults, and the proxy that breaks one slurmrestd answer on purpose. |
 | `catena_bench/slurm.py` | What the harness asks Slurm directly (`sacct`, `squeue`, `sdiag`, `scontrol`). |
 | `catena_bench/env.py` | Results folders and `manifest.json`. |
 | `catena_bench/check.py`, `stats.py` | Pass rules, medians, p95 and bootstrap intervals. |
@@ -154,6 +165,241 @@ time to the last job accepted includes the jobs' run times and its status pollin
 dependencies with it. Nextflow's submit-rate throttle is lifted in `nextflow.config`.
 Both are noted in `tools.toml` beside their command lines, because they change the
 comparison.
+
+## Arrays (E5)
+
+```console
+$ catena-bench gen array --seed 5 --tasks 100,1000,10000 --kinds count,sweep \
+    --fail 1% --sleep 1-30 --out /lab/e5
+```
+
+writes `count-N/` (`array: N`) and `sweep-N/` (a one-parameter sweep of N values) for
+each size: `tasks.tsv` holds each task's seeded sleep and whether it fails on purpose,
+`job.sh` runs one task, and `catena.yml`, `submit.sh` (one `sbatch --array`), `Snakefile`
+(one job per task, as Snakemake does it) and `main.nf` (Nextflow's `array` directive)
+run the same tasks. A step with `measure = "complete"` lets every task finish and
+records `accepted_s` (until Slurm has every task, counted task by task with `squeue -r`
+and `sacct`), `makespan_s` (first task started to last ended), `complete_s` and `failed`.
+For catena it also runs `catena status` once at the end and counts `mismatches`, tasks
+whose state in catena differs from sacct's. With `probe_every`, `catena show` (and the
+API, when a `catena serve` is running) is timed that often while catena's run goes on
+(`show_s`, `api_run_s`, `api_graph_s`); `catena-bench probe --run ID` does the same by
+hand.
+
+## Retries, reuse and snapshots (E4)
+
+```console
+$ catena-bench gen reuse --seed 4 --shape layers:10x10 --out /lab/e4
+$ catena-bench gen repos --seed 4 --out /lab/e4/repos
+```
+
+`gen reuse` writes E1's DAG with data: every job writes one Lux output (`kind: blob`)
+whose bytes follow from its name and its parents' outputs, which it reads as inputs, so
+the harness knows what every output must hold. The same jobs come as a `Snakefile` that
+writes `out/<job>.txt`. A step with `measure = "retry"` runs, in each repetition:
+
+1. **first**: the whole pipeline, with one seeded job set to fail on its first attempt
+   (a different one each repetition);
+2. **retry**: `catena retry` (Snakemake: run again with `--rerun-incomplete`);
+3. **only** and **downstream** (catena): one job, then that job and everything after
+   it, with `--from-run` the retry.
+
+Every job leaves a mark in `ran/` each time it starts, named with the phase, and the
+harness hashes every output after each phase. It counts `unneeded_reruns` (jobs a phase
+ran that it didn't need to), `missed_reruns`, `changed_outputs` (an output that existed
+before a phase and changed or vanished in it) and `wrong_outputs` (missing or not what
+it must be at the end). For catena it then plants a snapshot no run uses, makes both
+look old and runs `catena gc`: `gc_removed_in_use` and `gc_kept_unused` must be zero.
+The booklet asks for BLAKE3; SHA-256 from the standard library answers the same question
+with nothing to install.
+
+`gen repos` writes the four repository shapes, the same bytes on every machine for a
+seed: `small` (12 files), `project-40m` (5,000 files, 40 MB), `stray-data` (the same with
+a 30 MB file, over the 50 MB limit) and `ignored` (a `.gitignore` leaves the assets out),
+each committed to git with a fixed author and date. A step with `measure = "snapshot"`
+times catena's snapshot of each (inside a fresh Python, so start-up isn't counted)
+against `git archive --format=tar.gz` of the same commit, checks that the same tree
+gives the same hash every time (`hash_changes`) and that `stray-data` is refused with
+the big file named (`unrefused`), and keeps each shape's hash in `hashes.json`. To
+compare two machines:
+
+```console
+$ catena-bench run E4 --step snapshots --prepare      # on Linux, and on the Mac
+$ catena-bench hashes results/E4/<linux run> results/E4/<mac run>
+```
+
+Sending a snapshot to a remote cluster (`remote-snapshot`) needs the nightly lab's
+`lab-remote` profile and waits for it.
+
+## The Lux hand-off (E3)
+
+```console
+$ catena-bench gen lux --seed 3 --rows 10000 --out /lab/e3     # langs: auto
+$ catena-bench run E3 --prepare
+```
+
+`gen lux` writes the type matrix (`matrix.parquet`: integers of every width, floats with
+NaN and infinities, booleans, strings in every script, large strings, dictionaries,
+binary, dates, timestamps with and without a zone, decimals, lists, structs, nulls in
+every column) and two pipelines that pass it from leg to leg: Python with pyarrow, then
+polars, pandas, R and Julia where the machine has them (`--langs`), then a bash leg that
+copies a blob and checks its SHA-256, then Python again. `roundtrip-sdk.yml` uses
+Python's `lux` SDK; `roundtrip-plain.yml` uses each library on the `LUX_*` paths only.
+It also writes `array-parts.yml` (an array whose tasks each write a part of one output)
+and `contract-errors.yml` (a job that skips a declared output, one that writes an
+undeclared one).
+
+The `roundtrip` step compares every leg's table with the matrix, column by column (type,
+nulls, values, with NaN equal to NaN) and writes `compare-<pipeline>-<token>.json`; a
+difference that docs/lux.md names (`KNOWN` in handoff.py) is counted apart
+(`known_diffs`) from one it doesn't (`unexpected_diffs`). The `seal-cost` step writes
+one table (`mb` of it) four ways, each timed in a fresh Python after the table is
+built: `lux` (the SDK), `plain` (the library's own writer into `$LUX_OUT_*`, then the
+seal catena's driver runs), `direct` (the library's own writer, no Lux) and `same`
+(pyarrow writing what the SDK writes, no Lux). `plain` against `direct` is the cost of
+sealing; `lux` against `same` is the SDK's own cost, apart from its choice of zstd.
+
+## The API and streams (E6)
+
+```console
+$ catena-bench seed-store --seed 6 --runs 10k,100k --events 30 \
+    --stores 'sqlite:/lab/e6/store-{runs}.db,postgresql://catena:…@db/catena'
+$ CATENA_BENCH_POSTGRES=postgresql://catena:…@db/catena catena-bench run E6 --step api
+$ catena-bench run E6 --step streams          # where sbatch works
+$ catena-bench slowest --store /lab/e6/store-100000.db
+```
+
+`seed-store` fills a run store with seeded history: finished runs of 3 to 9 jobs, about
+30 events each, over the past year and 20 owners, written in batches through the store's
+own connection (so the schema is whatever catena's migrations made). On Postgres each
+size gets its own database next to the one named (`catena_bench_e6_<runs>`). A store
+remembers what it was seeded with, so seeding again does nothing; an api step seeds
+what it needs the same way.
+
+A step with `measure = "api"` starts `catena serve` on the store and sends it requests
+on a fixed schedule (an open loop, as k6's constant-arrival-rate does) in catena-app's
+mix: the runs list, a run's detail, its timeline and its events. It records each
+endpoint's median and p95 (`list_p95_ms`, `detail_p95_ms`, …), `errors`,
+`achieved_rps` and the server's memory. A step with `measure = "streams"` starts a few
+runs whose one job sleeps, opens N streams over them (`GET /runs/{id}/stream`), adds a
+numbered `bench_tick` event to each run every few seconds as a job's driver would, and
+then cancels the runs: every stream must have received every tick of its run
+(`missed_events`), each within 5 seconds (`late_events`), and the runs list is timed
+while the streams are open (`list_during_streams_p95_ms`). `slowest` prints the query
+plans behind the runs list and a run's detail.
+
+## A team server losing a replica (E7)
+
+```console
+$ export CATENA_BENCH_POSTGRES=postgresql://catena:…@db/catena
+$ catena-bench run E7                 # baseline, chaos and resume, where sbatch works
+$ catena-bench run E7 --step chaos --set stop=holder --set how=kill
+```
+
+A step with `measure = "ha"` starts replicas of `catena serve` (tools.toml's `replica`
+command, with the run watcher on) on one Postgres run store, a database of the
+harness's own on that server (`catena_bench_e7`), and a webhook receiver. Its `mode`:
+
+- **baseline**: one replica, a few runs with a webhook, no failures. `hook_delay_s` is
+  the time from a run's last job ending (sacct's End) to its webhook arriving.
+- **chaos**: runs submitted to random replicas, and during each a replica is stopped
+  (SIGTERM or SIGKILL, half each; `how` picks one) and started again `restart_after`
+  seconds later. `stop` picks the replica: `random` (the booklet's), `holder` (the
+  lease holder's, for more takeovers to time) or `other`. Every run must send exactly
+  one webhook (`wrong_webhooks`); `takeover_s` is the time from stopping the lease
+  holder to another replica holding the lease; every submission must be in the
+  audit log (`audit_missing`).
+- **resume**: streams follow one live run while replicas stop under them. A client
+  whose replica goes reconnects to the next with `Last-Event-ID`, as EventSource does
+  through a load balancer, and must end with every event of the run once
+  (`missing_events`, `repeated_events`).
+
+The change tier runs the watcher every 5 s; the nightly tier keeps catena serve's
+default of 60 s. The lab's Keycloak and load balancer aren't part of the change tier:
+`--no-plugins` and one token stand in for sign-in, and the client moves between
+replicas itself.
+
+## Insights and tuning (E10)
+
+```console
+$ catena-bench gen history --seed 10 --pipelines 30 --runs 50 --out /lab/e10
+$ catena-bench seff-report /lab/e10 --pipelines 10 > seff.txt     # for a hand-written key
+$ catena-bench load-history /lab/e10 --store /lab/e10/e10.db
+$ CATENA_STORE=/lab/e10/e10.db catena insights e10-p00
+$ catena-bench run E10 --prepare
+$ catena-bench check E10 <run> --answer-key my-key.csv           # optional
+```
+
+`gen history` gives each pipeline 2 to 4 jobs, each with a true distribution of peak
+memory, elapsed time and CPUs kept busy, and what its manifest asks for: about 40% of
+jobs over-ask, 15% under-ask memory (some of their runs end out of memory) and the rest
+ask for about the right amount. It writes `history.jsonl` (the runs, as accounting
+reports them), `truth.json` and `answer-key.csv`: what a careful person would set,
+from the true distribution (p95 peak plus 20% rounded up to 256 MB, p95 elapsed plus
+30% in whole minutes, enough CPUs to keep them 90% busy). `check --answer-key` scores
+the saved recommendations against another key instead, such as one written by hand
+from `seff-report` as the booklet asks.
+
+Each rep of a step is one pipeline:
+
+- `recommend` loads the pipeline's history into a fresh run store and asks catena's
+  Insights. A value more than 10% (and one step) from the key is a miss; a value
+  Insights kept as the manifest has it is a miss only past 20%, since Insights doesn't
+  recommend changes under 10%. Each pipeline's scored values go to `recommend/`.
+- `replay` runs the pipeline 50 times in each `optimize:` mode (the tools `off`,
+  `suggest` and `auto`) against a fresh store holding its first 10 runs. catena's
+  Tuner sets each job's requests as it does at submit, the job's use is drawn from its
+  true distribution (inputs growing where `truth.json` says), a run over its memory or
+  time ends out of memory or by timeout, and catena's hook for those (`after_final`)
+  sees it as it would from Slurm. It needs no cluster: one only adds hours and noise.
+  `over_mem_ratio` is the memory over-askers asked for against what their manifests
+  ask, in the same runs.
+- `jump` replays in `auto` with the first job's input doubling after 20 runs, and
+  checks that a failure after a change is followed by tuning paused for the job and a
+  next run that completes.
+
+## Watching (E2)
+
+A step with `measure = "watch"` runs each tool's `watch` command, which submits a long
+pipeline (jobs that `sleep 60`) and keeps watching it. Once every job is in, the harness
+reads the scheduler's counters, sleeps for `minutes`, and reads them again: the result is
+`rpc_per_min`, every request slurmctld served in that window except `sdiag`'s own, and a
+note naming the busiest request types. `no-watcher` submits with the sbatch loop and
+asks nothing, which gives the controller's floor. Nothing else should use the controller
+during a watch step.
+
+`catena-bench load --pending N` holds N jobs named `cbload_*` in the queue as background
+load (they never run), and `--remove` cancels them. Every count leaves them out. E2's
+`submit-busy` step adds and removes them itself.
+
+## Faults (E1)
+
+A step with `measure = "fault"` starts each tool's `start` command on a fresh copy of the
+DAG, breaks something at a random moment between `fault_after` and `fault_within` seconds,
+lets the tool recover as its user would, and counts in sacct what Slurm really did:
+
+| Fault | What happens |
+| --- | --- |
+| `kill-client` | `kill -9` of the tool and everything it started |
+| `lost-answer` | one submit (chosen from the seed) reaches slurmrestd and is accepted, then the connection is reset before the answer gets back |
+| `restd-down` | slurmrestd can't be reached for `down_s` seconds |
+| `ctld-restart` | the lab's `ctld_restart` command, which needs root on the controller; without it the fault is skipped and says why |
+
+`lost-answer` and `restd-down` need a tool that talks to slurmrestd. The harness puts its
+own small proxy between catena and slurmrestd (the role toxiproxy has in the booklet),
+through a copy of the cluster profile in the run's folder; your own profile isn't
+changed. The sbatch loop and Snakemake talk to slurmctld directly, so those two faults
+are recorded as not applying to them.
+
+Recovering: once the jobs Slurm has are finished (never over running jobs), the tool's
+`recover` command runs once if anything is missing: `catena retry`, or Snakemake run
+again. The sbatch loop has none, which is the baseline's point. Metrics: `duplicates`
+(jobs Slurm ran twice), `submitted_twice`, `missing` (never completed, even after
+recovery), `recovered`, `needed_retry`, and for catena `orphans` (jobs Slurm has that
+catena's run store doesn't know) and `recorded`.
+
+Only one `catena-bench run` per user goes at a time, since every count is "this user's
+jobs since the run began": a second one is refused.
 
 ## Result format
 

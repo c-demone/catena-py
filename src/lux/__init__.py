@@ -135,6 +135,10 @@ def put_table(name: str, data, format: str = "parquet",
                 data, tmp, format="parquet",
                 basename_template="part-{i}.parquet",
                 max_rows_per_file=max_rows_per_file,
+                # whole row groups: without a minimum every incoming batch became its
+                # own small row group (80 for a 200 MB table), which wrote 2.2 times
+                # slower and 25% bigger than pyarrow's own writer (test plan E3)
+                min_rows_per_group=min(max_rows_per_file, 1_000_000),
                 max_rows_per_group=min(max_rows_per_file, 1_000_000),
                 file_options=ds.ParquetFileFormat().make_write_options(compression="zstd"),
             )
@@ -169,6 +173,10 @@ def get_table(name: str, to: str = "dataset"):
       to="dataset" -> pyarrow.dataset.Dataset (column/row filtering before load)
       to="polars"  -> polars.LazyFrame
       to="arrow"   -> pyarrow.Table (loads everything)
+      to="pandas"  -> pandas.DataFrame with Arrow-backed columns (loads everything).
+                      Every type survives a round trip through put_table; pandas'
+                      default NumPy columns would turn integers with nulls into
+                      floats and NaN into null (test plan E3)
     """
     import pyarrow.dataset as ds
 
@@ -183,6 +191,9 @@ def get_table(name: str, to: str = "dataset"):
         import polars as pl
         return pl.scan_ipc(files) if fmt == "ipc" else pl.scan_parquet(files)
     dataset = ds.dataset(files, format=fmt)
+    if to == "pandas":
+        import pandas as pd
+        return dataset.to_table().to_pandas(types_mapper=pd.ArrowDtype)
     return dataset.to_table() if to == "arrow" else dataset
 
 

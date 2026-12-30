@@ -264,18 +264,19 @@ between them unchanged:
 Every run already records what each job asked for and what it used (Slurm accounting,
 since v0.4). v0.9 turns that into recommendations, and can apply them.
 
-- [ ] Insights API: `GET /pipelines/{p}/insights` and `catena insights`. Per job over its
+- [x] Insights API: `GET /pipelines/{p}/insights` and `catena insights`. Per job over its
       recent runs: CPUs, memory and time requested vs used, queue wait, core-hours, how it
       ended. A job is recognised across runs by pipeline and job name, plus the code hash
       and an input-size bucket from v0.8
-- [ ] Recommendations: memory, time limit, CPUs, partition, array parallelism, and skipping
+- [x] Recommendations: memory, time limit, CPUs, partition, array parallelism, and skipping
       work whose code and inputs haven't changed. The thresholds are settings
-- [ ] `optimize: off | suggest | auto` per pipeline (suggest is the default). `auto` applies
+- [x] `optimize: off | suggest | auto` per pipeline (suggest is the default). `auto` applies
       resource recommendations (memory, time, CPUs) at submit, within limits an admin sets
       and never below the highest peak seen; a failure after a change restores the old value
       and pauses `auto` for that job. Each change is a `tuned` event on the run, kept in the
       run store (the manifest stays the source of truth) and reversible
-- [ ] Insights tools in `catena mcp`
+- [x] Insights tools in `catena mcp`
+- [x] A local run reads a sample of a remote run's outputs (`--sample`), moved from v0.8
 - [x] catena's own CI runs against Postgres too (catena-enterprise's store), so a store
       change can't break team servers again
 - [x] Schema migrations (`catena migrate`, `CATENA_MIGRATE`), so a team server's replicas

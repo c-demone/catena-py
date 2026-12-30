@@ -37,7 +37,7 @@ from typing import Any, Dict, Iterator, List, Optional
 from . import migrations
 
 # the newest of catena's own migrations (catena.migrations.CATENA); also kept in meta
-SCHEMA_VERSION = 5
+SCHEMA_VERSION = 7
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT);
@@ -281,43 +281,49 @@ class RunStore:
         with self._tx() as db:
             db._q("""INSERT INTO runs (run_id, manifest, profile, cluster_profile,
                           lux_root, remote, work_dir, log_dir, submitted, status, owner,
-                          parent_run, notify, code)
-                          VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+                          parent_run, notify, code, pipeline, optimize)
+                          VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
                      ON CONFLICT (run_id) DO UPDATE SET manifest=excluded.manifest,
                           profile=excluded.profile, cluster_profile=excluded.cluster_profile,
                           lux_root=excluded.lux_root, remote=excluded.remote,
                           work_dir=excluded.work_dir, log_dir=excluded.log_dir,
                           submitted=excluded.submitted, status=excluded.status,
                           owner=excluded.owner, parent_run=excluded.parent_run,
-                          notify=excluded.notify, code=excluded.code""",
+                          notify=excluded.notify, code=excluded.code,
+                          pipeline=excluded.pipeline, optimize=excluded.optimize""",
                        (record['run_id'], record.get('manifest'), record.get('profile'),
                         record.get('cluster_profile'), record.get('lux_root'),
                         int(bool(record.get('remote'))), record.get('work_dir'),
                         record.get('log_dir'), _submitted(record, ts), status,
                         record.get('owner') or _owner(), record.get('parent_run'),
                         _dump(record.get('notify')) if record.get('notify') else None,
-                        _dump(record.get('code')) if record.get('code') else None))
+                        _dump(record.get('code')) if record.get('code') else None,
+                        record.get('pipeline') or record.get('manifest'),
+                        _dump(record.get('optimize')) if record.get('optimize') else None))
             db._q("INSERT INTO events (run_id, job, ts, kind, data) VALUES (?,?,?,?,?)",
                        (record['run_id'], None, _submitted(record, ts), 'run_submitted',
                         _dump({'jobs': len(record.get('jobs', []))})))
             for i, job in enumerate(record.get('jobs', [])):
                 db._q("""INSERT INTO jobs (run_id, name, position, job_id,
                               depends_on, inputs, outputs, stdout, stderr, state, reused_from,
-                              "array")
-                              VALUES (?,?,?,?,?,?,?,?,?,?,?,?)
+                              "array", code, requested)
+                              VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)
                          ON CONFLICT (run_id, name) DO UPDATE SET position=excluded.position,
                               job_id=excluded.job_id, depends_on=excluded.depends_on,
                               inputs=excluded.inputs, outputs=excluded.outputs,
                               stdout=excluded.stdout, stderr=excluded.stderr,
                               state=excluded.state, reused_from=excluded.reused_from,
-                              "array"=excluded."array"
+                              "array"=excluded."array", code=excluded.code,
+                              requested=excluded.requested
                          """,
                            (record['run_id'], job['name'], i,
                             None if job.get('jobid') is None else str(job['jobid']),
                             _dump(job.get('depends_on') or {}), _dump(job.get('inputs') or {}),
                             _dump(job.get('outputs') or []), job.get('stdout'),
                             job.get('stderr'), job.get('state'), job.get('reused_from'),
-                            _dump(job.get('array')) if job.get('array') else None))
+                            _dump(job.get('array')) if job.get('array') else None,
+                            job.get('code'),
+                            _dump(job.get('requested')) if job.get('requested') else None))
                 if job.get('jobid') is not None:
                     db._q("INSERT INTO events (run_id, job, ts, kind, data) VALUES (?,?,?,?,?)",
                                (record['run_id'], job['name'], _submitted(record, ts),
@@ -326,6 +332,17 @@ class RunStore:
                     db._q("INSERT INTO events (run_id, job, ts, kind, data) VALUES (?,?,?,?,?)",
                                (record['run_id'], job['name'], _submitted(record, ts),
                                 'job_reused', _dump({'from': job['reused_from']})))
+
+    @_locked
+    def set_job_id(self, run_id: str, job: str, job_id) -> None:
+        """A job of a recorded run was accepted by Slurm: store its id, as it happens."""
+        if job_id is None:
+            return
+        with self._tx() as db:
+            db._q("UPDATE jobs SET job_id=? WHERE run_id=? AND name=?",
+                  (str(job_id), run_id, job))
+            db._q("INSERT INTO events (run_id, job, ts, kind, data) VALUES (?,?,?,?,?)",
+                  (run_id, job, time.time(), 'job_submitted', _dump({'job_id': job_id})))
 
     @_locked
     def record_state(self, run_id: str, job: str, state: Optional[str],
@@ -395,6 +412,7 @@ class RunStore:
         run['remote'] = bool(run['remote'])
         run['notify'] = _load(run.get('notify'))
         run['code'] = _load(run.get('code'))
+        run['optimize'] = _load(run.get('optimize'))
         run['jobs'] = [self._job(r) for r in self._q(
             "SELECT * FROM jobs WHERE run_id=? ORDER BY position", (run_id,))]
         return run
@@ -548,18 +566,32 @@ class RunStore:
         return {r['lux_root'] for r in
                 self._q("SELECT DISTINCT lux_root FROM runs WHERE remote = 1")}
 
+    #: the columns of the runs list
+    LIST_COLUMNS = ('r.run_id, r.manifest, r.profile, r.cluster_profile, r.lux_root, r.remote, '
+                    'r.work_dir, r.log_dir, r.submitted, r.finished, r.status, r.owner, '
+                    'r.parent_run')
+
+    def list_runs_sql(self, owner: bool = False) -> str:
+        """The runs list's query (? for the owner when `owner`, then the limit).
+
+        The page of runs is chosen first, from the index on (owner,) submitted, and only
+        those runs' jobs are counted. Counting every run's jobs and then keeping the
+        newest took 1.4 s with 100,000 runs on SQLite (test plan E6); this is a few ms
+        whatever the store's size."""
+        cols = self.LIST_COLUMNS
+        where = 'WHERE owner = ? ' if owner else ''
+        return f"""
+            SELECT {cols}, COUNT(j.name) AS job_count,
+                   SUM(CASE WHEN j.state = 'COMPLETED' THEN 1 ELSE 0 END) AS completed
+            FROM (SELECT * FROM runs {where}ORDER BY submitted DESC LIMIT ?) r
+            LEFT JOIN jobs j ON j.run_id = r.run_id
+            GROUP BY {cols} ORDER BY r.submitted DESC"""
+
     @_locked
     def list_runs(self, limit: int = 20, owner: Optional[str] = None) -> List[Dict[str, Any]]:
         """Recent runs, newest first; only `owner`'s when given."""
-        where, args = ('WHERE r.owner = ?', [owner]) if owner is not None else ('', [])
-        cols = ('r.run_id, r.manifest, r.profile, r.cluster_profile, r.lux_root, r.remote, '
-                'r.work_dir, r.log_dir, r.submitted, r.finished, r.status, r.owner, '
-                'r.parent_run')
-        rows = self._q(f"""
-            SELECT {cols}, COUNT(j.name) AS job_count,
-                   SUM(CASE WHEN j.state = 'COMPLETED' THEN 1 ELSE 0 END) AS completed
-            FROM runs r LEFT JOIN jobs j ON j.run_id = r.run_id {where}
-            GROUP BY {cols} ORDER BY r.submitted DESC LIMIT ?""", args + [limit])
+        args = ([owner] if owner is not None else []) + [limit]
+        rows = self._q(self.list_runs_sql(owner is not None), args)
         return [dict(r) for r in rows]
 
     @_locked
@@ -579,20 +611,99 @@ class RunStore:
         return row['run_id'] if row else None
 
     @_locked
-    def events(self, run_id: str, job: Optional[str] = None) -> List[Dict[str, Any]]:
+    def events(self, run_id: str, job: Optional[str] = None,
+               after: int = 0) -> List[Dict[str, Any]]:
+        """A run's events in order; only those with an id above `after` when given (a
+        stream's next look)."""
         sql = "SELECT * FROM events WHERE run_id=?"
         args: list = [run_id]
         if job:
             sql += " AND job=?"
             args.append(job)
+        if after:
+            sql += " AND id > ?"
+            args.append(after)
         rows = self._q(sql + " ORDER BY ts, id", args)
         return [{**dict(r), 'data': _load(r['data']) or {}} for r in rows]
+
+    # ---------- insights (catena.insights) ----------
+
+    @_locked
+    def pipelines(self, owner: Optional[str] = None, limit: int = 200) -> List[Dict[str, Any]]:
+        """Pipelines with recorded runs, most recently run first: {pipeline, manifest,
+        runs, last_submitted}. Only `owner`'s runs when given."""
+        where, args = ('WHERE owner = ? ', [owner]) if owner is not None else ('', [])
+        rows = self._q(f"""SELECT pipeline, MAX(manifest) AS manifest, COUNT(*) AS runs,
+                                  MAX(submitted) AS last_submitted
+                           FROM runs {where}GROUP BY pipeline
+                           ORDER BY last_submitted DESC LIMIT ?""", args + [limit])
+        return [dict(r) for r in rows if r['pipeline']]
+
+    @_locked
+    def pipeline_runs(self, pipeline: str, limit: int = 20,
+                      owner: Optional[str] = None) -> List[Dict[str, Any]]:
+        """A pipeline's newest runs, newest first, each with its jobs (as get_run)."""
+        mine, args = (' AND owner = ?', [owner]) if owner is not None else ('', [])
+        runs = [dict(r) for r in self._q(
+            f"SELECT * FROM runs WHERE pipeline = ?{mine} ORDER BY submitted DESC LIMIT ?",
+            [pipeline] + args + [limit])]
+        if not runs:
+            return []
+        marks = ','.join('?' for _ in runs)
+        jobs: Dict[str, List[Dict[str, Any]]] = {}
+        for r in self._q(f"SELECT * FROM jobs WHERE run_id IN ({marks}) ORDER BY position",
+                         [r['run_id'] for r in runs]):
+            jobs.setdefault(r['run_id'], []).append(self._job(r))
+        for run in runs:
+            run['remote'] = bool(run['remote'])
+            run['code'] = _load(run.get('code'))
+            run['optimize'] = _load(run.get('optimize'))
+            run['jobs'] = jobs.get(run['run_id'], [])
+        return runs
+
+    @_locked
+    def tuning(self, pipeline: str, owner: Optional[str] = None) -> Dict[str, Dict[str, Any]]:
+        """job -> {overrides, paused, reason, updated, updated_by} for a pipeline."""
+        rows = self._q("SELECT * FROM tuning WHERE pipeline = ? AND owner = ?",
+                       (pipeline, owner or ''))
+        return {r['job']: {**dict(r), 'overrides': _load(r['overrides']) or {},
+                           'paused': bool(r['paused'])} for r in rows}
+
+    @_locked
+    def put_tuning(self, pipeline: str, job: str, owner: Optional[str] = None,
+                   overrides: Optional[Dict[str, Any]] = None, paused: Optional[bool] = None,
+                   reason: Optional[str] = None, by: Optional[str] = None) -> None:
+        """Change a job's tuning row; what isn't given stays as it was."""
+        with self._tx() as db:
+            row = db._q("SELECT * FROM tuning WHERE pipeline = ? AND job = ? AND owner = ?",
+                        (pipeline, job, owner or '')).fetchone()
+            row = dict(row) if row else {}
+            new_overrides = (overrides if overrides is not None
+                             else _load(row.get('overrides')) or {})
+            new_paused = int(paused if paused is not None else bool(row.get('paused')))
+            db._q("""INSERT INTO tuning (pipeline, job, owner, overrides, paused, reason,
+                                         updated, updated_by)
+                     VALUES (?,?,?,?,?,?,?,?)
+                     ON CONFLICT (pipeline, job, owner) DO UPDATE SET
+                         overrides=excluded.overrides, paused=excluded.paused,
+                         reason=excluded.reason, updated=excluded.updated,
+                         updated_by=excluded.updated_by""",
+                  (pipeline, job, owner or '', _dump(new_overrides), new_paused,
+                   reason if reason is not None else row.get('reason'), time.time(), by))
+
+    @_locked
+    def delete_tuning(self, pipeline: str, job: str, owner: Optional[str] = None) -> bool:
+        with self._tx() as db:
+            cur = db._q("DELETE FROM tuning WHERE pipeline = ? AND job = ? AND owner = ?",
+                        (pipeline, job, owner or ''))
+            return (cur.rowcount or 0) > 0
 
     @staticmethod
     def _job(row: sqlite3.Row) -> Dict[str, Any]:
         job = dict(row)
-        for key in ('depends_on', 'inputs', 'outputs', 'details', 'array', 'tasks'):
-            job[key] = _load(job[key])
+        for key in ('depends_on', 'inputs', 'outputs', 'details', 'array', 'tasks',
+                    'requested'):
+            job[key] = _load(job.get(key))
         job['jobid'] = job.pop('job_id')
         return job
 

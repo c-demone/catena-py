@@ -33,7 +33,9 @@ def test_the_real_experiment_files_load_in_every_tier(tier):
     for path in sorted(spec.EXPERIMENTS.glob('e[0-9]*.toml')):
         exp = spec.load_experiment(path.stem, tier)
         for step in exp.steps:
-            assert step.reps > 0, f'{exp.id} {step.id} has no repetitions in {tier}'
+            # an experiment with no leg in this tier (E6 has no cloud run) runs nothing there
+            if tier in exp.tiers:
+                assert step.reps > 0, f'{exp.id} {step.id} has no repetitions in {tier}'
             for t in step.tools:
                 assert t in tools, f'{exp.id} {step.id}: {t} is not in tools.toml'
                 assert step.action in tools[t], f'{t} has no {step.action} command'
