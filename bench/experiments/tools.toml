@@ -21,6 +21,9 @@
 #              under $LUX_ROOT) or files ({work}/out/<job>.txt)
 #   gc         (E4) the command that removes code snapshots no run uses
 #   snapshot   what a snapshot step runs on {repo_dir} (E4)
+#   serve      the server an api or streams step loads (E6); {port} and {api_token}
+#              are chosen by the harness, the store comes in CATENA_STORE
+#   live, cancel  (E6) start one run that stays live, {run_id}; cancel it
 #
 # Values: {work} the run's folder, {cluster} and {partition} from lab.toml, {jobs} the
 # pipeline's job count, {token} the run's job-name token.
@@ -56,6 +59,10 @@ outputs = "lux"
 gc = "catena gc --lux-root {work}/lux"
 # a snapshot timed inside a fresh Python with catena installed (reuse.snap)
 snapshot = "{python} -m catena_bench.reuse snap {repo_dir}"
+# E6: catena serve with no webhook watcher (it would add its own reads to the store)
+serve = "catena serve --host 127.0.0.1 --port {port} --token {api_token} --watch 0"
+live = "catena run {work}/live.yml --cluster {cluster} --partition {partition} --run-id {run_id}"
+cancel = "catena cancel {run_id}"
 
 # Snakemake 8+ with its Slurm executor plugin. Snakemake hands a job to Slurm only once
 # its parents have finished, so on a DAG its "accepted" time includes the jobs' own run

@@ -53,7 +53,7 @@ from typing import Any, Dict, Iterable, List, Optional
 
 import random
 
-from . import faults, gen, probes, reuse, slurm
+from . import api, faults, gen, probes, reuse, slurm
 from .env import MANIFEST, read_manifest
 from .spec import Experiment, SpecError, Step, by_tier, expand
 
@@ -72,7 +72,12 @@ UNITS = {'wall_s': 's', 'cpu_s': 's', 'accepted_s': 's', 'per_job_ms': 'ms',
          'retry_ran': 'jobs', 'only_ran': 'jobs', 'downstream_ran': 'jobs', 'jobs': 'jobs',
          'gc_removed_in_use': 'snapshots', 'gc_kept_unused': 'snapshots', 'snapshot_s': 's',
          'files': 'files', 'mb': 'MB', 'archive_mb': 'MB', 'hash_changes': '',
-         'refused': '', 'unrefused': ''}
+         'refused': '', 'unrefused': '', 'requests': '', 'errors': '', 'achieved_rps': 'req/s',
+         'server_rss_mb': 'MB', 'streams_open': 'streams', 'stream_errors': 'streams',
+         'missed_events': 'events', 'late_events': 'events', 'ticks_sent': 'events',
+         'list_during_streams_p95_ms': 'ms',
+         **{f'{k}_{p}_ms': 'ms' for k in ('list', 'detail', 'timeline', 'events')
+            for p in ('p50', 'p95')}}
 
 
 def now_iso() -> str:
@@ -586,10 +591,11 @@ class Runner:
                     reason = check_requires(spec.get('requires') or [], values)
                 if not reason and step.measure == 'fault':
                     reason = fault_reason(spec, str(values.get('fault', '')), values)
-                if not reason and step.measure in ('retry', 'snapshot') \
+                if not reason and step.measure == 'api':
+                    reason = api_reason(values)
+                if not reason and step.measure in ('retry', 'snapshot', 'api', 'streams') \
                         and not spec.get(step.action):
-                    reason = (f'has no {step.action!r} command: '
-                              f"{'it has no way to run a job again' if step.measure == 'retry' else 'it makes no snapshot'}")
+                    reason = f'has no {step.action!r} command in tools.toml'
                 if reason:
                     self.echo(f'  {t} {_fmt(setting)}: skipped, {reason}')
                     self.writer.skip(step.id, t, setting, reason)
@@ -624,6 +630,10 @@ class Runner:
             return self.one_retry(step, tool, setting, values, rep, warm, token, work, src)
         if step.measure == 'snapshot':
             return self.one_snapshot(step, tool, setting, values, rep, warm, token)
+        if step.measure == 'api':
+            return self.one_api(step, tool, setting, values, rep, warm, token)
+        if step.measure == 'streams':
+            return self.one_streams(step, tool, setting, values, rep, warm, token, work)
         cmd = self.command(tool, step, values)
         label = f"  {tool:<10} {_fmt(setting):<22} {'warm-up' if warm else f'rep {rep + 1}'}"
         if self.dry_run:
@@ -781,6 +791,95 @@ class Runner:
             self.failures += 1
 
 
+    def one_api(self, step: Step, tool: str, setting: Dict[str, Any],
+                values: Dict[str, Any], rep: int, warm: bool, token: str) -> None:
+        """One load run against catena serve on a seeded store (api.py)."""
+        spec = self.tools[tool]
+        kind, size = str(values['store']), str(values['size'])
+        rate, seconds = float(values['rate']), float(values.get('seconds', 60))
+        label = f"  {tool:<10} {_fmt(setting):<34} {'warm-up' if warm else f'rep {rep + 1}'}"
+        if self.dry_run:
+            self.echo(f"{label}: {rate:g} req/s for {seconds:g} s on {kind} {size}")
+            return
+        url = api.store_url(kind, size, values)
+        n = api.size_of(size)
+        seeded = api.seed_store(url, n, int(values.get('events', 30)), self.exp.seed,
+                                echo=lambda s: self.echo(f'    {s}'))
+        if not seeded.get('skipped'):
+            self.writer.write({'step': step.id, 'tool': tool, 'setting': setting,
+                               'seeded': seeded, 'token': token})
+        ids = api.sample_runs(url, seed=self.exp.seed)
+        log = self.out / 'logs' / step.id / f'{tool}-{_slug(setting)}-{rep + 1 if not warm else "w"}.log'
+        with api.Server(expand(spec[step.action], values, strict=False), url, log,
+                        self.env(values)) as server:
+            m = api.load(server.url, server.token, rate, seconds, ids, seed=self.exp.seed + rep)
+            m['server_rss_mb'] = server.rss_mb()
+        self.writer.sample(step.id, tool, setting, rep, warm, m, token)
+        self.echo(f"{label}: list p95 {m.get('list_p95_ms', '—')} ms, detail p95 "
+                  f"{m.get('detail_p95_ms', '—')} ms, {m['errors']} errors, "
+                  f"{m['achieved_rps']} req/s")
+
+    def one_streams(self, step: Step, tool: str, setting: Dict[str, Any],
+                    values: Dict[str, Any], rep: int, warm: bool, token: str,
+                    work: Path) -> None:
+        """Live runs, N streams on them, ticks added to the runs; count what arrives."""
+        spec = self.tools[tool]
+        n = int(values['streams'])
+        live = int(values.get('live_runs', 3))
+        seconds = float(values.get('minutes', 1)) * 60
+        label = f"  {tool:<10} {_fmt(setting):<22} {'warm-up' if warm else f'rep {rep + 1}'}"
+        if self.dry_run:
+            self.echo(f"{label}: {n} streams over {live} live runs for {seconds:g} s")
+            return
+        work.mkdir(parents=True, exist_ok=True)
+        store = str(work / 'streams.db')
+        env = {**self.env(values), 'CATENA_STORE': store}
+        # one job per run that sleeps past the end of the step, with a time limit to match
+        limit = int(seconds // 60) + 5
+        (work / 'live.yml').write_text(
+            '---\n# catena-bench E6: a run that stays live while streams watch it\n'
+            'version: 1.0\ncluster_profile: bench\njob_options:\n'
+            f'  - live: &live {{cpus_per_task: 1, tasks: 1, memory_per_node: 64, '
+            f'time_limit: {limit}}}\n'
+            f'jobs:\n  - sleeper:\n      command: sleep {int(seconds) + 240}\n      job: *live\n')
+        runs = [f'{token}-l{i}' for i in range(live)]
+        log = self.out / 'logs' / step.id / f'{tool}-{_slug(setting)}-{rep + 1 if not warm else "w"}.log'
+        log.parent.mkdir(parents=True, exist_ok=True)
+        start = time.time()
+        with open(log.with_suffix('.runs.log'), 'w') as out:
+            for r in runs:
+                subprocess.run(expand(spec['live'], {**values, 'run_id': r}), shell=True,
+                               executable='/bin/bash', env=env, cwd=work, stdout=out,
+                               stderr=subprocess.STDOUT, timeout=120)
+
+        def finish() -> None:
+            with open(log.with_suffix('.runs.log'), 'a') as out:
+                for r in runs:
+                    subprocess.run(expand(spec['cancel'], {**values, 'run_id': r}), shell=True,
+                                   executable='/bin/bash', env=env, cwd=work, stdout=out,
+                                   stderr=subprocess.STDOUT, timeout=120)
+        try:
+            with api.Server(expand(spec[step.action], values, strict=False), store, log,
+                            env) as server:
+                m = api.run_streams(server, store, runs, n, seconds,
+                                    float(values.get('tick_every', 2)),
+                                    float(values.get('interval', 2)), finish)
+        finally:
+            slurm.cancel([j['id'] for j in slurm.jobs_since(start)
+                          if j['state'] in ('PENDING', 'RUNNING')])
+        note = m.pop('note', '')
+        self.writer.sample(step.id, tool, setting, rep, warm, m, token)
+        if note:
+            self.writer.write({'step': step.id, 'tool': tool, 'setting': setting, 'rep': rep,
+                               'warmup': warm, 'note': note, 'token': token})
+        self.echo(f"{label}: {m['streams_open']} open, missed {m['missed_events']}, late "
+                  f"{m['late_events']} of {m['ticks_sent']} ticks, list p95 during "
+                  f"{m.get('list_during_streams_p95_ms', '—')} ms"
+                  f"{'  (' + note + ')' if note else ''}")
+        if not self.keep and not note:
+            shutil.rmtree(work, ignore_errors=True)
+
+
 def take_lock():
     """One run at a time per user: two runs would count each other's jobs (every count
     is "this user's jobs since the run began"). Held until the returned file closes."""
@@ -794,6 +893,19 @@ def take_lock():
         raise SpecError(f'another catena-bench run of {slurm.user()} is going on '
                         f'(lock {path}): two at once would count each other\'s jobs')
     return f
+
+
+def api_reason(values: Dict[str, Any]) -> Optional[str]:
+    """Why an api step can't run a setting here, or None."""
+    from importlib.util import find_spec
+    if find_spec('fastapi') is None or find_spec('catena') is None:
+        return "catena's server isn't installed (pip install 'catena[serve]')"
+    if str(values.get('store')) == 'postgres':
+        if not values.get('postgres'):
+            return 'no Postgres: set CATENA_BENCH_POSTGRES=postgresql://... (or postgres in lab.toml)'
+        if find_spec('catena_enterprise') is None or find_spec('psycopg') is None:
+            return "Postgres needs catena-enterprise's store and psycopg installed"
+    return None
 
 
 def fault_reason(tool: dict, fault: str, values: Dict[str, Any]) -> Optional[str]:

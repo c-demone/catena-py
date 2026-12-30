@@ -165,7 +165,7 @@ def test_store_upgrades_a_v1_database(tmp_path):
     assert 'parent_run' in store._columns('runs') and 'reused_from' in store._columns('jobs')
     assert 'notify' in store._columns('runs')
     assert {'array', 'tasks'} <= set(store._columns('jobs'))
-    assert store._q("SELECT value FROM meta WHERE key='schema'").fetchone()['value'] == '5'
+    assert store._q("SELECT value FROM meta WHERE key='schema'").fetchone()['value'] == '6'
     RunStore(path)                                    # opening again changes nothing
 
 

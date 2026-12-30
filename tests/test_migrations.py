@@ -38,9 +38,9 @@ def versions(store) -> list:
 @pytest.mark.sqlite_only
 def test_a_new_store_is_made_by_the_migrations(tmp_path):
     store = RunStore(tmp_path / 'new.db')
-    assert versions(store) == [('catena', 4), ('catena', 5)]
+    assert versions(store) == [('catena', 4), ('catena', 5), ('catena', 6)]
     assert migrations.pending(store) == []
-    assert store.meta_get('schema') == '5'
+    assert store.meta_get('schema') == '6'
     for table in ORG_TABLES:
         assert 'org_id' in store._columns(table), table
     # bookkeeping tables belong to the server, not an organisation
@@ -51,7 +51,7 @@ def test_a_new_store_is_made_by_the_migrations(tmp_path):
 @pytest.mark.sqlite_only
 def test_a_08_store_is_upgraded_in_place(tmp_path):
     store = RunStore(store_08(tmp_path / 'old.db'))
-    assert versions(store) == [('catena', 4), ('catena', 5)]
+    assert versions(store) == [('catena', 4), ('catena', 5), ('catena', 6)]
     run = store.get_run('r08')                       # nothing lost
     assert run['status'] == 'COMPLETED' and run['owner'] == 'alice'
     assert [j['name'] for j in run['jobs']] == ['clean']
@@ -65,7 +65,7 @@ def test_a_08_store_is_upgraded_in_place(tmp_path):
     store.add_run({'run_id': 'r09', 'submitted': 2, 'jobs': [{'name': 'a', 'jobid': 7}]})
     assert {r['org_id'] for r in store._q("SELECT org_id FROM jobs")} == {DEFAULT_ORG}
     RunStore(tmp_path / 'old.db')                    # opening again changes nothing
-    assert len(migrations.applied(store)) == 2
+    assert len(migrations.applied(store)) == 3
 
 
 @pytest.mark.sqlite_only
@@ -160,7 +160,7 @@ def test_replicas_starting_together_apply_each_migration_once(tmp_path, monkeypa
     assert not any(t.is_alive() for t in threads), 'a replica is still waiting'
     assert errors == []
     assert len(calls) == 1
-    assert versions(RunStore(path)) == [('catena', 4), ('catena', 5), ('test', 1)]
+    assert versions(RunStore(path)) == [('catena', 4), ('catena', 5), ('catena', 6), ('test', 1)]
 
 
 @pytest.mark.sqlite_only
@@ -169,7 +169,7 @@ def test_a_newer_catenas_migrations_are_listed_not_undone(tmp_path):
     migrations.apply(store, [Migration('catena', 99, 'from the future', lambda s: None)])
     rows = migrations.status(RunStore(tmp_path / 's.db'))
     assert [(r['version'], bool(r.get('unknown'))) for r in rows] == \
-        [(4, False), (5, False), (99, True)]
+        [(4, False), (5, False), (6, False), (99, True)]
 
 
 @pytest.mark.sqlite_only
@@ -199,3 +199,21 @@ def test_the_store_in_use_is_up_to_date():
     store.add_run({'run_id': 'org1', 'submitted': 1})
     assert store._q("SELECT org_id FROM runs WHERE run_id=?", ('org1',)).fetchone()['org_id'] \
         == DEFAULT_ORG
+
+
+def test_the_runs_list_reads_the_newest_runs_by_index(tmp_path):
+    # E6: the list read every run and every job before keeping the newest (1.4 s at
+    # 100,000 runs on SQLite). With migration 6 it starts from the index on submitted.
+    store = RunStore(tmp_path / 'idx.db')
+    for i in range(30):
+        store.add_run({'run_id': f'r{i:02d}', 'submitted': i, 'owner': 'alice' if i % 2 else 'bob',
+                       'jobs': [{'name': 'a'}, {'name': 'b'}]})
+        store.record_state(f'r{i:02d}', 'a', 'COMPLETED')
+    rows = store.list_runs(3)
+    assert [r['run_id'] for r in rows] == ['r29', 'r28', 'r27']
+    assert rows[0]['job_count'] == 2 and rows[0]['completed'] == 1
+    assert [r['run_id'] for r in store.list_runs(2, owner='bob')] == ['r28', 'r26']
+    if store.dialect == 'sqlite':
+        plan = ' '.join(str(dict(r).get('detail')) for r in store._q(
+            'EXPLAIN QUERY PLAN ' + store.list_runs_sql(), [3]))
+        assert 'SCAN runs USING INDEX runs_submitted' in plan      # newest first, then stop

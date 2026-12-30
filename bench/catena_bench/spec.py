@@ -22,6 +22,7 @@ from __future__ import annotations
 import re
 import sys
 from dataclasses import dataclass, field
+import os
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 
@@ -82,7 +83,8 @@ def expand(template: Any, values: Dict[str, Any], strict: bool = True) -> Any:
 
 
 #: how a step measures (runner.py and reuse.py say what each does)
-MEASURES = ('wall', 'accepted', 'complete', 'watch', 'fault', 'retry', 'snapshot')
+MEASURES = ('wall', 'accepted', 'complete', 'watch', 'fault', 'retry', 'snapshot', 'api',
+            'streams')
 
 
 @dataclass
@@ -158,7 +160,8 @@ def load_experiment(exp_id: str, tier: str, root: Path = EXPERIMENTS) -> Experim
             # the command each tool runs: watch steps run `watch`, fault steps `start`
             # (retry steps run each tool's phases, snapshot steps its `snapshot`)
             action=s.get('action', {'watch': 'watch', 'fault': 'start', 'retry': 'first',
-                                    'snapshot': 'snapshot'}.get(measure, 'submit')),
+                                    'snapshot': 'snapshot', 'api': 'serve',
+                                    'streams': 'serve'}.get(measure, 'submit')),
             measure=measure,
             reps=int(by_tier(s.get('reps', 5), tier) or 0),
             warmup=int(by_tier(s.get('warmup', 1), tier) or 0),
@@ -187,6 +190,9 @@ def load_lab(tier: str, root: Path = EXPERIMENTS) -> Dict[str, Any]:
         raise SpecError(f"lab.toml has no tier {tier!r}: it has {', '.join(tiers)}")
     values = {**(raw.get('defaults') or {}), **tiers[tier]}
     values.setdefault('bench', str(BENCH))
+    # a Postgres for E6, from the environment so a password needn't be in a file
+    if os.environ.get('CATENA_BENCH_POSTGRES'):
+        values['postgres'] = os.environ['CATENA_BENCH_POSTGRES']
     values['tier'] = tier
     return values
 

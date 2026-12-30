@@ -131,11 +131,21 @@ def add_org_id(store: "RunStore", tables: Sequence[str]) -> None:
                               f"DEFAULT '{DEFAULT_ORG}'")
 
 
+def _index_runs_by_time(store: "RunStore") -> None:
+    """The runs list, a user's runs and `--from-run latest` all want the newest runs
+    first: index runs by submission time, alone, by owner and by manifest. Without
+    them every list read the whole table (test plan E6)."""
+    for name, cols in (('runs_submitted', 'submitted'), ('runs_owner_submitted', 'owner, submitted'),
+                       ('runs_manifest_submitted', 'manifest, submitted')):
+        store._db.execute(f'CREATE INDEX IF NOT EXISTS {name} ON runs ({cols})')
+
+
 # Numbered on from the schema versions catena kept in `meta` before 0.9 (1 to 4), so
 # version 4 means the same thing in both places.
 CATENA: Tuple[Migration, ...] = (
     Migration('catena', 4, 'tables made before migrations', _tables_before_migrations),
     Migration('catena', 5, 'organisation id', lambda s: add_org_id(s, ORG_TABLES)),
+    Migration('catena', 6, 'index runs by time', _index_runs_by_time),
 )
 
 

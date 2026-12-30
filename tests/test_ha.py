@@ -99,3 +99,39 @@ def test_log_stream_resumes_where_it_stopped(api, fake_cluster, tmp_path):
     assert 'hello' in whole and sent == len(whole)
     with api.stream('GET', url, headers={'Last-Event-ID': str(sent)}) as r:
         assert not [e for e in _events(''.join(r.iter_text())) if e['event'] == 'log']
+
+
+def test_run_stream_sends_an_event_stored_late_with_an_earlier_time(api, fake_cluster, tmp_path):
+    # A driver's event can be stored after newer ones, with its own (earlier) time.
+    # The stream sends events in id order, each once, so it isn't skipped (E6).
+    submitted(api, fake_cluster, tmp_path, 'h5')
+    store = open_store()
+    store.add_event('h5', None, 'late', {'n': 1}, ts=1.0)
+    with api.stream('GET', '/api/v1/runs/h5/stream?interval=0.5') as r:
+        got = [e for e in _events(''.join(r.iter_text())) if e['event'] == 'event']
+    ids = [int(e['id']) for e in got]
+    assert ids == sorted(set(ids))
+    assert any('"late"' in e['data'] for e in got)
+    assert any('"run_submitted"' in e['data'] for e in got)   # and the ones before it
+
+
+def test_streams_of_one_run_share_its_refresh(api, fake_cluster, tmp_path):
+    # 100 people watching one run cost the cluster one look per interval (E6)
+    import catena.runs as runs
+    from catena.server import app as server
+    submitted(api, fake_cluster, tmp_path, 'h6')
+    calls = []
+    refresh = runs.Run.refresh
+
+    def counting(self, *a, **k):
+        calls.append(self.run_id)
+        return refresh(self, *a, **k)
+    runs.Run.refresh = counting
+    try:
+        server._refreshed_at.pop('h6', None)
+        run = runs.Run.load('h6')
+        for _ in range(5):
+            server._shared_refresh(run, every=60)
+    finally:
+        runs.Run.refresh = refresh
+    assert calls == ['h6']

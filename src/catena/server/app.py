@@ -19,14 +19,17 @@ points and get the app to add routes and set the authenticator.
 """
 from __future__ import annotations
 
+import asyncio
 import json
 import secrets
+import threading
 import shutil
 import tempfile
 import time
 from pathlib import Path
-from typing import Any, Dict, Iterator, List, Optional
+from typing import Any, AsyncIterator, Dict, List, Optional
 
+import anyio
 import yaml
 from fastapi import Body, Depends, FastAPI, HTTPException, Query, Request
 from starlette.concurrency import run_in_threadpool
@@ -226,6 +229,38 @@ def _last_event_id(request: Request, after: int = 0) -> int:
         return max(int(raw), 0) if raw else after
     except ValueError:
         return after
+
+
+# ---------- live streams ----------
+
+_refresh_locks: Dict[str, threading.Lock] = {}
+_refreshed_at: Dict[str, float] = {}
+_locks_lock = threading.Lock()
+_STREAM_THREADS: Optional[anyio.CapacityLimiter] = None
+
+
+def _stream_threads() -> anyio.CapacityLimiter:
+    """The threads log streams wait in (made on first use, inside the event loop)."""
+    global _STREAM_THREADS
+    if _STREAM_THREADS is None:
+        _STREAM_THREADS = anyio.CapacityLimiter(256)
+    return _STREAM_THREADS
+
+
+def _shared_refresh(run: Run, every: float) -> None:
+    """Refresh `run` from its cluster unless another stream of the same run did in the
+    last `every` seconds; then just read what that refresh stored. One run watched by
+    100 people costs the cluster one request per interval, not 100."""
+    with _locks_lock:
+        lock = _refresh_locks.setdefault(run.run_id, threading.Lock())
+    with lock:
+        if time.monotonic() - _refreshed_at.get(run.run_id, 0.0) >= every:
+            try:
+                run.refresh()
+            finally:
+                _refreshed_at[run.run_id] = time.monotonic()
+        else:
+            run.reload()
 
 
 def _sse(event: str, data: Any, id: Optional[int] = None) -> str:
@@ -893,64 +928,94 @@ def create_app(token: Optional[str] = None, poll: float = 5.0,
     # ---- live updates ----
 
     @app.get(f'{API}/runs/{{run_id}}/stream', tags=['live'], dependencies=secured)
-    def stream(request: Request, run_id: str, interval: float = Query(None, ge=0.5),
-               after: int = Query(0, ge=0)):
+    async def stream(request: Request, run_id: str, interval: float = Query(None, ge=0.5),
+                     after: int = Query(0, ge=0)):
         """
         Server-sent events while the run is live: `state` (a job changed),
         `event` (any new run event, including the job driver's), `run`
         (summary), then `end`. `event`s carry the event's id: a client that
         reconnects, to this replica or another, sends Last-Event-ID (or `?after=`)
         and gets only the events it missed; `state` and `run` are sent afresh.
+
+        Streams wait between looks without holding a worker thread, and the streams
+        of one run share its refresh from the cluster: with 100 streams open, the
+        API's threads went to streams asleep and the runs list took 2.4 s, and every
+        stream asked the cluster about its run on its own (test plan E6).
         """
         every = interval or poll
         resume = _last_event_id(request, after)
+        run = await run_in_threadpool(_run, run_id)
 
-        def gen() -> Iterator[str]:
-            run = _run(run_id)
-            last_id = resume
-            states: Dict[str, Optional[str]] = {}
+        sent: set = set()
+
+        def look(last_id: int, states: Dict[str, Optional[str]]) -> tuple:
+            """One look at the run: what to send, the newest event id, and whether done.
+
+            Events go out in id order, which is what Last-Event-ID resumes from, and
+            each once: every look reads all events after the stream's starting point
+            and sends those it hasn't, so an event stored late with a lower id (a
+            driver's, or another replica's transaction committing after a newer one)
+            is still sent. Sending in time order with "newer than the last id sent"
+            skipped those."""
+            out: List[str] = []
+            try:
+                _shared_refresh(run, every)
+            except Exception as e:
+                out.append(_sse('warning', {'message': str(e)}))
+            for j in run.jobs:
+                if states.get(j.name) != j.state:
+                    states[j.name] = j.state
+                    out.append(_sse('state', {'job': j.name, 'state': j.state}))
+            for e in sorted(run.store.events(run.run_id, after=resume), key=lambda e: e['id']):
+                if e['id'] not in sent:
+                    sent.add(e['id'])
+                    last_id = max(last_id, e['id'])
+                    out.append(_sse('event', e, id=e['id']))
+            out.append(_sse('run', _summary(run)))
+            if run.done:
+                out.append(_sse('end', {'status': run.status}))
+            return out, last_id, run.done
+
+        async def gen() -> AsyncIterator[str]:
+            last_id, states = resume, {}
             while True:
-                try:
-                    run.refresh()
-                except Exception as e:
-                    yield _sse('warning', {'message': str(e)})
-                for j in run.jobs:
-                    if states.get(j.name) != j.state:
-                        states[j.name] = j.state
-                        yield _sse('state', {'job': j.name, 'state': j.state})
-                for e in run.events():
-                    if e['id'] > last_id:
-                        last_id = e['id']
-                        yield _sse('event', e, id=e['id'])
-                yield _sse('run', _summary(run))
-                if run.done:
-                    yield _sse('end', {'status': run.status})
+                lines, last_id, done = await run_in_threadpool(look, last_id, states)
+                for line in lines:
+                    yield line
+                if done:
                     return
-                time.sleep(every)
+                await asyncio.sleep(every)
 
         return StreamingResponse(gen(), media_type='text/event-stream',
                                  headers={'Cache-Control': 'no-cache'})
 
     @app.get(f'{API}/runs/{{run_id}}/jobs/{{job}}/logs/stream', tags=['live'], dependencies=secured)
-    def log_stream(request: Request, run_id: str, job: str,
-                   stream: str = Query('out', pattern='^(out|err)$'),
-                   interval: float = Query(2.0, ge=0.5), task: Optional[int] = None,
-                   after: int = Query(0, ge=0)):
+    async def log_stream(request: Request, run_id: str, job: str,
+                         stream: str = Query('out', pattern='^(out|err)$'),
+                         interval: float = Query(2.0, ge=0.5), task: Optional[int] = None,
+                         after: int = Query(0, ge=0)):
         """Server-sent `log` events with new text until the job ends, then `end`.
         Each `log` event's id is how much of the log has been sent (characters); a
         client that reconnects sends it as Last-Event-ID (or `?after=`) and the log
-        carries on from there."""
-        run = _run(run_id)
+        carries on from there. Log streams wait in threads of their own, so open logs
+        never take the threads the rest of the API answers with."""
+        run = await run_in_threadpool(_run, run_id)
         start = _last_event_id(request, after)
         try:
             j = run.job(job)
         except KeyError as e:
             raise HTTPException(404, str(e).strip('"'))
+        done = object()
 
-        def gen() -> Iterator[str]:
+        async def gen() -> AsyncIterator[str]:
+            sent = start
             try:
-                sent = start
-                for chunk in j.follow(stream, poll=interval, task=task, start=start):
+                chunks = j.follow(stream, poll=interval, task=task, start=start)
+                while True:
+                    chunk = await anyio.to_thread.run_sync(next, chunks, done,
+                                                           limiter=_stream_threads())
+                    if chunk is done:
+                        break
                     sent += len(chunk)
                     yield _sse('log', {'text': chunk}, id=sent)
             except Exception as e:
