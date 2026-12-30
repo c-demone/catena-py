@@ -198,7 +198,14 @@ def stored_credential(name: str, profile) -> Dict[str, Any]:
     auth = getattr(profile, 'auth', None) or 'scontrol'
     if auth == 'scontrol':
         return {'kind': 'scontrol', 'stored': None, 'expires': None}
-    token = os.environ.get(creds.env_name(name)) or creds.keychain_get(name)
+    token = os.environ.get(creds.env_name(name))
+    file = os.environ.get(creds.env_name(name) + '_FILE')
+    if not token and file:
+        try:
+            token = creds.read_secret_file(file, creds.env_name(name) + '_FILE')
+        except creds.CredentialError:
+            token = None
+    token = token or creds.keychain_get(name)
     if not token:
         return {'kind': auth, 'stored': False, 'expires': None}
     try:

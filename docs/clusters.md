@@ -79,11 +79,16 @@ catena looks for a profile's token in this order:
 
 1. `$CATENA_TOKEN_<PROFILE>`: the profile name upper-cased, `-` and `.` as `_`
    (`CATENA_TOKEN_HPC_REMOTE`). Use this in CI or on a machine without a keychain.
-2. the OS keychain (`catena login`)
-3. `$SLURM_JWT`
+2. the file `$CATENA_TOKEN_<PROFILE>_FILE` names (`/run/secrets/slurm-token`): a mounted
+   secret from Kubernetes, the Azure Key Vault or HashiCorp Vault CSI drivers, or a
+   Vault Agent sidecar. catena reads the file again as soon as it changes, and in the
+   last minute before the token it holds expires, so whatever renews the secret renews
+   catena's token too, without a restart.
+3. the OS keychain (`catena login`)
+4. `$SLURM_JWT`
 
-A stored token can't renew itself: when it expires, `catena check` and `catena run`
-say so and you log in again. The Slurm user name comes from the token (its `sun`
+A token from the variable, the keychain or `$SLURM_JWT` can't renew itself: when it
+expires, `catena check` and `catena run` say so and you log in again. The Slurm user name comes from the token (its `sun`
 claim) unless the profile sets `user`.
 
 !!! note "Where to get tokens"
