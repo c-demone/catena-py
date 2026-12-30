@@ -1,9 +1,7 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 """E6's harness: seeding a store, loading catena serve, the query plans."""
-import json
+import os
 import shutil
-import sys
-from pathlib import Path
 
 import pytest
 
@@ -49,7 +47,7 @@ def test_load_against_catena_serve(tmp_path):
     url = str(tmp_path / 's.db')
     api.seed_store(url, 100, seed=6)
     cmd = 'catena serve --host 127.0.0.1 --port {port} --token {api_token} --watch 0'
-    with api.Server(cmd, url, tmp_path / 'serve.log', {**__import__('os').environ}) as server:
+    with api.Server(cmd, url, tmp_path / 'serve.log', dict(os.environ)) as server:
         m = api.load(server.url, server.token, rate=20, seconds=2,
                      run_ids=api.sample_runs(url, 20))
         assert server.rss_mb()

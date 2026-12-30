@@ -50,6 +50,9 @@ from .stats import percentile
 MIX = (('list', 0.30), ('detail', 0.30), ('timeline', 0.20), ('events', 0.20))
 LATE_S = 5.0
 SIZES = {'0': 0, '10k': 10_000, '100k': 100_000, '300k': 300_000}
+#: seeded runs end before this moment (2027-01-01), so a seed gives the same history,
+#: run ids included, whenever it's run
+ANCHOR = 1798761600.0
 
 
 def size_of(text: str) -> int:
@@ -80,7 +83,7 @@ def seed_store(url: str, runs: int, events: int = 30, seed: int = 6,
         return {'runs': n, 'seconds': 0.0, 'skipped': True}
     rng = random.Random(seed)
     t0 = time.monotonic()
-    now = time.time()
+    now = ANCHOR
     batch_runs, batch_jobs, batch_events = [], [], []
     n_jobs = n_events = 0
     ph = store.PARAM
