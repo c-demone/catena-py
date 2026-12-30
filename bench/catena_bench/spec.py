@@ -84,7 +84,7 @@ def expand(template: Any, values: Dict[str, Any], strict: bool = True) -> Any:
 
 #: how a step measures (runner.py and reuse.py say what each does)
 MEASURES = ('wall', 'accepted', 'complete', 'watch', 'fault', 'retry', 'snapshot', 'api',
-            'streams')
+            'streams', 'ha')
 
 
 @dataclass
@@ -161,7 +161,7 @@ def load_experiment(exp_id: str, tier: str, root: Path = EXPERIMENTS) -> Experim
             # (retry steps run each tool's phases, snapshot steps its `snapshot`)
             action=s.get('action', {'watch': 'watch', 'fault': 'start', 'retry': 'first',
                                     'snapshot': 'snapshot', 'api': 'serve',
-                                    'streams': 'serve'}.get(measure, 'submit')),
+                                    'streams': 'serve', 'ha': 'replica'}.get(measure, 'submit')),
             measure=measure,
             reps=int(by_tier(s.get('reps', 5), tier) or 0),
             warmup=int(by_tier(s.get('warmup', 1), tier) or 0),

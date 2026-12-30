@@ -27,12 +27,13 @@ written yet says which issue brings it.
 6. [Arrays (E5)](#arrays-e5)
 7. [Retries, reuse and snapshots (E4)](#retries-reuse-and-snapshots-e4)
 8. [The API and streams (E6)](#the-api-and-streams-e6)
-9. [Watching (E2)](#watching-e2)
-10. [Faults (E1)](#faults-e1)
-11. [Result format](#result-format)
-12. [Verdicts and statistics](#verdicts-and-statistics)
-13. [Testing the harness](#testing-the-harness)
-14. [What it never does](#what-it-never-does)
+9. [A team server losing a replica (E7)](#a-team-server-losing-a-replica-e7)
+10. [Watching (E2)](#watching-e2)
+11. [Faults (E1)](#faults-e1)
+12. [Result format](#result-format)
+13. [Verdicts and statistics](#verdicts-and-statistics)
+14. [Testing the harness](#testing-the-harness)
+15. [What it never does](#what-it-never-does)
 
 ## What's here
 
@@ -256,6 +257,37 @@ then cancels the runs: every stream must have received every tick of its run
 (`missed_events`), each within 5 seconds (`late_events`), and the runs list is timed
 while the streams are open (`list_during_streams_p95_ms`). `slowest` prints the query
 plans behind the runs list and a run's detail.
+
+## A team server losing a replica (E7)
+
+```console
+$ export CATENA_BENCH_POSTGRES=postgresql://catena:…@db/catena
+$ catena-bench run E7                 # baseline, chaos and resume, where sbatch works
+$ catena-bench run E7 --step chaos --set stop=holder --set how=kill
+```
+
+A step with `measure = "ha"` starts replicas of `catena serve` (tools.toml's `replica`
+command, with the run watcher on) on one Postgres run store, a database of the
+harness's own on that server (`catena_bench_e7`), and a webhook receiver. Its `mode`:
+
+- **baseline**: one replica, a few runs with a webhook, no failures. `hook_delay_s` is
+  the time from a run's last job ending (sacct's End) to its webhook arriving.
+- **chaos**: runs submitted to random replicas, and during each a replica is stopped
+  (SIGTERM or SIGKILL, half each; `how` picks one) and started again `restart_after`
+  seconds later. `stop` picks the replica: `random` (the booklet's), `holder` (the
+  lease holder's, for more takeovers to time) or `other`. Every run must send exactly
+  one webhook (`wrong_webhooks`); `takeover_s` is the time from stopping the lease
+  holder to another replica holding the lease; every submission must be in the
+  audit log (`audit_missing`).
+- **resume**: streams follow one live run while replicas stop under them. A client
+  whose replica goes reconnects to the next with `Last-Event-ID`, as EventSource does
+  through a load balancer, and must end with every event of the run once
+  (`missing_events`, `repeated_events`).
+
+The change tier runs the watcher every 5 s; the nightly tier keeps catena serve's
+default of 60 s. The lab's Keycloak and load balancer aren't part of the change tier:
+`--no-plugins` and one token stand in for sign-in, and the client moves between
+replicas itself.
 
 ## Watching (E2)
 

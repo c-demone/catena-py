@@ -63,6 +63,10 @@ snapshot = "{python} -m catena_bench.reuse snap {repo_dir}"
 serve = "catena serve --host 127.0.0.1 --port {port} --token {api_token} --watch 0"
 live = "catena run {work}/live.yml --cluster {cluster} --partition {partition} --run-id {run_id}"
 cancel = "catena cancel {run_id}"
+# E7: one replica of a team server, with its run watcher on (it sends the webhooks of
+# runs nobody watches; only the lease holder works). --no-plugins: no sign-in provider
+# in the change tier, one shared token instead
+replica = "catena serve --host 127.0.0.1 --port {port} --token {api_token} --watch {watch} --no-plugins"
 
 # Snakemake 8+ with its Slurm executor plugin. Snakemake hands a job to Slurm only once
 # its parents have finished, so on a DAG its "accepted" time includes the jobs' own run
