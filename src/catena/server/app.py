@@ -256,7 +256,10 @@ def _shared_refresh(run: Run, every: float) -> None:
     with _locks_lock:
         lock = _refresh_locks.setdefault(run.run_id, threading.Lock())
     with lock:
-        if time.monotonic() - _refreshed_at.get(run.run_id, 0.0) >= every:
+        last = _refreshed_at.get(run.run_id)
+        # never refreshed: refresh now (not "0.0", which a machine up for less than
+        # `every` seconds would count as recent)
+        if last is None or time.monotonic() - last >= every:
             try:
                 run.refresh()
             finally:
