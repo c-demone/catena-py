@@ -26,12 +26,13 @@ written yet says which issue brings it.
 5. [Generated pipelines](#generated-pipelines)
 6. [Arrays (E5)](#arrays-e5)
 7. [Retries, reuse and snapshots (E4)](#retries-reuse-and-snapshots-e4)
-8. [Watching (E2)](#watching-e2)
-9. [Faults (E1)](#faults-e1)
-10. [Result format](#result-format)
-11. [Verdicts and statistics](#verdicts-and-statistics)
-12. [Testing the harness](#testing-the-harness)
-13. [What it never does](#what-it-never-does)
+8. [The API and streams (E6)](#the-api-and-streams-e6)
+9. [Watching (E2)](#watching-e2)
+10. [Faults (E1)](#faults-e1)
+11. [Result format](#result-format)
+12. [Verdicts and statistics](#verdicts-and-statistics)
+13. [Testing the harness](#testing-the-harness)
+14. [What it never does](#what-it-never-does)
 
 ## What's here
 
@@ -226,6 +227,35 @@ $ catena-bench hashes results/E4/<linux run> results/E4/<mac run>
 
 Sending a snapshot to a remote cluster (`remote-snapshot`) needs the nightly lab's
 `lab-remote` profile and waits for it.
+
+## The API and streams (E6)
+
+```console
+$ catena-bench seed-store --seed 6 --runs 10k,100k --events 30 \
+    --stores 'sqlite:/lab/e6/store-{runs}.db,postgresql://catena:…@db/catena'
+$ CATENA_BENCH_POSTGRES=postgresql://catena:…@db/catena catena-bench run E6 --step api
+$ catena-bench run E6 --step streams          # where sbatch works
+$ catena-bench slowest --store /lab/e6/store-100000.db
+```
+
+`seed-store` fills a run store with seeded history: finished runs of 3 to 9 jobs, about
+30 events each, over the past year and 20 owners, written in batches through the store's
+own connection (so the schema is whatever catena's migrations made). On Postgres each
+size gets its own database next to the one named (`catena_bench_e6_<runs>`). A store
+remembers what it was seeded with, so seeding again does nothing; an api step seeds
+what it needs the same way.
+
+A step with `measure = "api"` starts `catena serve` on the store and sends it requests
+on a fixed schedule (an open loop, as k6's constant-arrival-rate does) in catena-app's
+mix: the runs list, a run's detail, its timeline and its events. It records each
+endpoint's median and p95 (`list_p95_ms`, `detail_p95_ms`, …), `errors`,
+`achieved_rps` and the server's memory. A step with `measure = "streams"` starts a few
+runs whose one job sleeps, opens N streams over them (`GET /runs/{id}/stream`), adds a
+numbered `bench_tick` event to each run every few seconds as a job's driver would, and
+then cancels the runs: every stream must have received every tick of its run
+(`missed_events`), each within 5 seconds (`late_events`), and the runs list is timed
+while the streams are open (`list_during_streams_p95_ms`). `slowest` prints the query
+plans behind the runs list and a run's detail.
 
 ## Watching (E2)
 

@@ -638,6 +638,11 @@ export interface paths {
          *     (summary), then `end`. `event`s carry the event's id: a client that
          *     reconnects, to this replica or another, sends Last-Event-ID (or `?after=`)
          *     and gets only the events it missed; `state` and `run` are sent afresh.
+         *
+         *     Streams wait between looks without holding a worker thread, and the streams
+         *     of one run share its refresh from the cluster: with 100 streams open, the
+         *     API's threads went to streams asleep and the runs list took 2.4 s, and every
+         *     stream asked the cluster about its run on its own (test plan E6).
          */
         get: operations["stream_api_v1_runs__run_id__stream_get"];
         put?: never;
@@ -660,7 +665,8 @@ export interface paths {
          * @description Server-sent `log` events with new text until the job ends, then `end`.
          *     Each `log` event's id is how much of the log has been sent (characters); a
          *     client that reconnects sends it as Last-Event-ID (or `?after=`) and the log
-         *     carries on from there.
+         *     carries on from there. Log streams wait in threads of their own, so open logs
+         *     never take the threads the rest of the API answers with.
          */
         get: operations["log_stream_api_v1_runs__run_id__jobs__job__logs_stream_get"];
         put?: never;

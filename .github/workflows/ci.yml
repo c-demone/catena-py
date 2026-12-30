@@ -108,7 +108,7 @@ jobs:
       - name: Install
         run: |
           python -m pip install --upgrade pip
-          pip install -e . -e "./bench[test,parquet]" ${{ matrix.extra }}
+          pip install -e ".[serve]" -e "./bench[test,parquet]" ${{ matrix.extra }}
       - name: Test
         run: pytest -q bench/tests
 

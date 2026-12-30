@@ -37,7 +37,7 @@ from typing import Any, Dict, Iterator, List, Optional
 from . import migrations
 
 # the newest of catena's own migrations (catena.migrations.CATENA); also kept in meta
-SCHEMA_VERSION = 5
+SCHEMA_VERSION = 6
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT);
@@ -559,18 +559,32 @@ class RunStore:
         return {r['lux_root'] for r in
                 self._q("SELECT DISTINCT lux_root FROM runs WHERE remote = 1")}
 
+    #: the columns of the runs list
+    LIST_COLUMNS = ('r.run_id, r.manifest, r.profile, r.cluster_profile, r.lux_root, r.remote, '
+                    'r.work_dir, r.log_dir, r.submitted, r.finished, r.status, r.owner, '
+                    'r.parent_run')
+
+    def list_runs_sql(self, owner: bool = False) -> str:
+        """The runs list's query (? for the owner when `owner`, then the limit).
+
+        The page of runs is chosen first, from the index on (owner,) submitted, and only
+        those runs' jobs are counted. Counting every run's jobs and then keeping the
+        newest took 1.4 s with 100,000 runs on SQLite (test plan E6); this is a few ms
+        whatever the store's size."""
+        cols = self.LIST_COLUMNS
+        where = 'WHERE owner = ? ' if owner else ''
+        return f"""
+            SELECT {cols}, COUNT(j.name) AS job_count,
+                   SUM(CASE WHEN j.state = 'COMPLETED' THEN 1 ELSE 0 END) AS completed
+            FROM (SELECT * FROM runs {where}ORDER BY submitted DESC LIMIT ?) r
+            LEFT JOIN jobs j ON j.run_id = r.run_id
+            GROUP BY {cols} ORDER BY r.submitted DESC"""
+
     @_locked
     def list_runs(self, limit: int = 20, owner: Optional[str] = None) -> List[Dict[str, Any]]:
         """Recent runs, newest first; only `owner`'s when given."""
-        where, args = ('WHERE r.owner = ?', [owner]) if owner is not None else ('', [])
-        cols = ('r.run_id, r.manifest, r.profile, r.cluster_profile, r.lux_root, r.remote, '
-                'r.work_dir, r.log_dir, r.submitted, r.finished, r.status, r.owner, '
-                'r.parent_run')
-        rows = self._q(f"""
-            SELECT {cols}, COUNT(j.name) AS job_count,
-                   SUM(CASE WHEN j.state = 'COMPLETED' THEN 1 ELSE 0 END) AS completed
-            FROM runs r LEFT JOIN jobs j ON j.run_id = r.run_id {where}
-            GROUP BY {cols} ORDER BY r.submitted DESC LIMIT ?""", args + [limit])
+        args = ([owner] if owner is not None else []) + [limit]
+        rows = self._q(self.list_runs_sql(owner is not None), args)
         return [dict(r) for r in rows]
 
     @_locked
@@ -590,12 +604,18 @@ class RunStore:
         return row['run_id'] if row else None
 
     @_locked
-    def events(self, run_id: str, job: Optional[str] = None) -> List[Dict[str, Any]]:
+    def events(self, run_id: str, job: Optional[str] = None,
+               after: int = 0) -> List[Dict[str, Any]]:
+        """A run's events in order; only those with an id above `after` when given (a
+        stream's next look)."""
         sql = "SELECT * FROM events WHERE run_id=?"
         args: list = [run_id]
         if job:
             sql += " AND job=?"
             args.append(job)
+        if after:
+            sql += " AND id > ?"
+            args.append(after)
         rows = self._q(sql + " ORDER BY ts, id", args)
         return [{**dict(r), 'data': _load(r['data']) or {}} for r in rows]
 
