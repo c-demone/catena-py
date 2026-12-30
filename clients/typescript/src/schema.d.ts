@@ -1012,6 +1012,11 @@ export interface components {
              * @description reuse outputs of this run (id, prefix, or 'latest' for this manifest) for the jobs that don't run
              */
             from_run?: string | null;
+            /**
+             * Sample Mb
+             * @description when `from_run` ran on a cluster and this run doesn't: copy a sample of each output it reads, up to this many MB per output (0 or less: the server's default)
+             */
+            sample_mb?: number | null;
         };
         /** SessionIn */
         SessionIn: {

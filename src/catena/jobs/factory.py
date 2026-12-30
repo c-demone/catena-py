@@ -263,7 +263,8 @@ class Manifest:
                  run_id: Optional[str] = None, lux_root: Optional[str] = None,
                  cluster: Optional[str] = None, only: Optional[List[str]] = None,
                  downstream: bool = False, from_run: Optional[str] = None,
-                 retry: Optional[str] = None, partition: Optional[str] = None):
+                 retry: Optional[str] = None, partition: Optional[str] = None,
+                 sample: Optional[float] = None):
         self.jobs = Jobs()
         self.manifest = manifest
         self.submitted = False
@@ -288,6 +289,10 @@ class Manifest:
         self.selected: Optional[set] = None          # None: every job
         self.reuse: Dict[str, Dict[str, Any]] = {}   # job -> {run, lux_root}
         self.notify: List[Dict[str, Any]] = []        # webhooks for the run's end
+        # a run here reading a remote run's outputs: copy a sample of each, up to this
+        # many MB (catena.lib.sample); None reads them where they are
+        self.sample_mb: Optional[float] = sample
+        self.sampled: Dict[str, Dict[str, Any]] = {}  # 'job.output' -> the sample's manifest
         # where relative paths in the manifest resolve; default its own folder (a manifest
         # sent as text sits in a temporary folder, its paths still mean the project's)
         self.base_dir: Optional[Path] = None
@@ -520,7 +525,9 @@ class Manifest:
         return self.selected is None or name in self.selected
 
     def _check_reused_outputs(self) -> None:
-        """On the cluster's own filesystem, check every reused input is still there."""
+        """On the cluster's own filesystem, check every reused input is still there. A run
+        on this machine reading a remote run's outputs copies a sample of each with
+        `sample` (catena.lib.sample), and refuses without it."""
         if self.remote or not self.reuse:
             return
         for jobdef in self.definitions:
@@ -531,17 +538,47 @@ class Manifest:
                 src = self.reuse.get(producer)
                 if src is None:
                     continue
+                if src.get('remote') and self.sample_mb is not None:
+                    self._sample_input(producer, output, src)
+                    continue
                 path = Path(str(lux.run_folder(src['lux_root'], src['run']))) / producer / output
                 if not (path / '_lux.json').is_file():
                     if src.get('remote'):
                         raise ValueError(
                             f"'{jobdef.name}' reads {ref} from run {src['run']}, which ran on "
                             f"cluster {src.get('cluster') or '?'}: its outputs are on the cluster "
-                            f"({path}), not on this machine. Run '{producer}' here too (add it "
-                            f"to --only), or run on the cluster")
+                            f"({path}), not on this machine. Copy a sample of them here with "
+                            f"--sample [MB], run '{producer}' here too (add it to --only), or "
+                            f"run on the cluster")
                     raise ValueError(f"'{jobdef.name}' reads {ref} from run {src['run']}, but "
                                      f"{path} is gone or incomplete; run '{producer}' again "
                                      f"(add it to --only)")
+
+    def _sample_input(self, producer: str, output: str, src: Dict[str, Any]) -> None:
+        """Copy a sample of a remote run's output to this run's Lux root and read it from
+        there: the producer's reused outputs then come from <lux root>/_samples/<run>."""
+        from ..lib.files import FileAccessError
+        from ..lib.sample import fetch_sample
+        from ..runs import Run
+        samples = Path(self.lux_root) / '_samples'
+        if not src.get('sampled'):
+            src['remote_lux_root'] = src['lux_root']
+        root = f"{lux.run_folder(src['remote_lux_root'], src['run'])}/{producer}/{output}"
+        dest = Path(str(lux.run_folder(str(samples), src['run']))) / producer / output
+        try:
+            files = Run.load(src['run']).files
+            budget = None if self.sample_mb < 0 else self.sample_mb     # < 0: the default
+            meta = fetch_sample(files, root, dest, budget, run=src['run'])
+        except FileAccessError as e:
+            raise ValueError(f"couldn't copy a sample of {producer}.{output} from run "
+                             f"{src['run']}: {e}") from None
+        src.update(lux_root=str(samples), sampled=True)
+        self.sampled[f'{producer}.{output}'] = meta
+        s = meta.get('sample') or {}
+        logger.info(f"{producer}.{output}: a sample of {s.get('files')} of "
+                    f"{s.get('of_files')} files ({(s.get('bytes') or 0) / 1024 / 1024:.1f} MB"
+                    + (f", {meta.get('rows')} of {s.get('rows_of')} rows" if 'rows' in meta
+                       else '') + f") from run {src['run']}")
 
     def plan(self) -> TaskDAG:
         """Validate the manifest and return its DAG without touching the cluster."""
@@ -757,6 +794,11 @@ class Manifest:
         # run that `catena status` shows and `catena retry` finishes, instead of jobs in
         # Slurm that no run knows about.
         store = self.save_run()
+        for ref, meta in self.sampled.items():
+            producer = ref.split('.', 1)[0]
+            store.add_event(self.run_id, producer, 'sampled',
+                            {'output': ref, **(meta.get('sample') or {}),
+                             'rows': meta.get('rows')})
         try:
             record_tuned(store, self.run_id,
                          [{'name': n, 'requested': r} for n, r in self.requested.items()],

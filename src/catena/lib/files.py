@@ -70,6 +70,18 @@ class LocalFiles(Files):
         p = Path(folder)
         return sorted(str(f) for f in p.glob(f'*{suffix}')) if p.is_dir() else []
 
+    def fetch(self, path: str, dest: str, max_bytes: int) -> int:
+        import shutil
+        p = Path(path)
+        if not p.is_file():
+            raise FileAccessError(f"{path} isn't there")
+        n = p.stat().st_size
+        if n > max_bytes:
+            raise FileAccessError(f"{path} is {n / 1024 / 1024:.0f} MB, over the "
+                                  f"{max_bytes / 1024 / 1024:.0f} MB fetch limit")
+        shutil.copyfile(p, dest)
+        return n
+
 
 class SshFiles(Files):
 
