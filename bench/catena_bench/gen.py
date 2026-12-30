@@ -37,7 +37,7 @@ import random
 import re
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Dict, Iterable, List
+from typing import Dict, Iterable, List, Optional
 
 TOKEN = 'CBTOKEN'          # replaced per repetition by the runner
 FORMATS = ('catena', 'sbatch', 'snakemake', 'nextflow')
@@ -253,12 +253,111 @@ def gen_dags(shapes: Iterable[str], seed: int, out: Path, job: str = 'true',
     return folders
 
 
+# ── arrays and sweeps (E5) ──────────────────────────────────────────────────────
+
+WORKDIR = 'CBWORKDIR'      # replaced by the run's own folder (Slurm runs a copy of the
+                           # batch script from its spool, so a job can't find its files
+                           # next to itself)
+
+
+def _percent(text: str) -> float:
+    text = str(text).strip()
+    return float(text[:-1]) / 100 if text.endswith('%') else float(text)
+
+
+def _span(text: str) -> tuple:
+    lo, _, hi = str(text).partition('-')
+    return float(lo), float(hi or lo)
+
+
+def gen_arrays(sizes: Iterable[int], seed: int, out: Path, kinds: Iterable[str] = ('count',),
+               fail: str = '1%', sleep: str = '1-30', parallel: Optional[int] = None,
+               formats: Iterable[str] = FORMATS) -> List[Path]:
+    """Job arrays for E5: `count-N` (array: N) and `sweep-N` (a one-parameter sweep of N
+    values), every task sleeping a seeded time and a seeded share of them failing.
+
+    Each folder: dag.json (jobs = tasks), tasks.tsv (index, seconds, 1 if it fails),
+    job.sh (runs one task, by $SLURM_ARRAY_TASK_ID or its first argument), catena.yml,
+    submit.sh (one `sbatch --array`), Snakefile (one job per task, Snakemake's way) and
+    main.nf (a process over the indices, with Nextflow's `array` directive)."""
+    formats = list(formats)
+    lo, hi = _span(sleep)
+    share = _percent(fail)
+    folders = []
+    for kind in kinds:
+        if kind not in ('count', 'sweep'):
+            raise ValueError(f'unknown array kind {kind!r}: use count or sweep')
+        for n in sizes:
+            n = int(n)
+            rng = random.Random(f'{seed}:{kind}:{n}')
+            secs = [round(rng.uniform(lo, hi), 1) for _ in range(n)]
+            failing = set(rng.sample(range(n), round(n * share)))
+            folder = Path(out) / f'{kind}-{n}'
+            folder.mkdir(parents=True, exist_ok=True)
+            (folder / 'tasks.tsv').write_text(''.join(
+                f'{i}\t{secs[i]}\t{int(i in failing)}\n' for i in range(n)))
+            (folder / 'dag.json').write_text(json.dumps({
+                'shape': f'array:{kind}:{n}', 'seed': seed, 'jobs': n, 'tasks': n,
+                'failing': sorted(failing), 'parallel': parallel, 'formats': formats,
+                'order': [f'{TOKEN}_arr']}, indent=1) + '\n')
+            (folder / 'job.sh').write_text(
+                '#!/bin/bash\n'
+                '# One task of the E5 array: sleep its seeded time, fail if it is meant to.\n'
+                'i="${SLURM_ARRAY_TASK_ID:-$1}"\n'
+                f'read -r _ secs fails < <(awk -v i="$i" \'$1 == i\' {WORKDIR}/tasks.tsv)\n'
+                'sleep "$secs"\n'
+                '[ "$fails" = 1 ] && { echo "task $i fails on purpose" >&2; exit 1; }\n'
+                'exit 0\n')
+            (folder / 'job.sh').chmod(0o755)
+            limit = f'\n      array_parallel: {parallel}' if parallel else ''
+            if 'catena' in formats:
+                array = (f'{n}' if kind == 'count'
+                         else '{x: [' + ', '.join(str(i) for i in range(n)) + ']}')
+                (folder / 'catena.yml').write_text(
+                    f'---\n# catena-bench gen array --seed {seed} --tasks {n} --kinds {kind}\n'
+                    'version: 1.0\ncluster_profile: bench\njobs:\n'
+                    f'  - {TOKEN}_arr:\n      job_script: job.sh\n      array: {array}{limit}\n'
+                    f'      cpus_per_task: {CPUS}\n      tasks: 1\n'
+                    f'      memory_per_node: {MEM_MB}\n      time_limit: {MINUTES}\n')
+            if 'sbatch' in formats:
+                throttle = f'%{parallel}' if parallel else ''
+                (folder / 'submit.sh').write_text(
+                    '#!/bin/bash\n# One sbatch --array for every task.\nset -euo pipefail\n'
+                    'P=()\n[ -n "${CB_PARTITION:-}" ] && P=(--partition="$CB_PARTITION")\n'
+                    f'sbatch --parsable -o /dev/null -e /dev/null -c {CPUS} --mem={MEM_MB} '
+                    f'-t {MINUTES} "${{P[@]}}" -J {TOKEN}_arr --array=0-{n - 1}{throttle} '
+                    f'{WORKDIR}/job.sh\n')
+                (folder / 'submit.sh').chmod(0o755)
+            if 'snakemake' in formats:
+                (folder / 'Snakefile').write_text(
+                    f'# catena-bench gen array --seed {seed} --tasks {n} --kinds {kind}\n'
+                    f'rule all:\n    input: expand("done/{{i}}", i=range({n}))\n\n'
+                    'rule task:\n    output: "done/{i}"\n'
+                    f'    resources: mem_mb={MEM_MB}, runtime={MINUTES}, cpus_per_task={CPUS}\n'
+                    '    shell: "bash job.sh {wildcards.i} && touch {output}"\n')
+            if 'nextflow' in formats:
+                (folder / 'main.nf').write_text(
+                    f'// catena-bench gen array --seed {seed} --tasks {n} --kinds {kind}\n'
+                    'nextflow.enable.dsl = 2\n\n'
+                    f'process {TOKEN}_arr {{\n    array {min(n, 1000)}\n'
+                    '    errorStrategy \'ignore\'\n    input:\n    val i\n    script:\n'
+                    f'    """\n    bash {WORKDIR}/job.sh ${{i}}\n    """\n}}\n\n'
+                    f'workflow {{\n    {TOKEN}_arr(Channel.of(0..{n - 1}))\n}}\n')
+                (folder / 'nextflow.config').write_text(
+                    "process.executor = 'slurm'\n"
+                    f"process.cpus = {CPUS}\nprocess.memory = '{MEM_MB} MB'\n"
+                    f"process.time = '{MINUTES}m'\nexecutor.queueSize = 100000\n")
+            folders.append(folder)
+    return folders
+
+
 def stamp(src: Path, dst: Path, token: str) -> Path:
-    """Copy a generated shape folder for one repetition, with its own job-name token."""
+    """Copy a generated folder for one repetition, with its own job-name token and its
+    own path in place of CBWORKDIR."""
     dst.mkdir(parents=True, exist_ok=True)
     for f in src.iterdir():
         if f.is_file():
             text = f.read_text()
-            (dst / f.name).write_text(text.replace(TOKEN, token))
+            (dst / f.name).write_text(text.replace(TOKEN, token).replace(WORKDIR, str(dst)))
             (dst / f.name).chmod(f.stat().st_mode)
     return dst

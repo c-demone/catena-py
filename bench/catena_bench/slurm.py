@@ -134,6 +134,41 @@ def jobs_since(start: float, who: Optional[str] = None) -> List[dict]:
 LOAD = 'cbload'    # job-name prefix of background load (catena-bench load)
 
 
+def tasks_since(start: float, who: Optional[str] = None) -> List[dict]:
+    """Every task (an array's tasks one by one, a plain job as one) this user submitted
+    at or after `start`: from `squeue -r` (one line per pending or running task) and
+    `sacct -X` (started and finished tasks; a still-pending range like 123_[5-99] is
+    left to squeue). Each: {'id', 'name', 'state', 'submit', 'start', 'end'}, times in
+    seconds since the epoch or None. Background load is left out."""
+    who = who or user()
+    floor = int(start)
+    tasks: Dict[str, dict] = {}
+    out = _run(['sacct', '-X', '-n', '-P', '-u', who, '-S', _slurm_time(floor - 1),
+                '-o', 'JobID,JobName,State,Submit,Start,End'])
+    for line in out.splitlines():
+        parts = line.split('|')
+        if len(parts) < 6 or '[' in parts[0]:
+            continue
+        jid, name, state, submit, begin, end = parts[:6]
+        t = _parse_time(submit)
+        if t is None or t < floor or name.startswith(LOAD):
+            continue
+        tasks[jid] = {'id': jid, 'name': name, 'state': state.split()[0], 'submit': t,
+                      'start': _parse_time(begin), 'end': _parse_time(end)}
+    out = _run(['squeue', '-r', '-h', '-u', who, '-o', '%i|%j|%T|%V'])
+    for line in out.splitlines():
+        parts = line.split('|')
+        if len(parts) < 4:
+            continue
+        jid, name, state, submit = parts[:4]
+        t = _parse_time(submit)
+        if t is None or t < floor or name.startswith(LOAD) or jid in tasks:
+            continue
+        tasks[jid] = {'id': jid, 'name': name, 'state': state, 'submit': t,
+                      'start': None, 'end': None}
+    return list(tasks.values())
+
+
 def queue_size(who: Optional[str] = None) -> int:
     """Jobs this user has pending or running, leaving out background load."""
     out = _run(['squeue', '-h', '-u', who or user(), '-o', '%i|%j'])

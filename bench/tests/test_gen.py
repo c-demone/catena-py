@@ -76,3 +76,37 @@ def test_the_snakefile_is_one_snakemake_accepts(tmp_path):
     p = subprocess.run(['snakemake', '-s', 'Snakefile', '-n', '--quiet', 'rules'], cwd=run,
                        capture_output=True, text=True)
     assert p.returncode == 0, p.stderr
+
+
+def test_arrays_are_seeded_and_fail_the_planned_share(tmp_path):
+    a = gen.gen_arrays([100], 5, tmp_path / 'a', kinds=['count', 'sweep'], fail='3%',
+                       sleep='1-30')
+    b = gen.gen_arrays([100], 5, tmp_path / 'b', kinds=['count'], fail='3%', sleep='1-30')
+    assert [f.name for f in a] == ['count-100', 'sweep-100']
+    assert (a[0] / 'tasks.tsv').read_text() == (b[0] / 'tasks.tsv').read_text()
+    rows = [line.split('\t') for line in (a[0] / 'tasks.tsv').read_text().splitlines()]
+    assert len(rows) == 100 and sum(int(r[2]) for r in rows) == 3
+    assert all(1 <= float(r[1]) <= 30 for r in rows)
+    info = json.loads((a[0] / 'dag.json').read_text())
+    assert info['jobs'] == 100 and len(info['failing']) == 3
+    assert '--array=0-99 ' in (a[0] / 'submit.sh').read_text()
+    assert 'x: [0, 1, 2' in (a[1] / 'catena.yml').read_text()
+
+
+def test_an_array_task_runs_its_own_seconds_and_fails_on_purpose(tmp_path):
+    [folder] = gen.gen_arrays([4], 1, tmp_path / 'src', fail='50%', sleep='0-0')
+    run = gen.stamp(folder, tmp_path / 'cbx', 'cbx')
+    assert 'CBWORKDIR' not in (run / 'job.sh').read_text()
+    failing = json.loads((run / 'dag.json').read_text())['failing']
+    for i in range(4):
+        p = subprocess.run(['bash', str(run / 'job.sh'), str(i)], capture_output=True, text=True)
+        assert (p.returncode == 1) == (i in failing), (i, p.stderr)
+
+
+def test_the_array_manifest_is_one_catena_accepts(tmp_path):
+    pytest.importorskip('catena')
+    from catena.jobs import Manifest
+    for f in gen.gen_arrays([10], 5, tmp_path, kinds=['count', 'sweep'], parallel=4):
+        stamped = gen.stamp(f, tmp_path / f'cb{f.name}'.replace('-', ''), 'cbarr')
+        dag = Manifest(str(stamped / 'catena.yml'), _submit=False).plan()
+        assert len(dag) == 1
