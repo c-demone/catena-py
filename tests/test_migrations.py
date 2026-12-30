@@ -138,21 +138,26 @@ def test_replicas_starting_together_apply_each_migration_once(tmp_path, monkeypa
         s._db.execute("ALTER TABLE runs ADD COLUMN extra TEXT")   # fails if run twice
     extra = Migration('test', 1, 'slow', slow)
     monkeypatch.setattr(RunStore, 'MIGRATIONS', migrations.CATENA + (extra,))
-    errors, barrier = [], threading.Barrier(4)
+    # Each replica gets its own connection, opened here one at a time: opening switches a
+    # 0.8 file to WAL, and SQLite refuses that switch at once ("database is locked",
+    # without waiting) while another connection is making it, which would leave the
+    # other threads waiting at the barrier for good. What's under test is apply().
+    with migrations.using_mode('off'):
+        stores = [RunStore(path) for _ in range(4)]
+    errors, barrier = [], threading.Barrier(len(stores), timeout=30)
 
-    def replica():
+    def replica(store):
         try:
-            with migrations.using_mode('off'):
-                store = RunStore(path)               # each its own connection
-            barrier.wait()
+            barrier.wait()                           # all four apply at the same moment
             migrations.apply(store)
         except Exception as e:                       # pragma: no cover (the failure)
             errors.append(e)
-    threads = [threading.Thread(target=replica) for _ in range(4)]
+    threads = [threading.Thread(target=replica, args=(s,)) for s in stores]
     for t in threads:
         t.start()
     for t in threads:
-        t.join()
+        t.join(timeout=60)
+    assert not any(t.is_alive() for t in threads), 'a replica is still waiting'
     assert errors == []
     assert len(calls) == 1
     assert versions(RunStore(path)) == [('catena', 4), ('catena', 5), ('test', 1)]
