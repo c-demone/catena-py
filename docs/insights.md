@@ -17,8 +17,8 @@ nightly  optimize: suggest  last 20 runs · nightly
  train     20  65536 / 61204             720 min / 6h12m         16 (94%)     4m10s     1984.0  19 completed, 1 out_of_memory
 
 recommendations
-  → clean memory: 16384 → 2560 MB  peak memory over 20 completed runs: p95 2038 MB, highest 2040 MB; plus 20%
-  → clean time: 240 → 13 min  elapsed over 20 completed runs: p95 10 min, longest 10 min; plus 30%
+  → clean memory: 16384 → 2560 MB  peak memory over 20 runs: p95 2038 MB, highest 2040 MB; plus 20%
+  → clean time: 240 → 13 min  elapsed over 20 runs: p95 10 min, longest 10 min; plus 30%
   → clean cpus: 8 → 2 CPUs  CPU efficiency 19% (median of 20 runs): the busiest used 1.5 CPUs of 8
   · train cpus: CPU efficiency 94%: all 16 CPUs stay busy, so more might make it faster, if the code uses them
 ```
@@ -45,7 +45,7 @@ start a new history.
 
 | | rule (defaults) | applied by `auto` |
 | --- | --- | --- |
-| memory | the 95th percentile of peak memory plus 20%, rounded up to 256 MB, never below the highest peak; after an out-of-memory end, the request times 1.5 | yes |
+| memory | the 95th percentile of peak memory plus 20%, rounded up to 256 MB, never below the highest peak; a run that ran out of memory counts with at least its request. After an out-of-memory end, at least the request times 1.25 | yes |
 | time limit | the 95th percentile of elapsed time plus 30%, never below the longest run; after a timeout, the limit times 2 | yes |
 | CPUs | fewer when CPU efficiency (CPU time ÷ elapsed × CPUs) stays under 50%: enough that the busiest run would have kept them 90% busy. Over 90% is flagged | yes (fewer only) |
 | partition | another partition this pipeline uses whose recent queue wait was under half this one's | no: check the job fits there |
@@ -65,7 +65,7 @@ optimize:
   time_headroom: 0.3
   cpu_low: 0.5
   cpu_high: 0.9
-  oom_factor: 1.5
+  oom_factor: 1.25
   timeout_factor: 2.0
   min_change: 0.1
   size_factor: 2.0

@@ -69,6 +69,10 @@ cancel = "catena cancel {run_id}"
 replica = "catena serve --host 127.0.0.1 --port {port} --token {api_token} --watch {watch} --no-plugins"
 # E3: the round trip ({pipeline}: sdk or plain), an array's parts, the contract's errors
 roundtrip = "catena run {work}/roundtrip-{pipeline}.yml --cluster {cluster} --partition {partition} --run-id {token} --wait --poll 2"
+# E10: Insights against the answer key, and the replay's jump (tuning.py; rep n is
+# pipeline n of the history)
+recommend = "{python} -m catena_bench.tuning recommend {dag} {rep} {work}"
+jump = "{python} -m catena_bench.tuning replay {dag} {rep} auto {work} --runs {runs} --warm {warm} --jump-at {jump_at}"
 parts = "catena run {work}/array-parts.yml --cluster {cluster} --partition {partition} --run-id {token} --wait --poll 2"
 contract = "catena run {work}/contract-errors.yml --cluster {cluster} --partition {partition} --run-id {token} --wait --poll 2"
 
@@ -116,6 +120,20 @@ seal = "{python} -m catena_bench.handoff write direct {lib} {mb} {work}/out"
 [same]
 requires = ["python:{lib}"]
 seal = "{python} -m catena_bench.handoff write same {lib} {mb} {work}/out"
+
+# E10's replay: one pipeline run `runs` times in each `optimize:` mode, through catena's
+# own Tuner and run store, with each job's use drawn from the history's distributions
+[off]
+requires = ["python:catena"]
+replay = "{python} -m catena_bench.tuning replay {dag} {rep} off {work} --runs {runs} --warm {warm}"
+
+[suggest]
+requires = ["python:catena"]
+replay = "{python} -m catena_bench.tuning replay {dag} {rep} suggest {work} --runs {runs} --warm {warm}"
+
+[auto]
+requires = ["python:catena"]
+replay = "{python} -m catena_bench.tuning replay {dag} {rep} auto {work} --runs {runs} --warm {warm}"
 
 # E4's floor for snapshots: git's own archive of the same files, compressed the same way
 # (the generated repositories are committed with a fixed author and date)

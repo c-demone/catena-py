@@ -29,12 +29,13 @@ written yet says which issue brings it.
 8. [The Lux hand-off (E3)](#the-lux-hand-off-e3)
 9. [The API and streams (E6)](#the-api-and-streams-e6)
 10. [A team server losing a replica (E7)](#a-team-server-losing-a-replica-e7)
-11. [Watching (E2)](#watching-e2)
-12. [Faults (E1)](#faults-e1)
-13. [Result format](#result-format)
-14. [Verdicts and statistics](#verdicts-and-statistics)
-15. [Testing the harness](#testing-the-harness)
-16. [What it never does](#what-it-never-does)
+11. [Insights and tuning (E10)](#insights-and-tuning-e10)
+12. [Watching (E2)](#watching-e2)
+13. [Faults (E1)](#faults-e1)
+14. [Result format](#result-format)
+15. [Verdicts and statistics](#verdicts-and-statistics)
+16. [Testing the harness](#testing-the-harness)
+17. [What it never does](#what-it-never-does)
 
 ## What's here
 
@@ -317,6 +318,45 @@ The change tier runs the watcher every 5 s; the nightly tier keeps catena serve'
 default of 60 s. The lab's Keycloak and load balancer aren't part of the change tier:
 `--no-plugins` and one token stand in for sign-in, and the client moves between
 replicas itself.
+
+## Insights and tuning (E10)
+
+```console
+$ catena-bench gen history --seed 10 --pipelines 30 --runs 50 --out /lab/e10
+$ catena-bench seff-report /lab/e10 --pipelines 10 > seff.txt     # for a hand-written key
+$ catena-bench load-history /lab/e10 --store /lab/e10/e10.db
+$ CATENA_STORE=/lab/e10/e10.db catena insights e10-p00
+$ catena-bench run E10 --prepare
+$ catena-bench check E10 <run> --answer-key my-key.csv           # optional
+```
+
+`gen history` gives each pipeline 2 to 4 jobs, each with a true distribution of peak
+memory, elapsed time and CPUs kept busy, and what its manifest asks for: about 40% of
+jobs over-ask, 15% under-ask memory (some of their runs end out of memory) and the rest
+ask for about the right amount. It writes `history.jsonl` (the runs, as accounting
+reports them), `truth.json` and `answer-key.csv`: what a careful person would set,
+from the true distribution (p95 peak plus 20% rounded up to 256 MB, p95 elapsed plus
+30% in whole minutes, enough CPUs to keep them 90% busy). `check --answer-key` scores
+the saved recommendations against another key instead, such as one written by hand
+from `seff-report` as the booklet asks.
+
+Each rep of a step is one pipeline:
+
+- `recommend` loads the pipeline's history into a fresh run store and asks catena's
+  Insights. A value more than 10% (and one step) from the key is a miss; a value
+  Insights kept as the manifest has it is a miss only past 20%, since Insights doesn't
+  recommend changes under 10%. Each pipeline's scored values go to `recommend/`.
+- `replay` runs the pipeline 50 times in each `optimize:` mode (the tools `off`,
+  `suggest` and `auto`) against a fresh store holding its first 10 runs. catena's
+  Tuner sets each job's requests as it does at submit, the job's use is drawn from its
+  true distribution (inputs growing where `truth.json` says), a run over its memory or
+  time ends out of memory or by timeout, and catena's hook for those (`after_final`)
+  sees it as it would from Slurm. It needs no cluster: one only adds hours and noise.
+  `over_mem_ratio` is the memory over-askers asked for against what their manifests
+  ask, in the same runs.
+- `jump` replays in `auto` with the first job's input doubling after 20 runs, and
+  checks that a failure after a change is followed by tuning paused for the job and a
+  next run that completes.
 
 ## Watching (E2)
 

@@ -53,7 +53,7 @@ from typing import Any, Dict, Iterable, List, Optional
 
 import random
 
-from . import api, faults, gen, ha, handoff, probes, reuse, slurm
+from . import api, faults, gen, ha, handoff, probes, reuse, slurm, tuning
 from .env import MANIFEST, read_manifest
 from .spec import Experiment, SpecError, Step, by_tier, expand
 
@@ -83,6 +83,12 @@ UNITS = {'wall_s': 's', 'cpu_s': 's', 'accepted_s': 's', 'per_job_ms': 'ms',
          'legs': 'legs', 'columns': 'columns', 'run_s': 's', 'write_s': 's', 'seal_s': 's', 'write_mb': 'MB',
          'sealed': '', 'parts_missing': 'parts', 'parts_doubled': 'parts',
          'contract_broken': '', 'undeclared_kept': '',
+         'misses': 'values', 'values': 'values', 'error_max': '', 'error_median': '',
+         'failures': 'jobs', 'failures_after_tuning': 'jobs', 'below_peak': 'jobs',
+         'mem_mbh': 'MB-h', 'over_mem_mbh': 'MB-h', 'over_manifest_mbh': 'MB-h',
+         'over_mem_ratio': '', 'core_hours': 'core-h',
+         'tuned_jobs': 'jobs', 'paused': 'jobs', 'restored': 'jobs', 'recovered_next': 'jobs',
+         'unhandled': 'jobs',
          **{f'{k}_{p}_ms': 'ms' for k in ('list', 'detail', 'timeline', 'events')
             for p in ('p50', 'p95')}}
 
@@ -509,11 +515,14 @@ class Runner:
                 continue
             args = {k: expand(v, values) if isinstance(v, str) else v
                     for k, v in (d.get('args') or {}).items()}
-            if d.get('gen') not in ('dag', 'array', 'reuse', 'repos', 'lux'):
+            if d.get('gen') not in ('dag', 'array', 'reuse', 'repos', 'lux', 'history'):
                 raise SpecError(f"{self.exp.id} data {d['name']!r}: unknown gen {d.get('gen')!r}")
             formats = str(args.get('formats', ','.join(gen.FORMATS))).split(',')
             seed = int(args.get('seed', self.exp.seed))
-            if d.get('gen') == 'lux':
+            if d.get('gen') == 'history':
+                tuning.gen_history(out, seed, int(args.get('pipelines', 30)),
+                                   int(args.get('runs', 50)))
+            elif d.get('gen') == 'lux':
                 langs = str(args.get('langs', 'auto'))
                 handoff.write_pipelines(out, int(args.get('rows', 10000)), seed,
                                         handoff.available_langs() if langs == 'auto'
@@ -658,6 +667,8 @@ class Runner:
             return self.one_ha(step, tool, setting, values, rep, warm, token, work)
         if step.measure in ('roundtrip', 'seal', 'parts', 'contract'):
             return self.one_lux(step, tool, setting, values, rep, warm, token, work, src)
+        if step.measure in ('recommend', 'replay', 'jump'):
+            return self.one_tuning(step, tool, setting, values, rep, warm, token, work)
         cmd = self.command(tool, step, values)
         label = f"  {tool:<10} {_fmt(setting):<22} {'warm-up' if warm else f'rep {rep + 1}'}"
         if self.dry_run:
@@ -1011,6 +1022,45 @@ class Runner:
         if note:
             self.writer.write({'step': step.id, 'tool': tool, 'setting': setting, 'rep': rep,
                                'warmup': warm, 'note': note, 'token': token})
+        self.echo(f"{label}: {shown}{'  (' + note + ')' if note else ''}")
+        if not self.keep:
+            shutil.rmtree(work, ignore_errors=True)
+
+
+    def one_tuning(self, step: Step, tool: str, setting: Dict[str, Any], values: Dict[str, Any],
+                   rep: int, warm: bool, token: str, work: Path) -> None:
+        """E10's steps (tuning.py): rep n is pipeline n of the history. The command prints
+        one JSON line of metrics."""
+        spec = self.tools[tool]
+        label = f"  {tool:<10} {_fmt(setting):<26} {'warm-up' if warm else f'rep {rep + 1}'}"
+        values = {**values, 'work': str(work)}
+        cmd = expand(spec[step.action], values, strict=False)
+        if self.dry_run:
+            self.echo(f"{label}: {cmd}")
+            return
+        log = self.out / 'logs' / step.id / f'{tool}-{_slug(setting)}-{rep + 1 if not warm else "w"}.log'
+        m = tuning.run_json(expand(spec[step.action], values), log, self.env(values))
+        pipeline = m.pop('pipeline', None)
+        scored = m.pop('scored', None)
+        if scored is not None and not warm:
+            # kept with the results, so `check --answer-key` can score them against
+            # another key (the booklet's hand-written one)
+            folder = self.out / 'recommend'
+            folder.mkdir(parents=True, exist_ok=True)
+            (folder / f'{pipeline}.json').write_text(json.dumps(scored, indent=1) + '\n')
+        note = m.pop('note', '')
+        self.writer.sample(step.id, tool, setting, rep, warm, m, token)
+        if note:
+            self.writer.write({'step': step.id, 'tool': tool, 'setting': setting, 'rep': rep,
+                               'warmup': warm, 'note': note, 'token': token})
+        if step.measure == 'recommend':
+            shown = f"{pipeline}: {m.get('misses')} of {m.get('values')} values off the key"
+        elif step.measure == 'jump':
+            shown = (f"{pipeline}: {m.get('failures')} failures, {m.get('restored')} restored, "
+                     f"{m.get('recovered_next')} next runs fine")
+        else:
+            shown = (f"{pipeline}: {m.get('failures')} failures, memory "
+                     f"{m.get('mem_mbh', 0) / 1024:.0f} GB-h, {m.get('core_hours')} core-h")
         self.echo(f"{label}: {shown}{'  (' + note + ')' if note else ''}")
         if not self.keep:
             shutil.rmtree(work, ignore_errors=True)
