@@ -18,6 +18,7 @@ Installing catena adds a `catena` command (also available as `python -m catena`)
 | `catena runs [--limit N]` | recent runs, their status and progress |
 | `catena show RUN` | timeline, nodes, exit codes, CPU time and peak memory ([job monitor](monitor.md)) |
 | `catena events RUN [--job J] [--json]` | everything that happened in a run |
+| `catena insights [PIPELINE]` | per job: requested against used over recent runs, and recommendations; `--apply JOB`, `--reset JOB`, `--resume JOB` ([insights](insights.md)) |
 | `catena logs RUN JOB [--err] [-f] [--task N]` | a job's stdout or stderr, optionally following it; `--task` picks a [job array](arrays.md)'s task |
 | `catena monitor [RUN]` | interactive terminal monitor ([job monitor](monitor.md#catena-monitor)); needs `catena[monitor]` |
 | `catena serve [--port 8765] [--watch 60]` | the HTTP API ([HTTP API](serve.md)); needs `catena[serve]`. `--watch` checks unfinished runs with [webhooks](notifications.md) |

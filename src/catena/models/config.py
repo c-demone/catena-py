@@ -51,6 +51,24 @@ class SlurmCluster(BaseModel):
     # where jobs keep the data they hand each other (catena.lib.lux_backends):
     # 'local' (Lux Local, built in) or 'fabric' (Lux Fabric)
     lux_backend: Optional[str] = 'local'
+    # limits on what `optimize: auto` may set on this cluster (catena.insights), e.g.
+    # {memory_mb: {min: 512, max: 192000}, time_minutes: {max: 2880},
+    #  cpus: {min: 1, max: 64}}. Set by whoever runs the cluster profile (on a team
+    # server, an admin through PUT /clusters/{name}).
+    optimize_limits: Optional[Dict[str, Dict[str, float]]] = None
+
+    @field_validator('optimize_limits')
+    @classmethod
+    def known_limits(cls, v):
+        for key, bounds in (v or {}).items():
+            if key not in ('memory_mb', 'time_minutes', 'cpus'):
+                raise ValueError(f"optimize_limits covers memory_mb, time_minutes and cpus, "
+                                 f"not '{key}'")
+            if set(bounds) - {'min', 'max'}:
+                raise ValueError(f"optimize_limits.{key} takes min and max")
+            if 'min' in bounds and 'max' in bounds and bounds['min'] > bounds['max']:
+                raise ValueError(f"optimize_limits.{key}: min is above max")
+        return v
 
     @field_validator('lux_backend')
     @classmethod

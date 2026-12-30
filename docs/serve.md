@@ -165,6 +165,7 @@ $ catena migrate
 ✔ applied catena 4 (tables made before migrations)
 ✔ applied catena 5 (organisation id)
 ✔ applied catena 6 (index runs by time)
+✔ applied catena 7 (insights)
 run store up to date (sqlite /home/alice/.catena/catena.db)
 ```
 
