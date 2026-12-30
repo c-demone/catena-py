@@ -168,7 +168,8 @@ def cmd_run(args) -> int:
     manifest = Manifest(args.manifest, _submit=False, run_id=args.run_id,
                         lux_root=args.lux_root, cluster=args.cluster,
                         only=_names(args.only), downstream=args.downstream,
-                        from_run=args.from_run, partition=args.partition)
+                        from_run=args.from_run, partition=args.partition,
+                        sample=args.sample)
     return _submit_and_show(manifest, args, 'catena run')
 
 
@@ -964,6 +965,10 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument('--from-run', default=None, metavar='RUN',
                    help="reuse outputs of this run (id, prefix, or 'latest' for this manifest) "
                         "for the jobs that don't run")
+    p.add_argument('--sample', nargs='?', type=float, const=-1, default=None, metavar='MB',
+                   help="when --from-run ran on a cluster and this run doesn't: copy a sample "
+                        "of each output it reads, up to MB per output (default "
+                        "$CATENA_SAMPLE_MAX_MB, else 64)")
     p.set_defaults(func=cmd_run)
 
     p = sub.add_parser('retry', parents=[common],

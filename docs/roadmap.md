@@ -276,6 +276,7 @@ since v0.4). v0.9 turns that into recommendations, and can apply them.
       and pauses `auto` for that job. Each change is a `tuned` event on the run, kept in the
       run store (the manifest stays the source of truth) and reversible
 - [x] Insights tools in `catena mcp`
+- [x] A local run reads a sample of a remote run's outputs (`--sample`), moved from v0.8
 - [x] catena's own CI runs against Postgres too (catena-enterprise's store), so a store
       change can't break team servers again
 - [x] Schema migrations (`catena migrate`, `CATENA_MIGRATE`), so a team server's replicas

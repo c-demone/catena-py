@@ -281,6 +281,10 @@ jobs:
           catena logs ci-remote clean | tee /tmp/clean.log
           grep -q "wrote" /tmp/clean.log
           catena events ci-remote | grep -qi seal
+          # one job on this machine, against a sample of the remote run's output (C-147)
+          catena run example/pipeline.yml --cluster local --only stats --from-run ci-remote \
+            --sample 1 --wait --poll 1 --run-id ci-sample
+          catena events ci-sample --json | grep -q '"kind": "sampled"'
       - name: Slurm logs
         if: failure()
         run: |

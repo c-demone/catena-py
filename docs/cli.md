@@ -10,7 +10,7 @@ Installing catena adds a `catena` command (also available as `python -m catena`)
 | `catena run MANIFEST --wait` | …then show a live table until every job finishes; exits 1 if any job did not complete |
 | `catena run MANIFEST --dry-run` | same as `plan` |
 | `catena run MANIFEST --partition NAME` | run every job that doesn't name its own partition on `NAME` |
-| `catena run MANIFEST --only JOBS --from-run RUN` | run only these jobs, reusing the outputs of an earlier run for the rest; `--downstream` adds every job after them ([how](operations.md#run-part-of-a-manifest)) |
+| `catena run MANIFEST --only JOBS --from-run RUN` | run only these jobs, reusing the outputs of an earlier run for the rest; `--downstream` adds every job after them ([how](operations.md#run-part-of-a-manifest)); with `--cluster local`, `--sample [MB]` reads a sample of a remote run's outputs ([how](local.md#against-a-sample-of-a-remote-runs-outputs)) |
 | `catena retry RUN [--wait]` | a new run of what didn't complete, and everything after it, reusing the jobs that did ([how](operations.md#retry-from-the-failed-step)) |
 | `catena cancel RUN` | cancel every unfinished job of a run |
 | `catena run MANIFEST --cluster local` | run on this machine instead of a cluster ([how](local.md)) |

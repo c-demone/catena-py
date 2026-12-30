@@ -60,11 +60,31 @@ $ catena run pipeline.yml --cluster local --only stats --from-run latest
 ```
 
 The earlier run's outputs must be readable from this machine. That's the case for
-a local run, or for a cluster run whose Lux root is mounted here. Outputs of a
-remote cluster run stay on the cluster, and catena says so. Since v0.8 you can
-preview the first rows of a remote table output over ssh (`GET
-/runs/{id}/outputs/{job}/{output}/preview`); using such a sample as a local run's input
-comes with v0.9.
+a local run, or for a cluster run whose Lux root is mounted here.
+
+### Against a sample of a remote run's outputs
+
+Outputs of a remote cluster run stay on the cluster. `--sample` copies a sample of
+each one the local jobs read, over ssh (the profile's `ssh_files`, as for
+[previews](serve.md)), and the local run reads that:
+
+```console
+$ catena run pipeline.yml --cluster local --only stats --from-run 20261230-1201-ab12cd --sample
+stats … clean.rates: a sample of 3 of 120 files (61.9 MB, 1500000 of 60000000 rows) from run 20261230-1201-ab12cd
+```
+
+- A table's sample is its first files, in its manifest's order, up to 64 MB per
+  output (`--sample 256` for more; `$CATENA_SAMPLE_MAX_MB` sets the default). A blob
+  is copied whole or not at all.
+- The sample is kept under `<lux root>/_samples/<run>/<job>/<output>/`, sealed, with a
+  `sample` entry in its `_lux.json` saying how many files and rows it holds of how
+  many; a later run that samples the same output uses that copy.
+- The run's events have a `sampled` entry for each output, so the run says it ran
+  on a sample.
+
+A job sees a sample as it sees any Lux input, with fewer rows: code that expects
+every row (a count, a total) gives a smaller answer here than on the cluster.
+`POST /runs` takes the same as `"sample_mb"`.
 
 ## A local profile of your own
 

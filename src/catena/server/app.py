@@ -146,7 +146,9 @@ def _manifest(body: ManifestIn, run_id: Optional[str] = None):
         if body.downstream and not body.only:
             raise HTTPException(422, "`downstream` needs `only` (the jobs to start from)")
         partial = dict(only=body.only, downstream=body.downstream, from_run=body.from_run,
-                       partition=body.partition)
+                       partition=body.partition,
+                       sample=(None if body.sample_mb is None
+                               else body.sample_mb if body.sample_mb > 0 else -1))
     m = Manifest(str(path), _submit=False, run_id=run_id, lux_root=body.lux_root,
                  cluster=body.cluster, **partial)
     m.base_dir = base
