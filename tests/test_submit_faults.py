@@ -147,3 +147,27 @@ def test_a_job_accepted_but_never_recorded_is_found_by_its_tag(chain, fake_clust
     retry.submit()
     assert names(fake_cluster) == ['a', 'b', 'c']       # b once, c submitted by the retry
     assert Run.load('run-e1').job('b').jobid == '101'
+
+
+def test_catena_status_finds_a_job_that_was_accepted_but_not_recorded(chain, fake_cluster,
+                                                                       monkeypatch):
+    """The same kill, but at the last job: Slurm has every job and nothing needs a retry,
+    so the job would stay unknown to the run store. A refresh (catena status, the server's
+    watcher) finds it by its tag (test plan E1.3, seen once in CI)."""
+    from catena.runs import Run
+    from catena.store import RunStore
+    real = RunStore.set_job_id
+
+    def killed_after_b(self, run_id, job, job_id):
+        if job == 'c':
+            raise KeyboardInterrupt
+        return real(self, run_id, job, job_id)
+    monkeypatch.setattr(RunStore, 'set_job_id', killed_after_b)
+    with pytest.raises(KeyboardInterrupt):
+        chain.submit()
+    monkeypatch.setattr(RunStore, 'set_job_id', real)
+    run = Run.load('run-e1')
+    assert run.job('c').jobid is None
+    run.refresh(events=False)
+    assert run.job('c').jobid == '102'
+    assert Run.load('run-e1').refresh(events=False)['c'] == 'COMPLETED'
