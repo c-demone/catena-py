@@ -9,6 +9,7 @@
 #   start      the command a fault step (E1) starts and then breaks
 #   recover    what the tool's user runs after a fault left jobs missing (none: the
 #              tool can't recover, as with a bare sbatch loop)
+#   watch      what a watch step (E2) runs: submit a long pipeline and keep watching it
 #   rest       true if the tool talks to slurmrestd, so the proxy's faults apply
 #   catena     true for catena itself: the harness also reads its run store
 #
@@ -31,6 +32,8 @@ submit = "catena run {work}/catena.yml --cluster {cluster} --partition {partitio
 # {profile} is the cluster profile, or a copy of it that goes through the fault proxy
 start = "catena run {work}/catena.yml --cluster {profile} --partition {partition} --run-id {token}"
 recover = "catena retry {token} --run-id {token}-retry --wait --poll 2"
+# catena run --wait watches the way catena status --watch does (both refresh the run)
+watch = "catena run {work}/catena.yml --cluster {cluster} --partition {partition} --run-id {token} --wait --poll {poll}"
 rest = true
 catena = true
 
@@ -47,15 +50,28 @@ submit = "snakemake -s {work}/Snakefile -d {work} --executor slurm --jobs {jobs}
 start = "snakemake -s {work}/Snakefile -d {work} --executor slurm --jobs {jobs} --default-resources slurm_partition={partition} --quiet"
 # run again: Snakemake reruns what has no output yet (--rerun-incomplete for half-written)
 recover = "snakemake -s {work}/Snakefile -d {work} --executor slurm --jobs {jobs} --default-resources slurm_partition={partition} --quiet --rerun-incomplete"
+watch = "snakemake -s {work}/Snakefile -d {work} --executor slurm --jobs {jobs} --default-resources slurm_partition={partition} --quiet"
 
 # Nextflow with its Slurm executor; nextflow.config lifts its submit-rate throttle.
 [nextflow]
 version = "nextflow -version 2>&1 | grep -m1 version"
 requires = ["cmd:nextflow"]
 submit = "nextflow -q run {work}/main.nf -c {work}/nextflow.config -process.queue={partition} -w {work}/nf-work"
+watch = "nextflow -q run {work}/main.nf -c {work}/nextflow.config -process.queue={partition} -w {work}/nf-work"
 
 # The plain sbatch loop of E2's floor step: {count} trivial jobs, nothing else.
 [sbatch-loop]
 version = "sbatch --version"
 requires = ["cmd:sbatch"]
 submit = "for i in $(seq {count}); do sbatch --parsable -p {partition} -o /dev/null -e /dev/null -J {token}_floor_$i --wrap true >/dev/null; done"
+
+# The scheduler's floor while a pipeline sits in the queue and nobody watches it:
+# the sbatch loop submits, then nothing asks.
+[no-watcher]
+requires = ["cmd:sbatch"]
+watch = "bash {work}/submit.sh && sleep 1000000"
+
+# catena serve's watcher with catena-app's monitor open on the run.
+[catena-serve]
+planned = "a team server with catena-app's monitor open on the run, which the nightly lab sets up (booklet Appendix A)"
+watch = "true"

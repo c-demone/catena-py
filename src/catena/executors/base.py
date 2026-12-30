@@ -144,6 +144,11 @@ class Executor(ABC):
     @abstractmethod
     def cancel(self, job_id) -> None: ...
 
+    def states(self, job_ids: List[Any]) -> Dict[str, Optional[str]]:
+        """The state of several jobs, by job id (as strings). Executors that can ask for
+        many jobs at once do so; this default asks one at a time."""
+        return {str(j): self.state(j) for j in job_ids}
+
     def find_tagged(self, prefix: str) -> Dict[str, Any]:
         """Jobs the scheduler has whose catena tag starts with `prefix`, as {job name:
         job id}. Executors that can't search say nothing was found."""

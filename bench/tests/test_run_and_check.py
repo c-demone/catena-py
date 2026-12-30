@@ -179,3 +179,27 @@ def test_one_run_at_a_time(lab_dir, fake_slurm, tmp_path, monkeypatch):
     finally:
         held.close()
     runner.take_lock().close()
+
+
+def test_a_watch_step_counts_requests_in_the_window(lab_dir, fake_slurm, monkeypatch):
+    """A watch step waits for every job, then reads the counters around the window."""
+    from catena_bench import slurm
+    readings = iter([{'rpc_by_type': {'REQUEST_JOB_INFO': 10, 'REQUEST_STATS_INFO': 3},
+                      'rpc_by_user': {}},
+                     {'rpc_by_type': {'REQUEST_JOB_INFO': 70, 'REQUEST_STATS_INFO': 9},
+                      'rpc_by_user': {}}])
+    monkeypatch.setattr(slurm, 'sdiag', lambda: next(readings))
+    monkeypatch.setattr(runner.time, 'sleep', lambda s: None)   # no real minutes
+    step = spec.Step('watch', 'w', ['fast'], measure='watch', timeout=30)
+    work = lab_dir.parent / 'w'
+    from catena_bench import gen
+    [folder] = gen.gen_dags(['wide:3'], 0, lab_dir.parent / 'd')
+    gen.stamp(folder, work, 'cbw')
+    values = {'work': str(work), 'jobs': 3, 'minutes': 1, 'settle': 0}
+    cmd = f'python3 {HERE}/fake_tool.py {work} {fake_slurm} 0'
+    res = runner.run_watch(cmd, step, values, lab_dir.parent / 'w.log', dict(__import__('os').environ))
+    assert res.ok, res.note
+    # 60 requests (the sdiag ones left out) over a window of ~0 real minutes is huge;
+    # what matters here is that the window was read and STATS_INFO dropped
+    assert res.metrics['rpc_per_min'] > 0 and 'REQUEST_JOB_INFO' in res.note
+    assert 'STATS_INFO' not in res.note

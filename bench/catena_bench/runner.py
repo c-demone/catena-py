@@ -59,7 +59,8 @@ SDIAG = 'sdiag.jsonl'
 UNITS = {'wall_s': 's', 'cpu_s': 's', 'accepted_s': 's', 'per_job_ms': 'ms',
          'jobs_seen': 'jobs', 'duplicates': 'jobs', 'missing': 'jobs', 'rpc_total': 'rpcs',
          'rpc_user': 'rpcs', 'exit_code': '', 'submitted_twice': 'jobs', 'recovered': '',
-         'needed_retry': '', 'orphans': 'jobs', 'recorded': '', 'answers_dropped': ''}
+         'needed_retry': '', 'orphans': 'jobs', 'recorded': '', 'answers_dropped': '',
+         'rpc_per_min': 'rpcs/min'}
 
 
 def now_iso() -> str:
@@ -265,6 +266,76 @@ def run_once(command: str, step: Step, values: Dict[str, Any], log: Path,
     return res
 
 
+def run_watch(command: str, step: Step, values: Dict[str, Any], log: Path,
+              env: Dict[str, str]) -> Result:
+    """E2's watch step: start a tool that submits a long pipeline and watches it, wait
+    until every job is in, then count slurmctld's requests for `minutes` while only the
+    tool is watching. The window starts after submission, so only watching is counted.
+
+    Counts are the scheduler's own (sdiag, all users, every message type except sdiag's
+    own REQUEST_STATS_INFO), so nothing else may use the controller meanwhile: the
+    harness itself sleeps through the window."""
+    res = Result()
+    expect = int(values.get('jobs') or 0)
+    minutes = float(values.get('minutes') or 10)
+    log.parent.mkdir(parents=True, exist_ok=True)
+    if not slurm.wait_empty(timeout=120):
+        res.ok, res.note = False, 'this user still had jobs queued after 2 minutes'
+        return res
+    _next_second()
+    start, t0 = time.time(), time.monotonic()
+    with open(log, 'w') as out:
+        out.write(f'$ {command}\n')
+        out.flush()
+        p = subprocess.Popen(command, shell=True, stdout=out, stderr=subprocess.STDOUT,
+                             cwd=values.get('work'), env=env, start_new_session=True,
+                             executable='/bin/bash')
+        seen: List[dict] = []
+        try:
+            while time.monotonic() - t0 < step.timeout:
+                seen = slurm.jobs_since(start)
+                if len(seen) >= expect or p.poll() is not None:
+                    break
+                time.sleep(0.5)
+            if len(seen) < expect:
+                res.ok = False
+                res.note = f'only {len(seen)} of {expect} jobs were accepted before watching'
+            else:
+                res.metrics['accepted_s'] = time.monotonic() - t0
+                time.sleep(float(values.get('settle') or 5))
+                before = slurm.sdiag()
+                w0 = time.monotonic()
+                time.sleep(minutes * 60)
+                after = slurm.sdiag()
+                span = (time.monotonic() - w0) / 60
+                if p.poll() is not None:
+                    res.note = f'the tool exited ({p.returncode}) while it was being watched'
+                if before and after:
+                    by_type = {k: after['rpc_by_type'].get(k, 0) - before['rpc_by_type'].get(k, 0)
+                               for k in after['rpc_by_type']}
+                    by_type.pop('REQUEST_STATS_INFO', None)
+                    if all(v >= 0 for v in by_type.values()):
+                        res.metrics['rpc_per_min'] = sum(by_type.values()) / span
+                        busiest = sorted(by_type.items(), key=lambda kv: -kv[1])[:5]
+                        res.note = (res.note + '; ' if res.note else '') + 'busiest: ' + \
+                            ', '.join(f'{k} {v / span:.1f}/min' for k, v in busiest if v)
+                    else:
+                        res.note = 'the scheduler\'s counters were reset during the window'
+                else:
+                    res.note = 'sdiag gave no counters'
+        except KeyboardInterrupt:
+            _kill(p)
+            slurm.cancel([j['id'] for j in slurm.jobs_since(start)])
+            raise
+        finally:
+            _kill(p)
+    seen = slurm.jobs_since(start) or seen
+    slurm.cancel([j['id'] for j in seen])
+    slurm.wait_empty(timeout=120)
+    res.metrics['jobs_seen'] = len(seen)
+    return res
+
+
 class Runner:
     def __init__(self, exp: Experiment, lab: Dict[str, Any], tools: Dict[str, dict],
                  out: Path, sets: Optional[Dict[str, str]] = None, dry_run: bool = False,
@@ -444,15 +515,25 @@ class Runner:
         else:
             work.mkdir(parents=True, exist_ok=True)
         log = self.out / 'logs' / step.id / f'{tool}-{_slug(setting)}-{rep + 1 if not warm else "w"}.log'
-        res = run_once(cmd, step, values, log, self.env(values))
+        run = run_watch if step.measure == 'watch' else run_once
+        res = run(cmd, step, values, log, self.env(values))
         self.writer.sample(step.id, tool, setting, rep, warm, res.metrics, token)
         if not res.ok:
             self.failures += 0 if warm else 1
             self.writer.write({'step': step.id, 'tool': tool, 'setting': setting, 'rep': rep,
                                'warmup': warm, 'failed': res.note, 'token': token})
-        shown = res.metrics.get('accepted_s', res.metrics.get('wall_s'))
-        self.echo(f"{label}: {f'{shown:.2f} s' if shown is not None else '—'}"
-                  f"{'' if res.ok else '  ✖ ' + res.note}")
+        elif res.note:
+            self.writer.write({'step': step.id, 'tool': tool, 'setting': setting, 'rep': rep,
+                               'warmup': warm, 'note': res.note, 'token': token})
+        if step.measure == 'watch':
+            rate = res.metrics.get('rpc_per_min')
+            self.echo(f"{label}: {f'{rate:.1f} requests a minute' if rate is not None else '—'}"
+                      f"{'  (' + res.note + ')' if res.note and res.ok else ''}"
+                      f"{'' if res.ok else '  ✖ ' + res.note}")
+        else:
+            shown = res.metrics.get('accepted_s', res.metrics.get('wall_s'))
+            self.echo(f"{label}: {f'{shown:.2f} s' if shown is not None else '—'}"
+                      f"{'' if res.ok else '  ✖ ' + res.note}")
         if not self.keep and res.ok:
             shutil.rmtree(work, ignore_errors=True)
 

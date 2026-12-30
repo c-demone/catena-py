@@ -241,6 +241,15 @@ class Run:
         marked SKIPPED (Slurm would leave them pending forever).
         """
         states = {j.name: j.state for j in self.jobs}
+        # one request for every unfinished job, not one per job (test plan E2)
+        asking = [j.jobid for j in self.jobs
+                  if j.jobid is not None and j.state not in FINAL_STATES and not j.array]
+        live: Dict[str, Optional[str]] = {}
+        if asking:
+            try:
+                live = self.executor.states(asking)
+            except Exception as e:
+                logger.debug(f"states of {self.run_id}: {e}")
         for job in self.jobs:
             if job.jobid is None:
                 continue
@@ -262,6 +271,8 @@ class Run:
                     if d is not None and d.array_tasks:
                         self.store.set_tasks(self.run_id, job.name, d.array_tasks)
                     new = d.state if d is not None and d.state else self.executor.state(job.jobid)
+                elif str(job.jobid) in live:
+                    new = live[str(job.jobid)]
                 else:
                     new = self.executor.state(job.jobid)
                 if self.store.record_state(self.run_id, job.name, new):
