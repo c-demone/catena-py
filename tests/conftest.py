@@ -240,6 +240,8 @@ def clean_state(monkeypatch, tmp_path_factory):
     for key in [k for k in os.environ if k.startswith('CATENA_TOKEN_')] + ['SLURM_JWT']:
         monkeypatch.delenv(key, raising=False)
     SlurmJob._state = {}
+    import catena.runs
+    catena.runs._ADOPT_ASKED.clear()             # when each run last looked for tags
     for key in [k for k in os.environ if k.startswith('LUX_')]:
         monkeypatch.delenv(key)
     yield

@@ -414,24 +414,10 @@ class Manifest:
         running can't be retried at all: it would run twice.
         """
         from ..executors import FINAL_STATES
-        from ..lib.slurmrest import tag_for
         # A job Slurm accepted just before catena stopped has no id in the store yet.
         # Find it by its tag, so the retry waits for it or reuses it instead of
         # submitting it a second time.
-        unknown = [j for j in run.jobs if j.jobid is None and j.state != 'REUSED']
-        if unknown:
-            try:
-                tagged = run.executor.find_tagged(tag_for(run.run_id, ''))
-            except Exception as e:
-                tagged = {}
-                logger.debug(f"couldn't look for {run.run_id}'s jobs by tag: {e}")
-            for j in unknown:
-                if j.name in tagged:
-                    run.store.set_job_id(run.run_id, j.name, tagged[j.name])
-                    logger.warning(f"{j.name} of {run.run_id} was submitted as {tagged[j.name]} "
-                                   "but not recorded: found it by its tag")
-            if tagged:
-                run.reload()
+        run.adopt_tagged(force=True)
         if all(j.state in FINAL_STATES for j in run.jobs if j.jobid is not None):
             return run
         try:
