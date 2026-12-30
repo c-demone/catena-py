@@ -589,6 +589,11 @@ def cmd_serve(args) -> int:
             args.port = s.getsockname()[1]
     try:
         plugins = [] if args.no_plugins else load_plugins()
+        # open the run store before serving: it applies pending migrations, or with
+        # CATENA_MIGRATE=check refuses to start on a schema that's behind, rather than
+        # failing every request once it is up
+        from .store import open_store
+        open_store()
         app = create_app(token=token, poll=args.poll, cors_origins=args.cors or None,
                          plugins=plugins)
     except Exception as e:
@@ -751,6 +756,46 @@ def cmd_audit(args) -> int:
                   f"[{style}]{r['outcome']}[/{style}]" if style else (r['outcome'] or ''),
                   r['source'] or '')
     console.print(t)
+    return 0
+
+
+def cmd_migrate(args) -> int:
+    """Bring the run store's schema up to date, or show or check where it stands.
+
+    Opens the store without letting it migrate itself (mode 'off'), so --status and
+    --check only read. A team server on Kubernetes runs `catena migrate` as a Job
+    before the new version's replicas start, with CATENA_MIGRATE=check on them."""
+    from datetime import datetime
+    from . import migrations
+    from .store import open_store
+    with migrations.using_mode('off'):
+        store = open_store()
+    where = repr(store) if type(store).__name__ != 'RunStore' else f'sqlite {store.path}'
+    if args.status:
+        from rich.table import Table
+        t = Table(box=None, header_style='bold', pad_edge=False)
+        for col in ('component', 'version', 'migration', 'applied'):
+            t.add_column(col)
+        for m in migrations.status(store):
+            when = (datetime.fromtimestamp(m['applied']).strftime('%Y-%m-%d %H:%M:%S')
+                    if m['applied'] else '[yellow]pending[/yellow]')
+            if m.get('unknown'):
+                name = m['name'] + ' [dim](from a plug-in or a newer catena)[/dim]'
+            else:
+                name = m['name']
+            t.add_row(m['component'], str(m['version']), name, when)
+        console.print(f'[dim]run store: {where}[/dim]')
+        console.print(t)
+        return 0
+    todo = migrations.pending(store)
+    if args.check:
+        for m in todo:
+            console.print(f'pending: {m}')
+        console.print(f"{len(todo)} migration(s) pending" if todo else 'up to date')
+        return 1 if todo else 0
+    for m in migrations.apply(store):
+        console.print(f'[green]✔[/green] applied {m}')
+    console.print(f'run store up to date [dim]({where})[/dim]')
     return 0
 
 
@@ -929,6 +974,13 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument('--limit', type=int, default=1000)
     p.add_argument('--json', action='store_true', help='JSON lines, oldest first (for a SIEM)')
     p.set_defaults(func=cmd_audit)
+
+    p = sub.add_parser('migrate', parents=[common],
+                       help="bring the run store's schema up to date (before an upgrade)")
+    g = p.add_mutually_exclusive_group()
+    g.add_argument('--status', action='store_true', help='list migrations, applied and pending')
+    g.add_argument('--check', action='store_true', help='exit 1 if any are pending; change nothing')
+    p.set_defaults(func=cmd_migrate)
 
     p = sub.add_parser('mcp', parents=[common],
                        help="catena's tools for AI assistants (Model Context Protocol, stdio)")

@@ -278,6 +278,9 @@ since v0.4). v0.9 turns that into recommendations, and can apply them.
 - [ ] Insights tools in `catena mcp`
 - [x] catena's own CI runs against Postgres too (catena-enterprise's store), so a store
       change can't break team servers again
+- [x] Schema migrations (`catena migrate`, `CATENA_MIGRATE`), so a team server's replicas
+      roll to a new version on one database; an `org_id` on every table that holds a
+      team's data, so a hosted catena (2.0) extends the schema rather than rewriting it
 
 ## v0.10.0 — Kubernetes executor
 

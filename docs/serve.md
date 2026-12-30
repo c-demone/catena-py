@@ -126,7 +126,9 @@ Writing a plug-in: an entry point in the `catena.plugins` group whose object is
 call `catena.identity.set_vault()`, set `catena.server.app.POLICY['workspaces']`
 (`/srv/catena/{user}`), and add routes with `app.state.secured` as their dependencies. A
 run store for another database registers under `catena.stores` by URL scheme and is
-picked with `CATENA_STORE=<url>`.
+picked with `CATENA_STORE=<url>`. A plug-in with tables of its own adds its migrations to
+its store's `MIGRATIONS`, under a component name of its own (`catena.migrations`
+explains the rules).
 
 ## Webhooks
 
@@ -149,6 +151,41 @@ store (Postgres) with cluster profiles in it (`CATENA_CLUSTERS=store`, see
   streams number theirs with how much of the log has been sent. A client that
   reconnects, to the same replica or another, sends `Last-Event-ID` (browsers'
   `EventSource` does this by itself) or `?after=`, and gets only what it missed.
+- **Upgrades roll.** See [Upgrading the run store](#upgrading-the-run-store).
+
+## Upgrading the run store
+
+The run store's tables change by numbered migrations, and the store records the ones it
+has applied (table `schema_migrations`). `catena migrate` applies whatever is pending;
+`--status` lists them all, and `--check` exits 1 if any are pending, changing nothing.
+
+```console
+$ catena migrate
+✔ applied catena 4 (tables made before migrations)
+✔ applied catena 5 (organisation id)
+run store up to date (sqlite /home/alice/.catena/catena.db)
+```
+
+When they run depends on `CATENA_MIGRATE`:
+
+| `CATENA_MIGRATE` | what a catena process does when it opens the store |
+| --- | --- |
+| `auto` (default) | applies pending migrations first. One server, Docker Compose or systemd: upgrading is starting the new version |
+| `check` | refuses to start if any are pending, and says to run `catena migrate` |
+| `off` | doesn't look |
+
+With several replicas, run `catena migrate` once with the new version (on Kubernetes, a
+Job before the rollout) and give the replicas `CATENA_MIGRATE=check`, so none serves
+from a schema it doesn't expect. The replicas can also be left on `auto`: when several
+start at once, each migration is applied by one of them while the others wait.
+
+Migrations only add (tables, columns with a default, indexes), so the previous release
+keeps working on the new schema while the rollout replaces its replicas. A database made
+by catena 0.8 or earlier is brought in by the first migration, in place.
+
+Every table that holds a team's data has an `org_id` column, `default` on a self-hosted
+server. It's there so a hosted catena with several organisations can come later without
+rewriting the tables; nothing reads it yet.
 
 ## Live updates
 

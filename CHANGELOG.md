@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### Added
+- Schema migrations: the run store's tables change by numbered migrations, recorded in `schema_migrations`, so an upgrade knows what it has to do and a team server's replicas can roll to a new version on a shared database. `catena migrate` applies them (`--status`, `--check`). By default a store applies pending ones when it's opened; `CATENA_MIGRATE=check` makes catena refuse to start on a schema that's behind instead, for replicas whose migrations run as a separate step. Databases made by 0.8 and earlier are upgraded in place ([HTTP API: upgrading the run store](https://c-demone.github.io/catena-py/serve/#upgrading-the-run-store))
+- Every table that holds a team's data (`runs`, `jobs`, `events`, `sessions`, `clusters`, `audit`, `cluster_overrides`) has an `org_id`, `default` on a self-hosted server, so a hosted catena with several organisations can extend it later
+
 ### Fixed
 - Team servers on Postgres: cluster profiles in the run store, users' own cluster settings and the `meta` table read rows by position, which Postgres rows don't allow, so `CATENA_CLUSTERS=store` failed there. They read by column name now
 - Team servers on Postgres: `GET /audit` and `catena audit` returned the column names in place of each entry's values
