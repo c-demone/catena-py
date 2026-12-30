@@ -10,9 +10,13 @@ Each cluster profile names one provider with `auth:` (default `scontrol`):
   token     a pre-issued JWT, for catena running anywhere else (a laptop, the
             desktop app). Looked up, in order:
               1. $CATENA_TOKEN_<PROFILE>   (profile upper-cased, '-' -> '_')
-              2. the OS keychain (macOS Keychain, Windows Credential Manager,
+              2. the file $CATENA_TOKEN_<PROFILE>_FILE names: a mounted secret
+                 (Kubernetes, Azure Key Vault CSI, a Vault Agent sidecar). Read
+                 again whenever the file changes and as the token nears expiry,
+                 so whatever renews the file renews catena's token too
+              3. the OS keychain (macOS Keychain, Windows Credential Manager,
                  Secret Service on Linux), stored by `catena login <profile>`
-              3. $SLURM_JWT                (what `scontrol token` prints)
+              4. $SLURM_JWT                (what `scontrol token` prints)
 
 Providers are shared per profile, so every job of a run uses one token and
 `scontrol` runs once rather than once per job. The token is never logged.
@@ -76,6 +80,19 @@ def env_name(profile: str) -> str:
     return 'CATENA_TOKEN_' + profile.upper().replace('-', '_').replace('.', '_')
 
 
+def read_secret_file(path: str, what: str) -> str:
+    """The contents of a mounted secret file, without surrounding whitespace. Errors
+    name the file and the variable, never the contents."""
+    try:
+        with open(os.path.expanduser(path), encoding='utf-8') as f:
+            value = f.read().strip()
+    except OSError as e:
+        raise CredentialError(f"can't read {what} ({path}): {e.strerror}") from None
+    if not value:
+        raise CredentialError(f"{what} ({path}) is empty")
+    return value
+
+
 # ---------- providers ----------
 
 class CredentialProvider:
@@ -134,10 +151,25 @@ class TokenProvider(CredentialProvider):
     """A pre-issued JWT from the environment or the OS keychain."""
     kind = 'token'
 
+    def __init__(self, profile: str, user: Optional[str] = None):
+        super().__init__(profile, user)
+        self._file_mtime: Optional[float] = None    # of the token file last read
+
+    def _token_file(self) -> Optional[str]:
+        return os.environ.get(env_name(self.profile) + '_FILE') or None
+
     def _lookup(self) -> Tuple[Optional[str], str]:
         name = env_name(self.profile)
         if os.environ.get(name):
             return os.environ[name], f'${name}'
+        path = self._token_file()
+        if path:
+            token = read_secret_file(path, f'${name}_FILE')
+            try:
+                self._file_mtime = os.stat(os.path.expanduser(path)).st_mtime
+            except OSError:
+                self._file_mtime = None
+            return token, f'${name}_FILE'
         token = keychain_get(self.profile)
         if token:
             return token, 'keychain'
@@ -163,11 +195,34 @@ class TokenProvider(CredentialProvider):
                 f"Get a new one and run `catena login {self.profile}`.")
         return cred
 
+    def _file_changed(self) -> bool:
+        """Whether the token file was rewritten since it was read (one stat per call:
+        cheap, and a renewed secret is picked up at the next request)."""
+        path = self._token_file()
+        if not path or self._cred is None or not self._cred.source.endswith('_FILE'):
+            return False
+        try:
+            return os.stat(os.path.expanduser(path)).st_mtime != self._file_mtime
+        except OSError:
+            return False          # gone for a moment (a secret being swapped): keep it
+
     def credential(self) -> Credential:
-        # a stored token can't renew itself: use it until it really expires
-        if self._cred is None or (self._cred.expires_at is not None
-                                  and time.time() >= self._cred.expires_at):
-            self._cred = self._fetch()
+        now = time.time()
+        stale = self._cred is not None and self._cred.expires_at is not None and (
+            now >= self._cred.expires_at
+            # from a file: read again shortly before expiry, by when a sidecar or
+            # the secret store should have put a fresh token there
+            or (self._cred.source.endswith('_FILE')
+                and now >= self._cred.expires_at - RENEW_MARGIN))
+        if self._cred is None or stale or self._file_changed():
+            try:
+                self._cred = self._fetch()
+            except CredentialError:
+                # the file still holds the old token near expiry: use it while it works
+                if self._cred is not None and self._cred.expires_at is not None \
+                        and now < self._cred.expires_at:
+                    return self._cred
+                raise
         return self._cred
 
     def describe(self) -> str:

@@ -298,6 +298,9 @@ class Manifest:
         self.base_dir: Optional[Path] = None
         # a partition for every job that doesn't name its own
         self.partition: Optional[str] = partition
+        # the signed-in user's limits on a multi-user server (catena.limits); checked
+        # when the jobs are built, None for none
+        self.limits = None
         # the run's code (catena.lib.snapshot): set by build_jobs, kept in the run record
         self.snapshot_spec: Optional[Dict[str, Any]] = None
         self.code: Optional[Dict[str, Any]] = None
@@ -636,6 +639,9 @@ class Manifest:
                    else f"{self.cluster_profile}@{self.catena_config}")
         self.profile_ref = profile
 
+        from .. import limits as _limits
+        _limits.check_cluster(self.limits, self.cluster_profile)
+        over: List[str] = []
         self._check_reused_outputs()
         # where the jobs' data lives (catena.lib.lux_backends); refused early if unusable
         from ..lib.lux_backends import backend_for
@@ -671,6 +677,9 @@ class Manifest:
                     self.requested[jobdef.name] = requested_from(opts)
             else:
                 self.requested[jobdef.name] = requested_from(opts)
+            # the user's limits see what goes to Slurm: --partition and tuning counted
+            over += _limits.check_job(self.limits, jobdef.name, opts,
+                                      requested_from(opts))
 
             # one log per array task: %A is the array's job id, %a the task
             jid = '%A_%a' if jobdef.array is not None else '%j'
@@ -713,6 +722,8 @@ class Manifest:
                            code_snapshot=self._code_block(snap, jobdef, move=not own_cwd),
                            **opts)
             self.jobs.append(job)
+        if over:
+            raise _limits.LimitError(over)
 
         # build now so bad references / cycles fail before anything is submitted
         self.jobs.build_dag(external={d.name for d in self.definitions if not self.runs(d.name)})
@@ -736,8 +747,11 @@ class Manifest:
             return None
         try:
             from ..store import _owner, open_store
-            tuner = Tuner(open_store(), self.pipeline, spec, owner=_owner(),
-                          limits=getattr(cp, 'optimize_limits', None))
+            from ..limits import tightest
+            # tuning stays inside the cluster's bounds and the user's own
+            bounds = tightest(getattr(cp, 'optimize_limits', None),
+                              self.limits.optimize if self.limits is not None else None)
+            tuner = Tuner(open_store(), self.pipeline, spec, owner=_owner(), limits=bounds)
         except Exception as e:
             logger.warning(f"insights: couldn't read this pipeline's history: {e}")
             return None

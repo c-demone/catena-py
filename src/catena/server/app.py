@@ -74,10 +74,20 @@ class TokenAuthenticator(Authenticator):
         return {'kind': 'token' if self.token else 'none'}
 
 
-#: what a multi-user server lets clients name on its filesystem. Set by plug-ins:
+#: what a multi-user server lets clients do. Set by plug-ins:
 #: `workspaces` a folder holding one folder per user ('/srv/catena/{user}'): manifest
 #: paths and base_dir must be inside the signed-in user's
-POLICY: Dict[str, Any] = {'multi_user': False, 'workspaces': None}
+#: `limits` a function from the signed-in Principal to their catena.limits.Limits
+#: (clusters, partitions, most a job may ask for, tuning bounds), or None for none
+POLICY: Dict[str, Any] = {'multi_user': False, 'workspaces': None, 'limits': None}
+
+
+def _limits_for(principal):
+    """The signed-in user's submit limits (catena.limits), or None."""
+    fn = POLICY.get('limits')
+    if fn is None or principal is None:
+        return None
+    return fn(principal)
 
 
 def _check_path(p: Path, what: str) -> Path:
@@ -313,7 +323,7 @@ def create_app(token: Optional[str] = None, poll: float = 5.0,
         finally:
             request_source.reset(token)
 
-    POLICY.update(multi_user=False, workspaces=None)
+    POLICY.update(multi_user=False, workspaces=None, limits=None)
     app.state.authenticator = authenticator or TokenAuthenticator(token)
     app.state.plugins = []
     from ..clusters import in_store
@@ -354,7 +364,9 @@ def create_app(token: Optional[str] = None, poll: float = 5.0,
         if p is None:
             from ..lib.credentials import local_user
             return {'name': local_user(), 'single_user': True, 'roles': ['admin']}
-        return {**p.to_dict(), 'single_user': False}
+        lim = _limits_for(p)
+        return {**p.to_dict(), 'single_user': False,
+                'limits': lim.to_dict() if lim is not None else None}
 
     def _per_user_profiles() -> List[str]:
         from ..models import CatenaConfig
@@ -742,13 +754,17 @@ def create_app(token: Optional[str] = None, poll: float = 5.0,
         return rows
 
     def _open_and_submit(m, cleanup=None):
+        from ..limits import LimitError
         try:
+            m.limits = _limits_for(current())
             m.open()
             if POLICY['multi_user'] and not m.remote:
                 # jobs must write as their user on the cluster, never on this server
                 raise HTTPException(403, f"cluster '{m.cluster_profile}' isn't a remote profile "
                                          f"(work_dir); a multi-user server only runs remote")
             m.submit()
+        except LimitError as e:
+            raise HTTPException(403, str(e))
         except CredentialError as e:
             raise HTTPException(403, str(e))
         except (ValueError, RuntimeError, FileNotFoundError) as e:
