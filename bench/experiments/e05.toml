@@ -1,0 +1,76 @@
+# SPDX-License-Identifier: AGPL-3.0-only
+# E5 · Arrays and sweeps at scale (booklet section 7, procedure e5.typ, C-154)
+#
+# The dev container allows 1,001 tasks per array (MaxArraySize) and runs two at a
+# time, so the change tier uses small arrays of short tasks. The nightly lab raises
+# MaxArraySize to 10,001 and runs 100, 1,000 and 10,000 tasks of 1 to 30 seconds.
+
+id = "E5"
+title = "Arrays and sweeps at scale"
+release = "0.9"
+tiers = ["change", "nightly", "cloud"]
+seed = 5
+question = "Does a job array of 10,000 tasks submit, show and finish as fast and as accurately as a plain sbatch --array, and do catena's commands stay quick while it runs?"
+hypothesis = "One array becomes one Slurm submission whatever its size, so submitting 10,000 tasks takes under 2 seconds. Per-task states match sacct exactly, and the run's detail answers in under a second at 10,000 tasks."
+decides = ["The overhead budgets CI enforces from 0.9 on"]
+
+[[data]]
+name = "arrays"
+gen = "array"
+out = "{data}/e5"
+args = { tasks = { change = "20,100", nightly = "100,1000,10000", cloud = "500" }, kinds = "count,sweep", fail = "1%", sleep = { change = "0-2", nightly = "1-30", cloud = "1-30" } }
+
+[[steps]]
+id = "run"
+title = "Submit and run each array with each tool, interleaved"
+tools = ["sbatch", "catena", "snakemake", "nextflow"]
+measure = "complete"
+matrix = { array = { change = ["count-20", "sweep-20", "count-100"], nightly = ["count-100", "sweep-100", "count-1000", "sweep-1000", "count-10000", "sweep-10000"], cloud = ["sweep-500"] } }
+# probe_every: time `catena show` (and the API, with a catena serve) this often while
+# catena's run goes on
+vars = { dag = "{data}/e5/{array}", probe_every = { change = 5, nightly = 10, cloud = 10 } }
+reps = { change = 2, nightly = 3, cloud = 1 }
+warmup = 0
+timeout = { change = 900, nightly = 7200, cloud = 7200 }
+
+[[rules]]
+id = "E5.1"
+status = "proposed"
+text = "Submitting an array takes under 2 seconds at every size"
+kind = "max"
+step = "run"
+metric = "accepted_s"
+subject = "catena"
+bar = 2
+
+[[rules]]
+id = "E5.2"
+status = "proposed"
+text = "Makespan within 5% of sbatch --array"
+kind = "ratio"
+step = "run"
+metric = "makespan_s"
+subject = "catena"
+against = "sbatch"
+bar = 1.05
+better = "lower"
+
+[[rules]]
+id = "E5.3"
+status = "proposed"
+text = "catena show answers in under a second (p95) while the array runs"
+kind = "max"
+step = "run"
+metric = "show_s"
+subject = "catena"
+stat = "p95"
+bar = 1
+
+[[rules]]
+id = "E5.4"
+status = "proposed"
+text = "No task whose state in catena differs from sacct's when the array ends"
+kind = "zero"
+step = "run"
+metric = "mismatches"
+subject = "catena"

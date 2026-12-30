@@ -12,9 +12,9 @@ $ catena-bench run E2 --out $RUN --prepare   # generate the pipelines, then ever
 $ catena-bench check E2 $RUN                 # summary.md: every rule and its verdict
 ```
 
-It has E1 (faults during submission) and E2 (submitting, with and without background
-load, and watching). Each other experiment's Linear issue (C-152 to C-159) adds its
-experiment file and the commands it needs; a command the booklet names that isn't
+It has E1 (faults during submission), E2 (submitting, with and without background load,
+and watching) and E5 (job arrays and sweeps). Each other experiment's Linear issue adds
+its experiment file and the commands it needs; a command the booklet names that isn't
 written yet says which issue brings it.
 
 ## Contents
@@ -24,12 +24,13 @@ written yet says which issue brings it.
 3. [How a run works](#how-a-run-works)
 4. [Experiment files](#experiment-files)
 5. [Generated pipelines](#generated-pipelines)
-6. [Watching (E2)](#watching-e2)
-7. [Faults (E1)](#faults-e1)
-8. [Result format](#result-format)
-9. [Verdicts and statistics](#verdicts-and-statistics)
-10. [Testing the harness](#testing-the-harness)
-11. [What it never does](#what-it-never-does)
+6. [Arrays (E5)](#arrays-e5)
+7. [Watching (E2)](#watching-e2)
+8. [Faults (E1)](#faults-e1)
+9. [Result format](#result-format)
+10. [Verdicts and statistics](#verdicts-and-statistics)
+11. [Testing the harness](#testing-the-harness)
+12. [What it never does](#what-it-never-does)
 
 ## What's here
 
@@ -38,6 +39,7 @@ written yet says which issue brings it.
 | `catena_bench/cli.py` | The commands. Start here. |
 | `catena_bench/runner.py` | How a step runs: settings, warm-ups, interleaving, measuring, cleaning up. |
 | `catena_bench/gen.py` | Seeded DAGs, written for catena, `sbatch`, Snakemake and Nextflow. |
+| `catena_bench/probes.py` | E5's timings of `catena show` and the API, and the task-by-task state check. |
 | `catena_bench/faults.py` | E1's faults, and the proxy that breaks one slurmrestd answer on purpose. |
 | `catena_bench/slurm.py` | What the harness asks Slurm directly (`sacct`, `squeue`, `sdiag`, `scontrol`). |
 | `catena_bench/env.py` | Results folders and `manifest.json`. |
@@ -158,6 +160,26 @@ time to the last job accepted includes the jobs' run times and its status pollin
 dependencies with it. Nextflow's submit-rate throttle is lifted in `nextflow.config`.
 Both are noted in `tools.toml` beside their command lines, because they change the
 comparison.
+
+## Arrays (E5)
+
+```console
+$ catena-bench gen array --seed 5 --tasks 100,1000,10000 --kinds count,sweep \
+    --fail 1% --sleep 1-30 --out /lab/e5
+```
+
+writes `count-N/` (`array: N`) and `sweep-N/` (a one-parameter sweep of N values) for
+each size: `tasks.tsv` holds each task's seeded sleep and whether it fails on purpose,
+`job.sh` runs one task, and `catena.yml`, `submit.sh` (one `sbatch --array`), `Snakefile`
+(one job per task, as Snakemake does it) and `main.nf` (Nextflow's `array` directive)
+run the same tasks. A step with `measure = "complete"` lets every task finish and
+records `accepted_s` (until Slurm has every task, counted task by task with `squeue -r`
+and `sacct`), `makespan_s` (first task started to last ended), `complete_s` and `failed`.
+For catena it also runs `catena status` once at the end and counts `mismatches`, tasks
+whose state in catena differs from sacct's. With `probe_every`, `catena show` (and the
+API, when a `catena serve` is running) is timed that often while catena's run goes on
+(`show_s`, `api_run_s`, `api_graph_s`); `catena-bench probe --run ID` does the same by
+hand.
 
 ## Watching (E2)
 

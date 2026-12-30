@@ -9,6 +9,8 @@
     catena-bench check E2 $RUN                      judge the pass rules -> summary.md
     catena-bench collect $RUN                       samples.jsonl -> samples.parquet
     catena-bench load --pending 5000 [--remove]     held background jobs (E2)
+    catena-bench gen array --seed 5 --tasks 100,1000 --kinds count,sweep --out /lab/e5
+    catena-bench probe --run e5-big --every 10      time catena show and the API (E5)
     catena-bench list                               experiments, steps and tools
 
 The lab procedures in the test plan booklet (papers/testplan, sections/procedures) use
@@ -30,11 +32,11 @@ PLANNED = {
     'cloud': 'the paid 0.9 runs (CycleCloud and AKS). They create Azure resources, so they '
              'arrive only once the maintainer has agreed to the spend',
     'seed-store': 'E6 (C-155)', 'slowest': 'E6 (C-155)',
-    'probe': 'E5 (C-154)', 'lease': 'E7 (C-156)', 'load-history': 'E10 (C-159)',
+    'lease': 'E7 (C-156)', 'load-history': 'E10 (C-159)',
     'canaries': 'E8 (0.11)', 'rolematrix': 'E8 (0.11)', 'mcp-probe': 'E8 (0.11)',
     'submit': 'E7 (C-156)',
 }
-PLANNED_GEN = {'array': 'E5 (C-154)', 'lux': 'E3 (C-152)'}
+PLANNED_GEN = {'lux': 'E3 (C-152)'}
 
 
 def split_extra(extra: List[str]) -> Dict[str, str]:
@@ -80,11 +82,18 @@ def cmd_env(args) -> int:
 def cmd_gen(args, extra: Dict[str, str]) -> int:
     if args.what in PLANNED_GEN:
         return planned(f'gen {args.what}', PLANNED_GEN[args.what])
-    from .gen import gen_dags
-    if not args.shape or not args.out:
-        raise SystemExit('gen dag needs --shape and --out')
-    folders = gen_dags(args.shape.split(','), args.seed, Path(args.out), job=args.job,
-                       formats=args.formats.split(','))
+    from .gen import gen_arrays, gen_dags
+    if args.what == 'array':
+        if not args.tasks or not args.out:
+            raise SystemExit('gen array needs --tasks and --out')
+        folders = gen_arrays([int(x) for x in args.tasks.split(',')], args.seed, Path(args.out),
+                             kinds=args.kinds.split(','), fail=args.fail, sleep=args.sleep,
+                             parallel=args.parallel, formats=args.formats.split(','))
+    else:
+        if not args.shape or not args.out:
+            raise SystemExit('gen dag needs --shape and --out')
+        folders = gen_dags(args.shape.split(','), args.seed, Path(args.out), job=args.job,
+                           formats=args.formats.split(','))
     for f in folders:
         print(f)
     return 0
@@ -143,6 +152,31 @@ def cmd_load(args, extra: Dict[str, str]) -> int:
     return 0 if n == args.pending else 1
 
 
+def cmd_probe(args, extra: Dict[str, str]) -> int:
+    """Time catena show and the API on a run every --every seconds, until Ctrl-C or
+    --minutes; append the timings to $RUN/samples.jsonl as step `probe`."""
+    import threading
+    from .probes import probe_run
+    from .runner import Writer
+    stop = threading.Event()
+    if args.minutes:
+        threading.Timer(args.minutes * 60, stop.set).start()
+    try:
+        out = probe_run(args.run, args.every, stop, calls=args.calls.split(','),
+                        values={'server': args.server, 'server_token': args.token})
+    except KeyboardInterrupt:
+        stop.set()
+        return 1
+    if args.out:
+        from .env import read_manifest
+        m = read_manifest(Path(args.out))
+        w = Writer(Path(args.out) / 'samples.jsonl', m.get('experiment', '?'), m.get('tier', '?'))
+        w.sample('probe', 'catena', {'run': args.run}, 0, False, out)
+    for k, v in out.items():
+        print(f'{k}: {len(v)} calls, median {sorted(v)[len(v) // 2]:.3f} s, max {max(v):.3f} s')
+    return 0
+
+
 def cmd_list(args, extra: Dict[str, str]) -> int:
     tools = load_tools(args.experiments)
     for path in sorted(Path(args.experiments).glob('e[0-9]*.toml')):
@@ -172,7 +206,12 @@ def parser() -> argparse.ArgumentParser:
     q.add_argument('--tier', default='change', choices=TIERS)
 
     q = sub.add_parser('gen', help='generate seeded pipelines')
-    q.add_argument('what', choices=['dag', *PLANNED_GEN])
+    q.add_argument('what', choices=['dag', 'array', *PLANNED_GEN])
+    q.add_argument('--tasks', help='array sizes (comma-separated), for gen array')
+    q.add_argument('--kinds', default='count', help='count, sweep (gen array)')
+    q.add_argument('--fail', default='1%', help='share of tasks that fail (gen array)')
+    q.add_argument('--sleep', default='1-30', help='seconds each task sleeps, lo-hi (gen array)')
+    q.add_argument('--parallel', type=int, help='array_parallel / %%N throttle (gen array)')
     q.add_argument('--seed', type=int, default=0)
     q.add_argument('--shape', help='chain:N, fan:AxB, layers:LxW, wide:N (comma-separated)')
     q.add_argument('--job', default='true', help='what every job runs')
@@ -205,6 +244,15 @@ def parser() -> argparse.ArgumentParser:
     q.add_argument('--user', help="ignored: the load is the current user's (as the harness)")
     q.add_argument('--remove', action='store_true', help='cancel the background load')
 
+    q = sub.add_parser('probe', help="time catena show and the API on a run (E5)")
+    q.add_argument('--run', required=True)
+    q.add_argument('--every', type=float, default=10)
+    q.add_argument('--calls', default='run,graph,show')
+    q.add_argument('--minutes', type=float, help='stop after this long (default: Ctrl-C)')
+    q.add_argument('--server', help='catena serve address (default: ~/.catena/serve.json)')
+    q.add_argument('--token', help="the server's token (default: ~/.catena/serve.json)")
+    q.add_argument('--out', help='results folder to add the timings to')
+
     sub.add_parser('list', help='experiments, steps and tools')
     for name in PLANNED:
         sub.add_parser(name, help=f'(comes with {PLANNED[name]})', add_help=False)
@@ -225,7 +273,7 @@ def main(argv: Optional[List[str]] = None) -> int:
         if args.command == 'env':
             return cmd_env(args)
         return {'gen': cmd_gen, 'run': cmd_run, 'check': cmd_check, 'collect': cmd_collect,
-                'list': cmd_list, 'load': cmd_load}[args.command](args, extra)
+                'list': cmd_list, 'load': cmd_load, 'probe': cmd_probe}[args.command](args, extra)
     except SpecError as e:
         print(f'catena-bench: {e}', file=sys.stderr)
         return 2

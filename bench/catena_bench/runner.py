@@ -49,7 +49,7 @@ from typing import Any, Dict, Iterable, List, Optional
 
 import random
 
-from . import faults, gen, slurm
+from . import faults, gen, probes, slurm
 from .env import MANIFEST, read_manifest
 from .spec import Experiment, SpecError, Step, by_tier, expand
 
@@ -60,7 +60,9 @@ UNITS = {'wall_s': 's', 'cpu_s': 's', 'accepted_s': 's', 'per_job_ms': 'ms',
          'jobs_seen': 'jobs', 'duplicates': 'jobs', 'missing': 'jobs', 'rpc_total': 'rpcs',
          'rpc_user': 'rpcs', 'exit_code': '', 'submitted_twice': 'jobs', 'recovered': '',
          'needed_retry': '', 'orphans': 'jobs', 'recorded': '', 'answers_dropped': '',
-         'rpc_per_min': 'rpcs/min'}
+         'rpc_per_min': 'rpcs/min', 'makespan_s': 's', 'complete_s': 's', 'failed': 'tasks',
+         'tasks_seen': 'tasks', 'mismatches': 'tasks', 'show_s': 's', 'api_run_s': 's',
+         'api_graph_s': 's'}
 
 
 def now_iso() -> str:
@@ -113,11 +115,13 @@ class Writer:
     def sample(self, step: str, tool: str, setting: dict, rep: int, warmup: bool,
                metrics: Dict[str, Any], token: str = '') -> None:
         for metric, value in metrics.items():
-            if value is None:
-                continue
-            self.write({'step': step, 'tool': tool, 'setting': setting, 'rep': rep,
-                        'warmup': warmup, 'metric': metric, 'value': value,
-                        'unit': UNITS.get(metric, ''), 'token': token})
+            # a list is several measurements of one run (E5's probes): one line each
+            for v in (value if isinstance(value, list) else [value]):
+                if v is None:
+                    continue
+                self.write({'step': step, 'tool': tool, 'setting': setting, 'rep': rep,
+                            'warmup': warmup, 'metric': metric, 'value': v,
+                            'unit': UNITS.get(metric, ''), 'token': token})
 
     def skip(self, step: str, tool: Optional[str], setting: dict, reason: str) -> None:
         self.write({'step': step, 'tool': tool, 'setting': setting, 'skip': reason})
@@ -167,6 +171,7 @@ class Result:
     metrics: Dict[str, Any] = field(default_factory=dict)
     ok: bool = True
     note: str = ''
+    tasks: List[dict] = field(default_factory=list)
 
 
 def run_once(command: str, step: Step, values: Dict[str, Any], log: Path,
@@ -336,6 +341,84 @@ def run_watch(command: str, step: Step, values: Dict[str, Any], log: Path,
     return res
 
 
+FINAL = faults.FINAL
+
+
+def run_complete(command: str, step: Step, values: Dict[str, Any], log: Path,
+                 env: Dict[str, str], probe=None) -> Result:
+    """E5's run step: submit, then let every task finish, and measure both.
+
+    accepted_s  start until Slurm has every task (squeue -r and sacct, task by task)
+    makespan_s  first task started to last task ended (sacct, to the second)
+    complete_s  start until every task has ended
+    failed      tasks that ended FAILED (the plan fails 1% on purpose)
+    `probe(start)`, if given, runs alongside (E5 times catena's commands meanwhile) and
+    its metrics are added."""
+    res = Result()
+    expect = int(values.get('jobs') or 0)
+    log.parent.mkdir(parents=True, exist_ok=True)
+    if not slurm.wait_empty(timeout=120):
+        res.ok, res.note = False, 'this user still had jobs queued after 2 minutes'
+        return res
+    _next_second()
+    start, t0 = time.time(), time.monotonic()
+    probe_out: Dict[str, Any] = {}
+    stop = threading.Event()
+    with open(log, 'w') as out:
+        out.write(f'$ {command}\n')
+        out.flush()
+        p = subprocess.Popen(command, shell=True, stdout=out, stderr=subprocess.STDOUT,
+                             cwd=values.get('work'), env=env, start_new_session=True,
+                             executable='/bin/bash')
+        prober = None
+        if probe is not None:
+            prober = threading.Thread(target=lambda: probe_out.update(probe(stop)),
+                                      daemon=True)
+            prober.start()
+        tasks: List[dict] = []
+        try:
+            accepted = None
+            while time.monotonic() - t0 < step.timeout:
+                tasks = slurm.tasks_since(start)
+                if accepted is None and len(tasks) >= expect:
+                    accepted = time.monotonic() - t0
+                done = [t for t in tasks if t['state'] in FINAL]
+                if accepted is not None and len(done) >= expect and slurm.queue_size() == 0:
+                    break
+                if p.poll() is not None and not tasks and time.monotonic() - t0 > 30:
+                    break
+                time.sleep(1)
+            else:
+                res.ok, res.note = False, f'timed out after {step.timeout:.0f} s'
+            res.metrics['complete_s'] = time.monotonic() - t0
+            if accepted is not None:
+                res.metrics['accepted_s'] = accepted
+            else:
+                res.ok = False
+                res.note = res.note or f'only {len(tasks)} of {expect} tasks were accepted'
+        except KeyboardInterrupt:
+            _kill(p)
+            slurm.cancel([t['id'] for t in slurm.tasks_since(start)])
+            raise
+        finally:
+            stop.set()
+            if prober is not None:
+                prober.join(timeout=60)
+            _kill(p)
+    time.sleep(2)                        # accounting catches up with the last task
+    tasks = slurm.tasks_since(start) or tasks
+    starts = [t['start'] for t in tasks if t.get('start')]
+    ends = [t['end'] for t in tasks if t.get('end')]
+    if starts and ends:
+        res.metrics['makespan_s'] = max(ends) - min(starts)
+    res.metrics['failed'] = sum(1 for t in tasks if t['state'] == 'FAILED')
+    res.metrics['tasks_seen'] = len(tasks)
+    res.metrics.update(probe_out)
+    slurm.cancel([t['id'] for t in tasks if t['state'] not in FINAL])
+    res.tasks = tasks
+    return res
+
+
 class Runner:
     def __init__(self, exp: Experiment, lab: Dict[str, Any], tools: Dict[str, dict],
                  out: Path, sets: Optional[Dict[str, str]] = None, dry_run: bool = False,
@@ -396,11 +479,20 @@ class Runner:
                 continue
             args = {k: expand(v, values) if isinstance(v, str) else v
                     for k, v in (d.get('args') or {}).items()}
-            if d.get('gen') != 'dag':
+            if d.get('gen') not in ('dag', 'array'):
                 raise SpecError(f"{self.exp.id} data {d['name']!r}: unknown gen {d.get('gen')!r}")
-            gen.gen_dags(str(args['shape']).split(','), int(args.get('seed', self.exp.seed)),
-                         out, job=args.get('job', 'true'),
-                         formats=str(args.get('formats', ','.join(gen.FORMATS))).split(','))
+            formats = str(args.get('formats', ','.join(gen.FORMATS))).split(',')
+            seed = int(args.get('seed', self.exp.seed))
+            if d.get('gen') == 'array':
+                gen.gen_arrays([int(x) for x in str(args['tasks']).split(',')], seed, out,
+                               kinds=str(args.get('kinds', 'count')).split(','),
+                               fail=str(args.get('fail', '1%')),
+                               sleep=str(args.get('sleep', '1-30')),
+                               parallel=int(args['parallel']) if args.get('parallel') else None,
+                               formats=formats)
+            else:
+                gen.gen_dags(str(args['shape']).split(','), seed, out,
+                             job=args.get('job', 'true'), formats=formats)
             (out / '.complete').write_text(now_iso() + '\n')
             self.echo(f'· data {d["name"]}: generated at {out}')
 
@@ -515,8 +607,15 @@ class Runner:
         else:
             work.mkdir(parents=True, exist_ok=True)
         log = self.out / 'logs' / step.id / f'{tool}-{_slug(setting)}-{rep + 1 if not warm else "w"}.log'
-        run = run_watch if step.measure == 'watch' else run_once
-        res = run(cmd, step, values, log, self.env(values))
+        if step.measure == 'complete':
+            spec = self.tools[tool]
+            probe = probes.prober(spec, values, self.dry_run) if values.get('probe_every') else None
+            res = run_complete(cmd, step, values, log, self.env(values), probe)
+            if spec.get('catena') and res.tasks:
+                res.metrics.update(probes.compare_states(values['token'], res.tasks))
+        else:
+            run = run_watch if step.measure == 'watch' else run_once
+            res = run(cmd, step, values, log, self.env(values))
         self.writer.sample(step.id, tool, setting, rep, warm, res.metrics, token)
         if not res.ok:
             self.failures += 0 if warm else 1

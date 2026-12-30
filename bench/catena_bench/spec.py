@@ -87,7 +87,7 @@ class Step:
     title: str
     tools: List[str]
     action: str = 'submit'               # which command of each tool to run
-    measure: str = 'wall'                # wall | accepted | watch | fault (faults.py)
+    measure: str = 'wall'                # wall | accepted | complete | watch | fault
     reps: int = 5
     warmup: int = 1
     tiers: Optional[List[str]] = None
@@ -142,9 +142,9 @@ def load_experiment(exp_id: str, tier: str, root: Path = EXPERIMENTS) -> Experim
         if 'id' not in s or 'tools' not in s:
             raise SpecError(f'{where}: a step needs an id and tools')
         measure = by_tier(s.get('measure', 'wall'), tier)
-        if measure not in ('wall', 'accepted', 'fault', 'watch'):
-            raise SpecError(f'{where}: measure must be wall, accepted, fault or watch, '
-                            f'not {measure!r}')
+        if measure not in ('wall', 'accepted', 'fault', 'watch', 'complete'):
+            raise SpecError(f'{where}: measure must be wall, accepted, complete, fault or '
+                            f'watch, not {measure!r}')
         matrix = {k: by_tier(v, tier) for k, v in (s.get('matrix') or {}).items()}
         for k, v in matrix.items():
             if v is not None and not isinstance(v, list):

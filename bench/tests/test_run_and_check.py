@@ -143,8 +143,8 @@ def test_ratio_verdicts_need_the_whole_interval(tmp_path):
 def test_cli_names_commands_that_come_later(capsys):
     assert cli.main(['cloud', 'up', 'aks']) == 2
     assert 'spend' in capsys.readouterr().err
-    assert cli.main(['gen', 'array', '--seed', '5']) == 2
-    assert 'C-154' in capsys.readouterr().err
+    assert cli.main(['gen', 'lux', '--seed', '3']) == 2
+    assert 'C-152' in capsys.readouterr().err
 
 
 def test_cli_passes_unknown_options_to_the_step():
@@ -203,3 +203,23 @@ def test_a_watch_step_counts_requests_in_the_window(lab_dir, fake_slurm, monkeyp
     # what matters here is that the window was read and STATS_INFO dropped
     assert res.metrics['rpc_per_min'] > 0 and 'REQUEST_JOB_INFO' in res.note
     assert 'STATS_INFO' not in res.note
+
+
+def test_a_complete_step_measures_submission_and_makespan(lab_dir, monkeypatch, tmp_path):
+    """run_complete waits for every task, then reads makespan from the tasks' times."""
+    from catena_bench import slurm
+    t0 = __import__('time').time()
+    done = [{'id': f'7_{i}', 'name': 'cbx_arr', 'state': 'FAILED' if i == 2 else 'COMPLETED',
+             'submit': t0, 'start': t0 + i, 'end': t0 + i + 10} for i in range(4)]
+    monkeypatch.setattr(slurm, 'tasks_since', lambda start, who=None: done)
+    monkeypatch.setattr(slurm, 'queue_size', lambda who=None: 0)
+    monkeypatch.setattr(slurm, 'wait_empty', lambda who=None, timeout=0: True)
+    monkeypatch.setattr(slurm, 'cancel', lambda ids: None)
+    monkeypatch.setattr(runner, '_next_second', lambda: None)
+    monkeypatch.setattr(runner.time, 'sleep', lambda s: None)
+    step = spec.Step('run', 'r', ['x'], measure='complete', timeout=30)
+    res = runner.run_complete('true', step, {'jobs': 4, 'work': str(tmp_path)},
+                              tmp_path / 'r.log', dict(__import__('os').environ))
+    assert res.ok, res.note
+    assert res.metrics['makespan_s'] == 13 and res.metrics['failed'] == 1
+    assert res.metrics['tasks_seen'] == 4 and 'accepted_s' in res.metrics

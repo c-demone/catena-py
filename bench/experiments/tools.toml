@@ -28,7 +28,8 @@ start = "bash {work}/submit.sh"
 [catena]
 version = "catena version"
 requires = ["cmd:catena"]
-submit = "catena run {work}/catena.yml --cluster {cluster} --partition {partition}"
+# --run-id: the harness reads the run back by the token (E5 compares its task states)
+submit = "catena run {work}/catena.yml --cluster {cluster} --partition {partition} --run-id {token}"
 # {profile} is the cluster profile, or a copy of it that goes through the fault proxy
 start = "catena run {work}/catena.yml --cluster {profile} --partition {partition} --run-id {token}"
 recover = "catena retry {token} --run-id {token}-retry --wait --poll 2"
