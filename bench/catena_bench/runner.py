@@ -53,7 +53,7 @@ from typing import Any, Dict, Iterable, List, Optional
 
 import random
 
-from . import api, faults, gen, probes, reuse, slurm
+from . import api, faults, gen, ha, probes, reuse, slurm
 from .env import MANIFEST, read_manifest
 from .spec import Experiment, SpecError, Step, by_tier, expand
 
@@ -75,7 +75,10 @@ UNITS = {'wall_s': 's', 'cpu_s': 's', 'accepted_s': 's', 'per_job_ms': 'ms',
          'refused': '', 'unrefused': '', 'requests': '', 'errors': '', 'achieved_rps': 'req/s',
          'server_rss_mb': 'MB', 'streams_open': 'streams', 'stream_errors': 'streams',
          'missed_events': 'events', 'late_events': 'events', 'ticks_sent': 'events',
-         'list_during_streams_p95_ms': 'ms',
+         'list_during_streams_p95_ms': 'ms', 'wrong_webhooks': 'runs', 'hook_delay_s': 's',
+         'takeover_s': 's', 'takeovers_pending': '', 'not_submitted': 'runs',
+         'audit_missing': 'runs', 'missing_events': 'events', 'repeated_events': 'events',
+         'reconnects': '', 'replica_stops': '', 'streams_ended': 'streams',
          **{f'{k}_{p}_ms': 'ms' for k in ('list', 'detail', 'timeline', 'events')
             for p in ('p50', 'p95')}}
 
@@ -593,6 +596,8 @@ class Runner:
                     reason = fault_reason(spec, str(values.get('fault', '')), values)
                 if not reason and step.measure == 'api':
                     reason = api_reason(values)
+                if not reason and step.measure == 'ha':
+                    reason = api_reason({**values, 'store': 'postgres'})
                 if not reason and step.measure in ('retry', 'snapshot', 'api', 'streams') \
                         and not spec.get(step.action):
                     reason = f'has no {step.action!r} command in tools.toml'
@@ -634,6 +639,8 @@ class Runner:
             return self.one_api(step, tool, setting, values, rep, warm, token)
         if step.measure == 'streams':
             return self.one_streams(step, tool, setting, values, rep, warm, token, work)
+        if step.measure == 'ha':
+            return self.one_ha(step, tool, setting, values, rep, warm, token, work)
         cmd = self.command(tool, step, values)
         label = f"  {tool:<10} {_fmt(setting):<22} {'warm-up' if warm else f'rep {rep + 1}'}"
         if self.dry_run:
@@ -877,6 +884,68 @@ class Runner:
                   f"{m.get('list_during_streams_p95_ms', '—')} ms"
                   f"{'  (' + note + ')' if note else ''}")
         if not self.keep and not note:
+            shutil.rmtree(work, ignore_errors=True)
+
+
+    def one_ha(self, step: Step, tool: str, setting: Dict[str, Any], values: Dict[str, Any],
+               rep: int, warm: bool, token: str, work: Path) -> None:
+        """Replicas on one Postgres store, a webhook receiver, then one mode (ha.py)."""
+        spec = self.tools[tool]
+        mode = str(values.get('mode', 'chaos'))
+        n = int(values.get('replicas', 3))
+        label = f"  {tool:<10} {mode:<9} {_fmt(setting):<14} {'warm-up' if warm else f'rep {rep + 1}'}"
+        if self.dry_run:
+            self.echo(f"{label}: {n} replicas: {expand(spec[step.action], values, strict=False)}")
+            return
+        work.mkdir(parents=True, exist_ok=True)
+        values = {**values, 'work': str(work)}
+        store = api._pg_database(str(values['postgres']), 'catena_bench_e7')
+        rng = random.Random(f'{self.exp.seed}:{step.id}:{rep}:{_fmt(setting)}')
+        logs = self.out / 'logs' / step.id / f'{tool}-{_slug(setting)}-{rep + 1 if not warm else "w"}'
+        receiver = ha.Receiver()
+        replicas = ha.Replicas(n, expand(spec[step.action], values, strict=False), store,
+                               self.env(values), logs)
+        start = time.time()
+        try:
+            for i in range(n):
+                replicas.start(i)
+            if mode == 'resume':
+                out = ha.run_resume(replicas, values, token, rng, self.echo)
+                m = {k: out[k] for k in ('missing_events', 'repeated_events', 'reconnects',
+                                         'replica_stops', 'streams_ended') if k in out}
+                note = out.get('note', '')
+                shown = (f"missing {m.get('missing_events')}, repeated {m.get('repeated_events')}"
+                         f" after {m.get('reconnects')} reconnects")
+            else:
+                out = ha.run_baseline_or_chaos(mode, replicas, receiver, values, token, rng,
+                                               self.echo)
+                runs = out['runs']
+                m = {'wrong_webhooks': [int(r['webhooks'] != 1) for r in runs],
+                     'hook_delay_s': [r['hook_delay_s'] for r in runs if 'hook_delay_s' in r],
+                     'takeover_s': [t for t in out['takeovers'] if t is not None],
+                     'takeovers_pending': out['takeovers_pending'],
+                     'not_submitted': out['asked'] - out['submitted'],
+                     'audit_missing': out['audit_missing']}
+                bad = [f"{r['run_id']} sent {r['webhooks']}" for r in runs if r['webhooks'] != 1]
+                note = ('webhooks: ' + ', '.join(bad[:5])) if bad else ''
+                delays = m['hook_delay_s']
+                shown = (f"{len(runs)} runs, {sum(m['wrong_webhooks'])} without exactly one "
+                         f"webhook, takeovers {m['takeover_s'] or '—'}"
+                         f"{', median webhook ' + format(sorted(delays)[len(delays) // 2], '.1f') + ' s after the end' if delays else ''}")
+                self.writer.write({'step': step.id, 'tool': tool, 'setting': setting,
+                                   'rep': rep, 'warmup': warm, 'token': token,
+                                   'stops': out['stops'], 'runs': runs})
+        finally:
+            replicas.close()
+            receiver.close()
+            slurm.cancel([j['id'] for j in slurm.jobs_since(start)
+                          if j['state'] in ('PENDING', 'RUNNING')])
+        self.writer.sample(step.id, tool, setting, rep, warm, m, token)
+        if note:
+            self.writer.write({'step': step.id, 'tool': tool, 'setting': setting, 'rep': rep,
+                               'warmup': warm, 'note': note, 'token': token})
+        self.echo(f"{label}: {shown}{'  (' + note + ')' if note else ''}")
+        if not self.keep:
             shutil.rmtree(work, ignore_errors=True)
 
 

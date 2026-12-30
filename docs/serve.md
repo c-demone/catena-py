@@ -145,8 +145,9 @@ store (Postgres) with cluster profiles in it (`CATENA_CLUSTERS=store`, see
 [Clusters](clusters.md#on-a-team-server-profiles-in-the-run-store)):
 
 - **One watcher.** Every replica starts the webhook watcher, but only the one holding
-  its lease in the run store works. If that replica stops, the lease runs out after
-  three intervals and another takes over. A webhook is sent once either way.
+  its lease in the run store works. The lease is renewed every 10 seconds and lasts 30,
+  whatever `--watch` is, so if that replica stops another takes over within about 40
+  seconds and looks at the runs straight away. A webhook is sent once either way.
 - **Streams resume.** Run streams number their `event`s with the event's id, and log
   streams number theirs with how much of the log has been sent. A client that
   reconnects, to the same replica or another, sends `Last-Event-ID` (browsers'

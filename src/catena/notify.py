@@ -139,12 +139,21 @@ class RunWatcher(threading.Thread):
     nobody is watching the run. `catena serve` runs one.
 
     With several replicas sharing a run store, every replica runs a watcher but only
-    the one holding the `run-watcher` lease works; if it stops, the lease runs out
-    (three intervals) and another takes over. On a team server each run is refreshed
-    as its owner (`principal_for`, from the authenticator).
+    the one holding the `run-watcher` lease works. The lease is renewed every TICK
+    seconds and lasts LEASE_TTL without renewal, whatever `interval` is, so when its
+    replica stops another takes over within about LEASE_TTL + TICK seconds (40), even
+    with a watcher that looks at runs once a minute or less. (The lease used to last
+    three intervals and was only renewed when the runs were looked at: with the
+    default of 60 s, a replica killed with the lease left webhooks waiting up to four
+    minutes. Test plan E7.) On a team server each run is refreshed as its owner
+    (`principal_for`, from the authenticator).
     """
 
     LEASE = 'run-watcher'
+    #: how often the watcher renews or tries to take the lease (at most `interval`)
+    TICK = 10.0
+    #: how long a lease lasts without being renewed (at least three ticks)
+    LEASE_TTL = 30.0
 
     def __init__(self, interval: float = 60.0, store=None, principal_for=None):
         super().__init__(name='catena-run-watcher', daemon=True)
@@ -156,6 +165,15 @@ class RunWatcher(threading.Thread):
         self.principal_for = principal_for
         self.holder = f"{socket.gethostname()}:{os.getpid()}:{uuid.uuid4().hex[:8]}"
         self._stop = threading.Event()
+        self._renewed = 0.0
+
+    @property
+    def tick(self) -> float:
+        return min(self.interval, self.TICK) if self.interval > 0 else self.TICK
+
+    @property
+    def ttl(self) -> float:
+        return max(self.LEASE_TTL, 3 * self.tick)
 
     def stop(self) -> None:
         self._stop.set()
@@ -170,16 +188,26 @@ class RunWatcher(threading.Thread):
             self.store = open_store()
         return self.store
 
+    def renew(self) -> bool:
+        """Take or keep the lease. True while this watcher holds it."""
+        held = self._store().take_lease(self.LEASE, self.holder, ttl=self.ttl)
+        if held:
+            self._renewed = time.monotonic()
+        return held
+
     def check(self) -> int:
         """One pass: refresh each unfinished run with webhooks. Returns how many;
         -1 when another replica holds the lease."""
         from .identity import acting_as
         from .runs import Run
         store = self._store()
-        if not store.take_lease(self.LEASE, self.holder, ttl=max(self.interval * 3, 30)):
+        if not self.renew():
             return -1
         checked = 0
         for run_id in store.unfinished_with_notify():
+            # a long pass keeps the lease, so another replica doesn't start one too
+            if time.monotonic() - self._renewed >= self.tick and not self.renew():
+                return checked
             try:
                 run = Run.load(run_id, store=store)
                 owner = run.record.get('owner')
@@ -192,5 +220,16 @@ class RunWatcher(threading.Thread):
         return checked
 
     def run(self) -> None:
-        while not self._stop.wait(self.interval):
-            self.check()
+        """Look at the lease every tick; look at the runs every interval, and at once
+        on taking the lease over (the replica that held it may have stopped mid-pass)."""
+        last_pass, holding = 0.0, False
+        while not self._stop.wait(self.tick):
+            try:
+                held = self.renew()
+            except Exception as e:                 # the store is away: try next tick
+                logger.debug(f"run watcher: {e}")
+                continue
+            if held and (not holding or time.monotonic() - last_pass >= self.interval):
+                self.check()
+                last_pass = time.monotonic()
+            holding = held

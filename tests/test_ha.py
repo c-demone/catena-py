@@ -135,3 +135,39 @@ def test_streams_of_one_run_share_its_refresh(api, fake_cluster, tmp_path):
     finally:
         runs.Run.refresh = refresh
     assert calls == ['h6']
+
+
+def test_the_lease_is_short_whatever_the_watch_interval(fake_cluster, tmp_path):
+    # E7: with the default 60 s watcher the lease lasted three intervals (180 s) and was
+    # renewed only on a pass, so a killed holder left webhooks waiting up to 4 minutes.
+    # Now it lasts 30 s and every watcher looks at it every 10 s, whatever the interval.
+    slow = RunWatcher(interval=60)
+    assert slow.tick == 10 and slow.ttl == 30
+    quick = RunWatcher(interval=2)
+    assert quick.tick == 2 and quick.ttl == 30
+    store = open_store()
+    assert slow.renew()
+    row = store._q("SELECT expires FROM leases WHERE name='run-watcher'").fetchone()
+    assert row['expires'] - time.time() <= 31
+    # the holder is killed (no release): its lease runs out, and the next look takes it
+    assert not quick.renew()
+    store._q("UPDATE leases SET expires=? WHERE name='run-watcher'", (time.time() - 1,))
+    store._db.commit()
+    assert quick.renew() and quick.check() == 0
+
+
+def test_a_watcher_takes_over_and_looks_at_once(fake_cluster, tmp_path, hooks):
+    # The replica that held the lease may have stopped mid-pass: the new holder looks
+    # at the runs as soon as it has the lease, not an interval later.
+    path = manifest_with(tmp_path, fake_cluster, "  - url: https://hooks.example/t\n")
+    Manifest(str(path), _submit=False, run_id='h7').open().submit()
+    w = RunWatcher(interval=3600)
+    w.TICK = 0.05
+    w.start()
+    try:
+        deadline = time.time() + 5
+        while time.time() < deadline and not hooks:
+            time.sleep(0.05)
+    finally:
+        w.stop()
+    assert [h['json']['run_id'] for h in hooks] == ['h7']

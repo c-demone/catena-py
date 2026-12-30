@@ -1,0 +1,113 @@
+# SPDX-License-Identifier: AGPL-3.0-only
+# E7 · A team server that loses a replica (booklet section 8, procedure e7.typ, C-156)
+#
+# Replicas of catena serve on one Postgres (CATENA_BENCH_POSTGRES; the harness uses a
+# database of its own, catena_bench_e7, on that server), a webhook receiver, and the
+# dev cluster or the lab. The change tier is small: 3 replicas, a handful of runs, the
+# watcher looking every 5 s (so a lease lasts 30 s, catena's minimum). The nightly tier
+# keeps catena serve's default of 60 s (a 3-minute lease), which is what the booklet's
+# 3-minute takeover bar is about.
+
+id = "E7"
+title = "A team server that loses a replica"
+release = "0.9"
+tiers = ["change", "nightly"]
+seed = 7
+question = "With three replicas, when the one holding the watcher's lease stops, does another take over, does each finished run still send exactly one webhook, and do run streams resume with nothing lost or repeated?"
+hypothesis = "Over 100 runs with a replica stopped at a random moment during each, every run sends exactly one webhook, the lease moves within 3 minutes, and a stream reconnected with Last-Event-ID to another replica carries on with no gap and no repeat."
+decides = ["Whether the watcher lease's length suits a takeover bar of 3 minutes"]
+
+[[steps]]
+id = "baseline"
+title = "One replica, no failures: from a run's end to its webhook"
+tools = ["catena"]
+measure = "ha"
+vars = { mode = "baseline", replicas = 1, runs = { change = 4, nightly = 20 }, every = { change = 3, nightly = 30 }, job_s = { change = 8, nightly = 30 }, watch = { change = 5, nightly = 60 }, grace = { change = 90, nightly = 600 } }
+reps = 1
+warmup = 0
+timeout = 3600
+
+[[steps]]
+id = "chaos"
+title = "Runs with a webhook, a random replica stopped during each and started again"
+tools = ["catena"]
+measure = "ha"
+vars = { mode = "chaos", replicas = 3, runs = { change = 6, nightly = 100 }, every = { change = 5, nightly = 30 }, job_s = { change = 8, nightly = 30 }, watch = { change = 5, nightly = 60 }, restart_after = { change = 15, nightly = 60 }, grace = { change = 120, nightly = 900 } }
+reps = 1
+warmup = 0
+timeout = 7200
+
+[[steps]]
+id = "resume"
+title = "Streams on a live run while replicas stop under them"
+tools = ["catena"]
+measure = "ha"
+vars = { mode = "resume", replicas = 3, streams = { change = 10, nightly = 20 }, seconds = { change = 60, nightly = 600 }, stop_every = { change = 12, nightly = 60 }, restart_after = { change = 8, nightly = 60 }, interval = 2, watch = { change = 5, nightly = 60 } }
+reps = 1
+warmup = 0
+timeout = 3600
+
+[[rules]]
+id = "E7.1"
+status = "decided"
+text = "Exactly one webhook per run, with a replica stopped during each (0.8)"
+kind = "zero"
+step = "chaos"
+metric = "wrong_webhooks"
+subject = "catena"
+
+[[rules]]
+id = "E7.2"
+status = "decided"
+text = "Exactly one webhook per run with one replica and no failures"
+kind = "zero"
+step = "baseline"
+metric = "wrong_webhooks"
+subject = "catena"
+
+[[rules]]
+id = "E7.3"
+status = "decided"
+text = "A stream resumed on another replica misses no event (0.8)"
+kind = "zero"
+step = "resume"
+metric = "missing_events"
+subject = "catena"
+
+[[rules]]
+id = "E7.4"
+status = "proposed"
+text = "A stream resumed on another replica repeats no event"
+kind = "zero"
+step = "resume"
+metric = "repeated_events"
+subject = "catena"
+
+[[rules]]
+id = "E7.5"
+status = "proposed"
+text = "Another replica holds the lease within 3 minutes (99th percentile)"
+kind = "max"
+step = "chaos"
+metric = "takeover_s"
+subject = "catena"
+stat = "p99"
+bar = 180
+
+[[rules]]
+id = "E7.6"
+status = "proposed"
+text = "No lease that stopped with its replica stays unclaimed"
+kind = "zero"
+step = "chaos"
+metric = "takeovers_pending"
+subject = "catena"
+
+[[rules]]
+id = "E7.7"
+status = "proposed"
+text = "Every run the harness submitted is in the audit log"
+kind = "zero"
+step = "chaos"
+metric = "audit_missing"
+subject = "catena"
