@@ -1843,7 +1843,7 @@
      "live"
     ],
     "summary": "Stream",
-    "description": "Server-sent events while the run is live: `state` (a job changed),\n`event` (any new run event, including the job driver's), `run`\n(summary), then `end`. `event`s carry the event's id: a client that\nreconnects, to this replica or another, sends Last-Event-ID (or `?after=`)\nand gets only the events it missed; `state` and `run` are sent afresh.",
+    "description": "Server-sent events while the run is live: `state` (a job changed),\n`event` (any new run event, including the job driver's), `run`\n(summary), then `end`. `event`s carry the event's id: a client that\nreconnects, to this replica or another, sends Last-Event-ID (or `?after=`)\nand gets only the events it missed; `state` and `run` are sent afresh.\n\nStreams wait between looks without holding a worker thread, and the streams\nof one run share its refresh from the cluster: with 100 streams open, the\nAPI's threads went to streams asleep and the runs list took 2.4 s, and every\nstream asked the cluster about its run on its own (test plan E6).",
     "operationId": "stream_api_v1_runs__run_id__stream_get",
     "parameters": [
      {
@@ -1905,7 +1905,7 @@
      "live"
     ],
     "summary": "Log Stream",
-    "description": "Server-sent `log` events with new text until the job ends, then `end`.\nEach `log` event's id is how much of the log has been sent (characters); a\nclient that reconnects sends it as Last-Event-ID (or `?after=`) and the log\ncarries on from there.",
+    "description": "Server-sent `log` events with new text until the job ends, then `end`.\nEach `log` event's id is how much of the log has been sent (characters); a\nclient that reconnects sends it as Last-Event-ID (or `?after=`) and the log\ncarries on from there. Log streams wait in threads of their own, so open logs\nnever take the threads the rest of the API answers with.",
     "operationId": "log_stream_api_v1_runs__run_id__jobs__job__logs_stream_get",
     "parameters": [
      {
