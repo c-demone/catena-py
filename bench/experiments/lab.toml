@@ -1,0 +1,36 @@
+# SPDX-License-Identifier: AGPL-3.0-only
+# The lab, one table per tier (test plan booklet section 3 and Appendix A).
+#
+# Every value here can be used in an experiment file as {name}, and overridden for one
+# run with `catena-bench run … --set name=value`. Paths must be on a file system the
+# compute nodes see: generated job scripts run there.
+
+[defaults]
+sdiag_every = 60          # seconds between scheduler counter readings (sdiag.jsonl)
+
+# Every change: the one-container cluster in dev/slurm, in CI or on a laptop.
+# Run the harness inside it:  docker compose exec -u catena slurm catena-bench …
+[tiers.change]
+cluster = "dev"           # catena cluster profile (dev/slurm/setup-catena.sh writes it)
+partition = "debug"
+data = "/tmp/catena-bench/data"
+work = "/tmp/catena-bench/work"
+simulated = false
+
+# Nightly: the home lab (Appendix A): the four-node cluster for correctness and the
+# 64 simulated nodes (--enable-multiple-slurmd) for scale.
+[tiers.nightly]
+cluster = "lab"
+partition = "sim"
+data = "/lab/data"
+work = "/lab/work"
+simulated = true
+
+# Cloud: the CycleCloud run of Appendix A. Paid: nothing here creates it, and the
+# harness never does; `catena-bench cloud` arrives once the spend is agreed.
+[tiers.cloud]
+cluster = "cyclecloud"
+partition = "hpc"
+data = "/shared/catena-bench/data"
+work = "/shared/catena-bench/work"
+simulated = false

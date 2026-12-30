@@ -117,3 +117,14 @@ Edit `cluster_profile`, `lux_root` and `env_modules` in the example to match the
 ## Against a real Slurm
 
 The unit tests never need a cluster. To check catena against a real slurmrestd, use the [test cluster](test-cluster.md): it runs `catena check` and the example pipeline in one command.
+
+## The test plan's harness
+
+The [test plan booklet](https://github.com/c-demone/catena-py/tree/main/papers/testplan) measures catena against a bare `sbatch` loop, Snakemake and Nextflow, and checks it under failure. `catena-bench`, in `bench/`, is the harness its lab procedures use: it generates seeded pipelines in every tool's format, runs each tool in turn with an empty queue, records every measurement and the scheduler's counters, and judges the plan's pass rules. It is its own package, not part of catena's:
+
+    $ pip install -e bench
+    $ RUN=$(catena-bench env --exp E2 --tier change)
+    $ catena-bench run E2 --out $RUN --prepare --reps 2
+    $ catena-bench check E2 $RUN
+
+Run it where `sbatch` works: inside the [test cluster](test-cluster.md) for the change tier. CI does that in the `slurm` jobs, with two repetitions, and keeps the results as an artifact. The harness's own tests (`pytest bench/tests`, the `bench` job) need no Slurm. See [bench/README.md](https://github.com/c-demone/catena-py/tree/main/bench) for the experiment files, the result format and the verdicts.

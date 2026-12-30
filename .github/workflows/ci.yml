@@ -87,6 +87,31 @@ jobs:
           CATENA_TEST_POSTGRES: postgresql://catena:catena@127.0.0.1:5432/catena
         run: pytest -q
 
+  # catena-bench, the test plan's harness (bench/): its own tests, with a fake Slurm.
+  # 3.10 is the oldest catena supports (tomli instead of tomllib); 3.12 also checks
+  # the generated Snakefile with Snakemake, whose releases for 3.10 no longer install
+  # cleanly (their solver library has moved on).
+  bench:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { python: "3.10", extra: "" }
+          - { python: "3.12", extra: "snakemake" }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python }}
+          cache: pip
+      - name: Install
+        run: |
+          python -m pip install --upgrade pip
+          pip install -e . -e "./bench[test,parquet]" ${{ matrix.extra }}
+      - name: Test
+        run: pytest -q bench/tests
+
   package:
     runs-on: ubuntu-latest
     steps:
@@ -165,6 +190,28 @@ jobs:
           exit 1
       - name: Run the example pipeline
         run: docker compose exec -T -u catena slurm bash -l /data/dev/slurm/run-example.sh
+      # The test plan's harness on this cluster: E2's floor and submit steps for the
+      # sbatch loop and catena, two repetitions. The verdicts are printed, not enforced:
+      # shared runners are too noisy for an absolute bar (booklet section 3), and the
+      # change tier compares with the nightly results instead.
+      - name: catena-bench smoke run (E2, change tier)
+        run: |
+          docker compose exec -T slurm /opt/catena/bin/pip install --quiet -e /data/bench
+          docker compose exec -T slurm ln -sf /opt/catena/bin/catena-bench /usr/local/bin/catena-bench
+          docker compose exec -T -u catena -e CATENA_BENCH_RESULTS=/tmp/catena-bench/results slurm bash -lc '
+            set -e
+            RUN=$(catena-bench env --exp E2 --tier change)
+            catena-bench run E2 --out "$RUN" --prepare --step floor,submit \
+              --tools sbatch-loop,sbatch,catena --reps 2
+            catena-bench check E2 "$RUN" || echo "::notice::E2 has a rule that did not pass on this runner"'
+          docker compose cp slurm:/tmp/catena-bench/results ../../bench-results
+      - name: Keep the catena-bench results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: catena-bench-e2-slurm-${{ matrix.slurm }}
+          path: bench-results
+          if-no-files-found: ignore
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"

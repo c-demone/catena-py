@@ -1,0 +1,47 @@
+# SPDX-License-Identifier: AGPL-3.0-only
+# Every tool the test plan compares, and the command for each action a step runs.
+#
+#   version    prints the tool's version for manifest.json
+#   requires   what must be there for the tool to run: cmd:NAME, env:NAME, path:PATH
+#   planned    the tool or feature isn't built yet: the step records "waiting", not a miss
+#   submit     the command a `submit` step runs, in a fresh copy of the generated
+#              pipeline ({work}); it must submit every job and may keep running after
+#
+# Values: {work} the run's folder, {cluster} and {partition} from lab.toml, {jobs} the
+# pipeline's job count, {token} the run's job-name token.
+
+# The floor: a bare loop of sbatch calls, written by `catena-bench gen dag`.
+[sbatch]
+version = "sbatch --version"
+requires = ["cmd:sbatch"]
+submit = "bash {work}/submit.sh"
+
+# The thing under test. No --wait: the run ends when every job is accepted, which is
+# what a submit step measures.
+[catena]
+version = "catena version"
+requires = ["cmd:catena"]
+submit = "catena run {work}/catena.yml --cluster {cluster} --partition {partition}"
+
+# Snakemake 8+ with its Slurm executor plugin. Snakemake hands a job to Slurm only once
+# its parents have finished, so on a DAG its "accepted" time includes the jobs' own run
+# times and its status checks: it measures how Snakemake really behaves, which is the
+# comparison the plan wants, but read it with that in mind. (--immediate-submit would
+# submit everything at once, but the Slurm plugin doesn't pass the dependencies on: in
+# testing it submitted the first layer and failed the rest.)
+[snakemake]
+version = "snakemake --version"
+requires = ["cmd:snakemake"]
+submit = "snakemake -s {work}/Snakefile -d {work} --executor slurm --jobs {jobs} --default-resources slurm_partition={partition} --quiet"
+
+# Nextflow with its Slurm executor; nextflow.config lifts its submit-rate throttle.
+[nextflow]
+version = "nextflow -version 2>&1 | grep -m1 version"
+requires = ["cmd:nextflow"]
+submit = "nextflow -q run {work}/main.nf -c {work}/nextflow.config -process.queue={partition} -w {work}/nf-work"
+
+# The plain sbatch loop of E2's floor step: {count} trivial jobs, nothing else.
+[sbatch-loop]
+version = "sbatch --version"
+requires = ["cmd:sbatch"]
+submit = "for i in $(seq {count}); do sbatch --parsable -p {partition} -o /dev/null -e /dev/null -J {token}_floor_$i --wrap true >/dev/null; done"

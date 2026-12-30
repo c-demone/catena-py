@@ -1,0 +1,29 @@
+# catena-bench: the harness for catena's test plan (papers/testplan).
+# Kept out of catena's own package: install it next to catena where experiments run,
+#   pip install -e bench            (add [parquet] for `catena-bench collect`)
+[build-system]
+requires = ["setuptools>=64"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "catena-bench"
+version = "0.1.0"
+description = "Test harness for the catena test plan: seeded pipelines, A/B runs, verdicts"
+readme = "README.md"
+license = "AGPL-3.0-only"
+authors = [{ name = "c-demone", email = "c.demone@hotmail.com" }]
+requires-python = ">=3.10"
+dependencies = ['tomli>=2; python_version < "3.11"']
+
+[project.optional-dependencies]
+parquet = ["pyarrow>=12"]
+test = ["pytest>=7"]
+
+[project.scripts]
+catena-bench = "catena_bench.cli:main"
+
+[tool.setuptools]
+packages = ["catena_bench"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
