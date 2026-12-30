@@ -131,7 +131,9 @@ def fake_slurm(monkeypatch, tmp_path):
         out = []
         for line in ledger.read_text().splitlines():
             j = json.loads(line)
-            if j['submit'] >= int(start):
+            # exact times: the real jobs_since rounds to sacct's whole seconds, and the
+            # runner sleeps to the next second for it, which the tests skip
+            if j['submit'] >= start:
                 out.append(j)
         return out
 
