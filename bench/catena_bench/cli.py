@@ -32,7 +32,7 @@ from .spec import EXPERIMENTS, SpecError, TIERS, load_experiment, load_lab, load
 PLANNED = {
     'cloud': 'the paid 0.9 runs (CycleCloud and AKS). They create Azure resources, so they '
              'arrive only once the maintainer has agreed to the spend',
-    'lease': 'E7 (C-156)', 'load-history': 'E10 (C-159)',
+    'lease': 'E7 (C-156)',
     'canaries': 'E8 (0.11)', 'rolematrix': 'E8 (0.11)', 'mcp-probe': 'E8 (0.11)',
     'submit': 'E7 (C-156)',
 }
@@ -83,8 +83,16 @@ def cmd_gen(args, extra: Dict[str, str]) -> int:
     if args.what in PLANNED_GEN:
         return planned(f'gen {args.what}', PLANNED_GEN[args.what])
     from .gen import gen_arrays, gen_dags
-    from . import handoff, reuse
-    if args.what == 'lux':
+    from . import handoff, reuse, tuning
+    if args.what == 'history':
+        if not args.out:
+            raise SystemExit('gen history needs --out')
+        info = tuning.gen_history(Path(args.out), args.seed, args.pipelines, args.runs)
+        print(f"{info['pipelines']} pipelines of {info['runs']} runs; jobs that over-ask "
+              f"{info['jobs']['over']}, under-ask {info['jobs']['under']}, about right "
+              f"{info['jobs']['right']}", file=sys.stderr)
+        folders = [Path(args.out)]
+    elif args.what == 'lux':
         if not args.out:
             raise SystemExit('gen lux needs --out')
         langs = handoff.available_langs() if args.langs == 'auto' else args.langs.split(',')
@@ -190,11 +198,28 @@ def cmd_run(args, extra: Dict[str, str]) -> int:
 def cmd_check(args, extra: Dict[str, str]) -> int:
     from .check import write
     from .env import read_manifest
+    if getattr(args, 'answer_key', None):
+        from .tuning import rescore
+        n = rescore(Path(args.run), Path(args.answer_key))
+        print(f'scored against {args.answer_key}: {n} values off the key', file=sys.stderr)
     tier = read_manifest(Path(args.run)).get('tier', 'change')
     exp = load_experiment(args.exp, tier, args.experiments)
     verdicts, md = write(exp, Path(args.run))
     print(md)
     return 1 if any(v.verdict == 'fail' for v in verdicts) else 0
+
+
+def cmd_seff_report(args, extra: Dict[str, str]) -> int:
+    from .tuning import seff_report
+    print(seff_report(Path(args.history), args.pipelines), end='')
+    return 0
+
+
+def cmd_load_history(args, extra: Dict[str, str]) -> int:
+    from .tuning import load_history
+    n = load_history(Path(args.history), args.store)
+    print(f'{n} runs loaded into {args.store}', file=sys.stderr)
+    return 0
 
 
 def cmd_collect(args, extra: Dict[str, str]) -> int:
@@ -270,9 +295,13 @@ def parser() -> argparse.ArgumentParser:
     q.add_argument('--tier', default='change', choices=TIERS)
 
     q = sub.add_parser('gen', help='generate seeded pipelines')
-    q.add_argument('what', choices=['dag', 'array', 'reuse', 'repos', 'lux', *PLANNED_GEN],
+    q.add_argument('what', choices=['dag', 'array', 'reuse', 'repos', 'lux', 'history',
+                                    *PLANNED_GEN],
                    help='dag: E1/E2 pipelines; array: E5; reuse: E4 pipelines with '
-                        'outputs; repos: E4 repository shapes; lux: E3 type matrix')
+                        'outputs; repos: E4 repository shapes; lux: E3 type matrix; '
+                        'history: E10 run histories')
+    q.add_argument('--pipelines', type=int, default=30, help='pipelines (gen history)')
+    q.add_argument('--runs', type=int, default=50, help='runs of each (gen history)')
     q.add_argument('--repos', help="small, project-40m, stray-data, ignored (gen repos)")
     q.add_argument('--tasks', help='array sizes (comma-separated) for gen array; the '
                                    "parts array's size for gen lux")
@@ -306,6 +335,16 @@ def parser() -> argparse.ArgumentParser:
     q = sub.add_parser('check', help='judge a run against the pass rules')
     q.add_argument('exp')
     q.add_argument('run')
+    q.add_argument('--answer-key', help="E10: score the saved recommendations against this "
+                                        "key (pipeline,job,memory_mb,time_minutes,cpus) first")
+
+    q = sub.add_parser('seff-report', help="what seff shows per job of a history (E10)")
+    q.add_argument('history')
+    q.add_argument('--pipelines', type=int, default=10)
+
+    q = sub.add_parser('load-history', help='put a generated history in a run store (E10)')
+    q.add_argument('history')
+    q.add_argument('--store', required=True, help='a path, sqlite:///… or postgresql://…')
 
     q = sub.add_parser('collect', help='samples.jsonl -> samples.parquet')
     q.add_argument('run')
@@ -364,7 +403,8 @@ def main(argv: Optional[List[str]] = None) -> int:
         return {'gen': cmd_gen, 'run': cmd_run, 'check': cmd_check, 'collect': cmd_collect,
                 'list': cmd_list, 'load': cmd_load, 'probe': cmd_probe,
                 'hashes': cmd_hashes, 'seed-store': cmd_seed_store,
-                'slowest': cmd_slowest}[args.command](args, extra)
+                'slowest': cmd_slowest, 'seff-report': cmd_seff_report,
+                'load-history': cmd_load_history}[args.command](args, extra)
     except SpecError as e:
         print(f'catena-bench: {e}', file=sys.stderr)
         return 2

@@ -236,6 +236,16 @@ jobs:
             RUN=$(catena-bench env --exp E3 --tier change)
             catena-bench run E3 --out "$RUN" --prepare --step roundtrip,parts,contract
             catena-bench check E3 "$RUN"'
+      # E10: Insights against the generated answer key, optimize: auto replayed in each
+      # mode, and a job whose input doubles. It runs catena's own Tuner and run store
+      # with generated use, so it's quick and every rule is judged.
+      - name: catena-bench insights run (E10, change tier)
+        run: |
+          docker compose exec -T -u catena -e CATENA_BENCH_RESULTS=/tmp/catena-bench/results slurm bash -lc '
+            set -e
+            RUN=$(catena-bench env --exp E10 --tier change)
+            catena-bench run E10 --out "$RUN" --prepare
+            catena-bench check E10 "$RUN"'
       - name: Copy the catena-bench results out
         if: always()
         run: docker compose cp slurm:/tmp/catena-bench/results ../../bench-results || true

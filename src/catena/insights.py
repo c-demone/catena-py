@@ -309,28 +309,37 @@ def recommend(samples: List[Dict[str, Any]], spec: OptimizeSpec,
     p = spec.percentile
     mem_field = req.get('memory_field') or 'memory_per_node'
 
-    # memory
+    # memory: a run that ran out of memory used at least what it asked for, so its
+    # request counts as its peak (leaving those runs out makes a job that sometimes runs
+    # out of memory look smaller than it is: test plan E10)
     peaks = [s['peak_mb'] for s in done if s.get('peak_mb')]
+    peaks += [max(s.get('peak_mb') or 0, s['requested'].get('memory_mb') or 0)
+              for s in samples if s['ended'] == 'OUT_OF_MEMORY'
+              and s['requested'].get('memory_mb')]
     seen_peak = max([s['peak_mb'] for s in samples if s.get('peak_mb')] or [0]) or None
     cur = req.get('memory_mb')
+    based = None                              # from the peaks, once there are enough
+    if len(peaks) >= spec.min_runs:
+        target = _percentile(peaks, p) * (1 + spec.memory_headroom)
+        based = _round_up(max(target, max(peaks)), spec.memory_step_mb)
     if latest['ended'] == 'OUT_OF_MEMORY' and asked.get('memory_mb'):
         failed = asked['memory_mb']
-        value = _round_up(failed * spec.oom_factor, spec.memory_step_mb)
+        value = max(_round_up(failed * spec.oom_factor, spec.memory_step_mb), based or 0)
         out.append(_rec('memory', mem_field, cur, value, 'MB',
                         f"the last run ({latest['run']}) ran out of memory with {failed:.0f} MB",
                         len(samples), True, floor=seen_peak))
-    elif len(peaks) >= spec.min_runs:
-        target = _percentile(peaks, p) * (1 + spec.memory_headroom)
-        value = _round_up(max(target, max(peaks)), spec.memory_step_mb)
-        if _changed(cur, value, spec):
-            out.append(_rec('memory', mem_field, cur, value, 'MB',
-                            f"peak memory over {len(peaks)} completed runs: p{p:g} "
-                            f"{_percentile(peaks, p):.0f} MB, highest {max(peaks):.0f} MB; "
-                            f"plus {spec.memory_headroom:.0%}", len(peaks), True,
-                            floor=seen_peak))
+    elif based is not None and _changed(cur, based, spec):
+        out.append(_rec('memory', mem_field, cur, based, 'MB',
+                        f"peak memory over {len(peaks)} runs: p{p:g} "
+                        f"{_percentile(peaks, p):.0f} MB, highest {max(peaks):.0f} MB; "
+                        f"plus {spec.memory_headroom:.0%}", len(peaks), True,
+                        floor=seen_peak))
 
-    # time limit
+    # time limit: likewise, a run that timed out ran at least its limit
     elapsed = [s['elapsed_s'] for s in done if s.get('elapsed_s')]
+    elapsed += [max(s.get('elapsed_s') or 0, (s['requested'].get('time_minutes') or 0) * 60)
+                for s in samples if s['ended'] == 'TIMEOUT'
+                and s['requested'].get('time_minutes')]
     seen_long = max([s['elapsed_s'] for s in samples if s.get('elapsed_s')] or [0]) or None
     cur = req.get('time_minutes')
     if latest['ended'] == 'TIMEOUT' and asked.get('time_minutes'):
@@ -345,7 +354,7 @@ def recommend(samples: List[Dict[str, Any]], spec: OptimizeSpec,
         value = max(1, int(math.ceil(max(target, max(elapsed) / 60))))
         if _changed(cur, value, spec):
             out.append(_rec('time', 'time_limit', cur, value, 'min',
-                            f"elapsed over {len(elapsed)} completed runs: p{p:g} "
+                            f"elapsed over {len(elapsed)} runs: p{p:g} "
                             f"{_minutes(_percentile(elapsed, p))}, longest "
                             f"{_minutes(max(elapsed))}; plus {spec.time_headroom:.0%}",
                             len(elapsed), True,

@@ -370,7 +370,7 @@ class OptimizeSpec(BaseModel):
         time_headroom: added to that elapsed time
         cpu_low: CPU efficiency under this means fewer CPUs would do
         cpu_high: CPU efficiency over this means more CPUs might help (flagged only)
-        oom_factor: after an out-of-memory end, the request times this
+        oom_factor: after an out-of-memory end, at least the request times this
         timeout_factor: after a timeout, the limit times this
         min_change: smaller changes than this (0.1 is 10%) aren't worth recommending
         size_factor: a job whose input grew or shrank more than this many times
@@ -387,7 +387,7 @@ class OptimizeSpec(BaseModel):
     time_headroom: float = Field(default=0.3, ge=0)
     cpu_low: float = Field(default=0.5, gt=0, lt=1)
     cpu_high: float = Field(default=0.9, gt=0, le=1)
-    oom_factor: float = Field(default=1.5, ge=1)
+    oom_factor: float = Field(default=1.25, ge=1)
     timeout_factor: float = Field(default=2.0, ge=1)
     min_change: float = Field(default=0.1, ge=0)
     size_factor: float = Field(default=2.0, gt=1)

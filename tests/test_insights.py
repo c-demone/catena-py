@@ -124,11 +124,25 @@ def test_out_of_memory_and_timeout_ask_for_more():
     add_run(store, 'r9', 2_000_000, {'train': {'state': 'OUT_OF_MEMORY', 'mem': 4096}})
     recs = {r['kind']: r for r in insights.pipeline_insights(store, PIPE)['jobs'][0]
             ['recommendations']}
-    assert recs['memory']['value'] == 6144 and 'ran out of memory' in recs['memory']['reason']
+    assert recs['memory']['value'] == 5120 and 'ran out of memory' in recs['memory']['reason']
     add_run(store, 'r10', 2_100_000, {'train': {'state': 'TIMEOUT', 'time': 30}})
     recs = {r['kind']: r for r in insights.pipeline_insights(store, PIPE)['jobs'][0]
             ['recommendations']}
     assert recs['time']['value'] == 60
+
+
+def test_runs_that_ran_out_of_memory_count_with_their_request():
+    # E10: leaving them out made a job that sometimes runs out look smaller than it is
+    store = open_store()
+    for i in range(10):
+        oom = i % 3 == 0
+        add_run(store, f'r{i}', 1_000_000 + i * 3600,
+                {'train': {'mem': 2048, 'state': 'OUT_OF_MEMORY' if oom else 'COMPLETED',
+                           'peak': 2048 if oom else 1950}})
+    add_run(store, 'r99', 2_000_000, {'train': {'mem': 2048, 'peak': 1950}})
+    recs = {r['kind']: r for r in insights.pipeline_insights(store, PIPE)['jobs'][0]
+            ['recommendations']}
+    assert recs['memory']['value'] == 2560                  # 2048 x 1.2, not 1950 x 1.2
 
 
 def test_busy_cpus_are_flagged_not_changed():

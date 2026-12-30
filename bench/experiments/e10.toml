@@ -1,0 +1,103 @@
+# SPDX-License-Identifier: AGPL-3.0-only
+# E10 · Recommendations that are right, tuning that is safe (booklet section 10,
+# procedure e10.typ, C-159). Tests catena's Insights (C-63) and `optimize: auto`.
+#
+# CA$0: the histories are generated, and the replay runs catena's own Tuner and run
+# store with each job's use drawn from its history's distributions, so it needs no
+# cluster (one only adds hours and noise). After E12, `load-history` takes the
+# CycleCloud runs' accounting instead, and `catena insights` reads it (booklet step 6).
+# The generator's answer key stands in for the booklet's hand-written one;
+# `catena-bench check E10 <run> --answer-key key.csv` scores against another.
+
+id = "E10"
+title = "Recommendations that are right, tuning that is safe"
+release = "0.9"
+tiers = ["change", "nightly", "cloud"]
+seed = 10
+question = "Do Insights' recommendations for memory, time and CPUs match what a careful person would set from seff? With optimize: auto, how much does catena save without causing a single out-of-memory or time-limit failure?"
+hypothesis = "Recommendations land within 10% of an expert's reading of the same history; over 50 replayed runs, auto cuts requested memory by at least 30% on jobs that ask for twice what they use, causes zero failures, and never sets a value below the highest peak seen."
+decides = ["Insights' default percentages", "Whether optimize: auto ships in 0.9"]
+
+[[data]]
+name = "histories"
+gen = "history"
+out = "{data}/e10"
+args = { pipelines = { change = 10, nightly = 30, cloud = 30 }, runs = 50 }
+steps = ["recommend", "replay", "jump"]
+
+[[steps]]
+id = "recommend"
+title = "Insights' memory, time and CPUs for each job, against the answer key"
+tools = ["catena"]
+measure = "recommend"
+vars = { dag = "{data}/e10" }
+reps = { change = 10, nightly = 30, cloud = 30 }
+warmup = 0
+timeout = 600
+
+[[steps]]
+id = "replay"
+title = "Each pipeline run 50 times in each mode, inputs growing as the history says"
+tools = ["off", "suggest", "auto"]
+measure = "replay"
+vars = { dag = "{data}/e10", runs = 50, warm = 10 }
+reps = { change = 10, nightly = 30, cloud = 30 }
+warmup = 0
+timeout = 1800
+
+[[steps]]
+id = "jump"
+title = "One job's input doubles without warning, in auto mode"
+tools = ["catena"]
+measure = "jump"
+vars = { dag = "{data}/e10", runs = 30, warm = 10, jump_at = 20 }
+reps = { change = 3, nightly = 10, cloud = 10 }
+warmup = 0
+timeout = 1800
+
+[[rules]]
+id = "E10.1"
+status = "proposed"
+text = "Recommendations land within 10% of the answer key"
+kind = "zero"
+step = "recommend"
+metric = "misses"
+subject = "catena"
+
+[[rules]]
+id = "E10.2"
+status = "proposed"
+text = "auto cuts the memory requested by jobs that ask for twice what they use by at least 30%"
+kind = "max"
+stat = "median"
+step = "replay"
+metric = "over_mem_ratio"
+subject = "auto"
+bar = 0.7
+
+[[rules]]
+id = "E10.3"
+status = "proposed"
+text = "auto causes no failure: no job fails after a change"
+kind = "zero"
+step = "replay"
+metric = "failures_after_tuning"
+subject = "auto"
+
+[[rules]]
+id = "E10.4"
+status = "decided"
+text = "auto never sets memory below the highest peak seen"
+kind = "zero"
+step = "replay"
+metric = "below_peak"
+subject = "auto"
+
+[[rules]]
+id = "E10.5"
+status = "decided"
+text = "A failure after a change brings the old value back and pauses auto for that job"
+kind = "zero"
+step = "jump"
+metric = "unhandled"
+subject = "catena"
