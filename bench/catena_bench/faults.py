@@ -212,13 +212,20 @@ def upstream_of(cluster: str) -> tuple:
 
 def catena_record(run_id: str) -> Optional[dict]:
     """The run as catena recorded it, or None if catena has no such run (or isn't
-    importable here). Read with catena's own code, as `catena status` would."""
+    importable here). Read with catena's own code after one refresh, as `catena status`
+    would: a job Slurm accepted that a killed catena didn't record is found by its tag
+    then, which is what E1.3 asks of catena."""
     try:
         from catena.runs import Run, RunNotFound
     except ImportError:
         return None
     try:
-        return Run.load(run_id).record
+        run = Run.load(run_id)
+        try:
+            run.refresh(events=False)
+        except Exception:                # an unreachable cluster: what's stored
+            pass
+        return run.record
     except RunNotFound:
         return None
     except Exception:                    # a broken store is a finding, not a crash
