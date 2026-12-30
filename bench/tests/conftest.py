@@ -31,7 +31,7 @@ version = "echo fast 1.0"
 submit = "python3 {bench_tests}/fake_tool.py {work} {ledger} 0.00"
 [slow]
 version = "echo slow 2.0"
-submit = "python3 {bench_tests}/fake_tool.py {work} {ledger} 0.05"
+submit = "python3 {bench_tests}/fake_tool.py {work} {ledger} 0.15"
 [broken]
 submit = "python3 {bench_tests}/fake_tool.py {work} {ledger} 0.0 --stop-after 2"
 [missing]
