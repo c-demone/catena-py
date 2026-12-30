@@ -48,7 +48,7 @@ from ..store import open_store
 API = '/api/v1'
 
 
-from .schemas import (ClusterIn, MyClusterIn, GraphIn, ManifestIn, RetryIn, RunIn, SessionIn,  # noqa: E402
+from .schemas import (ApplyIn, ClusterIn, MyClusterIn, GraphIn, ManifestIn, RetryIn, RunIn, SessionIn,  # noqa: E402
                       TokenIn)
 
 
@@ -786,6 +786,78 @@ def create_app(token: Optional[str] = None, poll: float = 5.0,
         out = _open_and_submit(m, cleanup)
         audit('runs.retry', out['run_id'], of=run_id)
         return out
+
+    # ---- insights (catena.insights) ----
+
+    def _pipeline(name: str):
+        """(store, pipeline key, owner filter) for a pipeline the caller can see."""
+        from .. import insights
+        p = current()
+        owner = p.name if p is not None and not p.is_admin else None
+        store = open_store()
+        try:
+            return store, insights.resolve(store, name, owner=owner), owner
+        except LookupError as e:
+            raise HTTPException(404, str(e))
+
+    @app.get(f'{API}/pipelines', tags=['insights'], dependencies=secured)
+    def pipelines(limit: int = 200):
+        """Pipelines with recorded runs, most recently run first. `pipeline` is the key
+        the other insights endpoints take (a short `name` works too when unique)."""
+        from .. import insights
+        p = current()
+        owner = p.name if p is not None and not p.is_admin else None
+        return [{**r, 'name': insights.display_name(r['pipeline'])}
+                for r in open_store().pipelines(owner=owner, limit=limit)]
+
+    @app.get(f'{API}/pipelines/{{pipeline:path}}/insights', tags=['insights'],
+             dependencies=secured)
+    def pipeline_insights(pipeline: str, window: Optional[int] = None,
+                          job: Optional[str] = None):
+        """Per job over its recent runs: CPUs, memory and time requested against used,
+        queue wait, core-hours, how it ended, and recommendations for the next run."""
+        from .. import insights
+        store, key, owner = _pipeline(pipeline)
+        return insights.pipeline_insights(store, key, owner=owner, window=window, job=job)
+
+    @app.post(f'{API}/pipelines/{{pipeline:path}}/jobs/{{job}}/apply', tags=['insights'],
+              dependencies=secured)
+    def insights_apply(pipeline: str, job: str, body: Optional[ApplyIn] = None):
+        """Keep applying the job's current memory, time and CPU recommendations at every
+        submit (in `suggest` mode too) until reset. The manifest isn't changed."""
+        from .. import insights
+        store, key, owner = _pipeline(pipeline)
+        p = current()
+        try:
+            out = insights.apply_recommendations(store, key, job, owner,
+                                                 (body.kinds if body else None),
+                                                 by=p.name if p is not None else None)
+        except LookupError as e:
+            raise HTTPException(409, str(e))
+        audit('insights.apply', f'{key}#{job}', overrides=out)
+        return {'job': job, 'overrides': out}
+
+    @app.post(f'{API}/pipelines/{{pipeline:path}}/jobs/{{job}}/reset', tags=['insights'],
+              dependencies=secured)
+    def insights_reset(pipeline: str, job: str):
+        """Back to the manifest's own values for the job: forget applied values and any
+        pause."""
+        from .. import insights
+        store, key, owner = _pipeline(pipeline)
+        removed = insights.reset(store, key, job, owner)
+        audit('insights.reset', f'{key}#{job}')
+        return {'job': job, 'reset': removed}
+
+    @app.post(f'{API}/pipelines/{{pipeline:path}}/jobs/{{job}}/resume', tags=['insights'],
+              dependencies=secured)
+    def insights_resume(pipeline: str, job: str):
+        """Turn tuning back on for a job that a failure after a change paused."""
+        from .. import insights
+        store, key, owner = _pipeline(pipeline)
+        p = current()
+        insights.resume(store, key, job, owner, by=p.name if p is not None else None)
+        audit('insights.resume', f'{key}#{job}')
+        return {'job': job, 'paused': False}
 
     @app.get(f'{API}/runs/{{run_id}}', tags=['runs'], dependencies=secured)
     def run_detail(run_id: str, refresh: bool = True):

@@ -19,6 +19,7 @@ from typing import Any, Dict, Iterator, List, Optional
 
 from loguru import logger
 
+from . import insights
 from .executors import (FINAL_STATES, SUCCESS_STATES, JobDetails, Usage, executor_for,
                         expand_log_path)
 from .store import RunStore, open_store
@@ -280,6 +281,13 @@ class Run:
                 states[job.name] = new
             if states[job.name] in FINAL_STATES:
                 self._capture(job, states[job.name])
+                if states[job.name] in insights.FAILED_FOR:
+                    # out of memory or time after `optimize` changed that request:
+                    # pause tuning for the job (cheap when nothing was tuned)
+                    try:
+                        insights.after_final(self, job, states[job.name])
+                    except Exception as e:
+                        logger.warning(f"insights: {job.name}: {e}")
         self.reload()
         if self.done and self.status in ('RUNNING', 'UNKNOWN'):
             ok = all(j.state == 'COMPLETED' for j in self.jobs if j.jobid is not None)

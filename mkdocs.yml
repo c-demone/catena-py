@@ -81,6 +81,7 @@ nav:
       - Lux – Data Between Tasks: 'lux.md'
       - Re-running and Recovering: 'operations.md'
       - Code Snapshots: 'snapshots.md'
+      - Insights: 'insights.md'
       - Audit Log: 'audit.md'
       - AI Assistants (MCP): 'mcp.md'
       - Parameter Sweeps (Job Arrays): 'arrays.md'

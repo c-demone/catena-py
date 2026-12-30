@@ -351,6 +351,57 @@ class SnapshotSpec(BaseModel):
     exclude: List[str] = []
 
 
+class OptimizeSpec(BaseModel):
+    """
+    Insights for the pipeline (catena.insights): what catena recommends from the
+    runs so far, and whether it applies the recommendations itself.
+
+    `optimize: auto` is short for `optimize: {mode: auto}`.
+
+    Attributes:
+        mode: off (nothing), suggest (the default: recommendations in `catena
+            insights` and the app; applied only when someone applies one) or auto
+            (memory, time limit and CPUs applied at submit, within the cluster's
+            limits, never below the highest peak seen)
+        window: how many recent runs of a job its recommendations look at
+        min_runs: completed runs needed before memory, time or CPUs are recommended
+        percentile: the percentile of peak memory and elapsed time to start from
+        memory_headroom: added to that peak memory (0.2 is 20%)
+        time_headroom: added to that elapsed time
+        cpu_low: CPU efficiency under this means fewer CPUs would do
+        cpu_high: CPU efficiency over this means more CPUs might help (flagged only)
+        oom_factor: after an out-of-memory end, the request times this
+        timeout_factor: after a timeout, the limit times this
+        min_change: smaller changes than this (0.1 is 10%) aren't worth recommending
+        size_factor: a job whose input grew or shrank more than this many times
+            starts a new history, as does one whose code changed
+        memory_step_mb: memory recommendations are rounded up to a multiple of this
+        array_target_minutes: array parallelism is sized so the array takes about this
+    """
+    model_config = ConfigDict(extra='forbid')
+    mode: str = 'suggest'
+    window: int = Field(default=20, ge=1, le=500)
+    min_runs: int = Field(default=3, ge=1)
+    percentile: float = Field(default=95, gt=0, le=100)
+    memory_headroom: float = Field(default=0.2, ge=0)
+    time_headroom: float = Field(default=0.3, ge=0)
+    cpu_low: float = Field(default=0.5, gt=0, lt=1)
+    cpu_high: float = Field(default=0.9, gt=0, le=1)
+    oom_factor: float = Field(default=1.5, ge=1)
+    timeout_factor: float = Field(default=2.0, ge=1)
+    min_change: float = Field(default=0.1, ge=0)
+    size_factor: float = Field(default=2.0, gt=1)
+    memory_step_mb: int = Field(default=256, ge=1)
+    array_target_minutes: float = Field(default=60, gt=0)
+
+    @field_validator('mode')
+    @classmethod
+    def known_mode(cls, v):
+        if v not in ('off', 'suggest', 'auto'):
+            raise ValueError(f"optimize mode must be off, suggest or auto, not '{v}'")
+        return v
+
+
 class NotifySpec(BaseModel):
     """
     A webhook to call when a run ends.
@@ -408,6 +459,17 @@ class JobManifest(ExtendedBaseModel):
     jobs: Optional[List[Job]] = None
     notify: Optional[Union[NotifySpec, List[NotifySpec]]] = None
     snapshot: Optional[SnapshotSpec] = None
+    # the pipeline's name, which insights group its runs by (default: the manifest's path)
+    name: Optional[str] = None
+    optimize: Optional[OptimizeSpec] = None
+
+    @field_validator('optimize', mode='before')
+    @classmethod
+    def optimize_shorthand(cls, v):
+        # `optimize: auto` (or off, suggest; YAML reads a bare off as false)
+        if v is False:
+            return {'mode': 'off'}
+        return {'mode': v} if isinstance(v, str) else v
 
     def notifications(self) -> List[NotifySpec]:
         if self.notify is None:

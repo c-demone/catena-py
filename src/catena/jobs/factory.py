@@ -30,6 +30,7 @@ import catena.lib.env as env
 from ..lib import lux
 from ..lib.yaml_loader import Loader, safe_loader
 from ..models import JobManifest, CatenaConfig
+from ..insights import Tuner, job_code, pipeline_key, record_tuned, requested_from
 
 
 RUNS_DIR = Path.home() / ".catena" / "runs"
@@ -295,6 +296,13 @@ class Manifest:
         # the run's code (catena.lib.snapshot): set by build_jobs, kept in the run record
         self.snapshot_spec: Optional[Dict[str, Any]] = None
         self.code: Optional[Dict[str, Any]] = None
+        # insights (catena.insights): the pipeline's name and `optimize:` settings, and
+        # per job what it asks for (after tuning) and a hash of what it runs
+        self.pipeline_name: Optional[str] = None
+        self.optimize_spec = None
+        self.requested: Dict[str, Dict[str, Any]] = {}
+        self.job_codes: Dict[str, str] = {}
+        self.tuning_notes: Dict[str, List[str]] = {}
 
         # add custom yaml constructor for manifest
         Loader.add_constructor('!include', Loader.include)
@@ -364,6 +372,8 @@ class Manifest:
         parsed = JobManifest(**data)
         self.notify = [n.model_dump() for n in parsed.notifications()]
         self.snapshot_spec = parsed.snapshot.model_dump() if parsed.snapshot else None
+        self.pipeline_name = parsed.name
+        self.optimize_spec = parsed.optimize
         self.cluster_profile = parsed.cluster_profile
         self.catena_config = data.get('catena_config')
         if self.cluster_override:
@@ -611,6 +621,7 @@ class Manifest:
             self.lux_backend.check()
         snap = self._snapshot()
         self._names = {d.name for d in self.definitions}
+        tuner = self._tuner(cp)
         for jobdef in self.definitions:
             if not self.runs(jobdef.name):
                 continue
@@ -627,6 +638,16 @@ class Manifest:
             if self.partition and cp.backend == 'slurm':
                 opts.setdefault('partition', self.partition)
             own_cwd = 'current_directory' in opts
+            # insights: what the job runs, and the requests `optimize` changes
+            code = self.job_codes[jobdef.name] = job_code(jobdef, self._base())
+            if tuner is not None:
+                try:
+                    opts, self.requested[jobdef.name] = tuner.apply(jobdef.name, opts, code)
+                except Exception as e:           # never let insights stop a run
+                    logger.warning(f"insights: couldn't tune {jobdef.name}: {e}")
+                    self.requested[jobdef.name] = requested_from(opts)
+            else:
+                self.requested[jobdef.name] = requested_from(opts)
 
             # one log per array task: %A is the array's job id, %a the task
             jid = '%A_%a' if jobdef.array is not None else '%j'
@@ -672,6 +693,33 @@ class Manifest:
 
         # build now so bad references / cycles fail before anything is submitted
         self.jobs.build_dag(external={d.name for d in self.definitions if not self.runs(d.name)})
+
+    def _base(self) -> Path:
+        return Path(self.base_dir) if self.base_dir else Path(self.manifest).parent
+
+    @property
+    def pipeline(self) -> Optional[str]:
+        """The key insights group this manifest's runs by (catena.insights.pipeline_key)."""
+        from_text = (self.base_dir is not None
+                     and Path(self.manifest).parent.resolve() != Path(self.base_dir).resolve())
+        return pipeline_key(self.pipeline_name, str(self.manifest),
+                            str(self.base_dir) if self.base_dir else None, from_text)
+
+    def _tuner(self, cp):
+        """The Tuner for this submit, or None when `optimize: off` or the run store
+        can't be read (insights never stop a run)."""
+        spec = self.optimize_spec
+        if spec is not None and spec.mode == 'off':
+            return None
+        try:
+            from ..store import _owner, open_store
+            tuner = Tuner(open_store(), self.pipeline, spec, owner=_owner(),
+                          limits=getattr(cp, 'optimize_limits', None))
+        except Exception as e:
+            logger.warning(f"insights: couldn't read this pipeline's history: {e}")
+            return None
+        self.tuning_notes = tuner.notes
+        return tuner
 
     def _snapshot(self):
         """
@@ -723,6 +771,12 @@ class Manifest:
         # run that `catena status` shows and `catena retry` finishes, instead of jobs in
         # Slurm that no run knows about.
         store = self.save_run()
+        try:
+            record_tuned(store, self.run_id,
+                         [{'name': n, 'requested': r} for n, r in self.requested.items()],
+                         self.optimize_spec.mode if self.optimize_spec else 'suggest')
+        except Exception as e:
+            logger.warning(f"insights: couldn't record tuned events: {e}")
         self.jobs.submit(on_submit=lambda job: store.set_job_id(self.run_id, job.name,
                                                                 job.jobid))
         self.submitted = True
@@ -746,6 +800,8 @@ class Manifest:
                     "array": ({"count": job.array.count, "slurm": job.array.slurm,
                                "params": job.array.params}
                               if getattr(job, 'array', None) is not None else None),
+                    "code": self.job_codes.get(job.name),
+                    "requested": self.requested.get(job.name),
                 })
             elif jobdef.name in self.reuse:
                 jobs.append({
@@ -767,6 +823,9 @@ class Manifest:
             "parent_run": self.parent_run,
             "notify": self.notify or None,
             "code": self.code,
+            "pipeline": self.pipeline,
+            "optimize": (self.optimize_spec.model_dump() if self.optimize_spec is not None
+                         else None),
             "jobs": jobs,
         }
 

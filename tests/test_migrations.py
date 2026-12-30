@@ -38,9 +38,10 @@ def versions(store) -> list:
 @pytest.mark.sqlite_only
 def test_a_new_store_is_made_by_the_migrations(tmp_path):
     store = RunStore(tmp_path / 'new.db')
-    assert versions(store) == [('catena', 4), ('catena', 5), ('catena', 6)]
+    assert versions(store) == [('catena', 4), ('catena', 5), ('catena', 6),
+                               ('catena', 7)]
     assert migrations.pending(store) == []
-    assert store.meta_get('schema') == '6'
+    assert store.meta_get('schema') == '7'
     for table in ORG_TABLES:
         assert 'org_id' in store._columns(table), table
     # bookkeeping tables belong to the server, not an organisation
@@ -51,7 +52,8 @@ def test_a_new_store_is_made_by_the_migrations(tmp_path):
 @pytest.mark.sqlite_only
 def test_a_08_store_is_upgraded_in_place(tmp_path):
     store = RunStore(store_08(tmp_path / 'old.db'))
-    assert versions(store) == [('catena', 4), ('catena', 5), ('catena', 6)]
+    assert versions(store) == [('catena', 4), ('catena', 5), ('catena', 6),
+                               ('catena', 7)]
     run = store.get_run('r08')                       # nothing lost
     assert run['status'] == 'COMPLETED' and run['owner'] == 'alice'
     assert [j['name'] for j in run['jobs']] == ['clean']
@@ -65,7 +67,7 @@ def test_a_08_store_is_upgraded_in_place(tmp_path):
     store.add_run({'run_id': 'r09', 'submitted': 2, 'jobs': [{'name': 'a', 'jobid': 7}]})
     assert {r['org_id'] for r in store._q("SELECT org_id FROM jobs")} == {DEFAULT_ORG}
     RunStore(tmp_path / 'old.db')                    # opening again changes nothing
-    assert len(migrations.applied(store)) == 3
+    assert len(migrations.applied(store)) == 4
 
 
 @pytest.mark.sqlite_only
@@ -160,7 +162,8 @@ def test_replicas_starting_together_apply_each_migration_once(tmp_path, monkeypa
     assert not any(t.is_alive() for t in threads), 'a replica is still waiting'
     assert errors == []
     assert len(calls) == 1
-    assert versions(RunStore(path)) == [('catena', 4), ('catena', 5), ('catena', 6), ('test', 1)]
+    assert versions(RunStore(path)) == [('catena', 4), ('catena', 5), ('catena', 6), ('catena', 7),
+                                     ('test', 1)]
 
 
 @pytest.mark.sqlite_only
@@ -169,7 +172,7 @@ def test_a_newer_catenas_migrations_are_listed_not_undone(tmp_path):
     migrations.apply(store, [Migration('catena', 99, 'from the future', lambda s: None)])
     rows = migrations.status(RunStore(tmp_path / 's.db'))
     assert [(r['version'], bool(r.get('unknown'))) for r in rows] == \
-        [(4, False), (5, False), (6, False), (99, True)]
+        [(4, False), (5, False), (6, False), (7, False), (99, True)]
 
 
 @pytest.mark.sqlite_only

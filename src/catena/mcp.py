@@ -31,7 +31,9 @@ catena runs pipelines of jobs (a manifest, usually catena.yml) on Slurm clusters
 A run has jobs; each job has a state (PENDING, RUNNING, COMPLETED, FAILED, …), logs
 (out and err), events, resource samples and, for pipelines that pass data, outputs.
 Start with list_runs or get_run('latest'). To find why a run failed, get_run shows
-which job failed first; then job_logs(run, job, 'err') and job_events. These tools
+which job failed first; then job_logs(run, job, 'err') and job_events. For whether
+jobs ask for the right memory, time and CPUs, list_pipelines then pipeline_insights.
+These tools
 only read: to change something, tell the user what to run (catena retry <run> …)."""
 
 
@@ -208,6 +210,22 @@ class Tools:
     def cluster_partitions(self, cluster: str) -> Any:
         """A cluster's partitions with their nodes and how many are idle."""
         return self.api.get(f'/clusters/{cluster}/partitions')
+
+    def list_pipelines(self) -> List[Dict[str, Any]]:
+        """Pipelines with recorded runs, most recently run first: the key insights take
+        (`pipeline`), a short name, how many runs, when it last ran."""
+        return self.api.get('/pipelines')
+
+    def pipeline_insights(self, pipeline: str, job: Optional[str] = None,
+                          window: Optional[int] = None) -> Dict[str, Any]:
+        """Per job of a pipeline, over its recent runs: CPUs, memory and time asked for
+        against used, queue wait, core-hours, how it ended, and recommendations for the
+        next run, each with its reason. `pipeline` is a key or short name from
+        list_pipelines. Use it for "which jobs waste memory?" or "why does this keep
+        timing out?". Applying one is the user's step: `catena insights <p> --apply <job>`."""
+        from urllib.parse import quote
+        return self.api.get(f'/pipelines/{quote(pipeline, safe="/")}/insights', job=job,
+                            window=window)
 
     def validate_manifest(self, path: Optional[str] = None,
                           yaml: Optional[str] = None) -> Any:

@@ -37,6 +37,12 @@ class RetryIn(BaseModel):
     run_id: Optional[str] = Field(None, description="id for the new run")
 
 
+class ApplyIn(BaseModel):
+    """Which of a job's recommendations to keep applying at submit (all of memory, time
+    and CPUs that have one when not given)."""
+    kinds: Optional[List[str]] = Field(None, description="memory, time and/or cpus")
+
+
 class GraphIn(BaseModel):
     graph: Dict[str, Any]
 

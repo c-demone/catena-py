@@ -1312,6 +1312,288 @@
     }
    }
   },
+  "/api/v1/pipelines": {
+   "get": {
+    "tags": [
+     "insights"
+    ],
+    "summary": "Pipelines",
+    "description": "Pipelines with recorded runs, most recently run first. `pipeline` is the key\nthe other insights endpoints take (a short `name` works too when unique).",
+    "operationId": "pipelines_api_v1_pipelines_get",
+    "parameters": [
+     {
+      "name": "limit",
+      "in": "query",
+      "required": false,
+      "schema": {
+       "type": "integer",
+       "default": 200,
+       "title": "Limit"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "Successful Response",
+      "content": {
+       "application/json": {
+        "schema": {}
+       }
+      }
+     },
+     "422": {
+      "description": "Validation Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "/api/v1/pipelines/{pipeline}/insights": {
+   "get": {
+    "tags": [
+     "insights"
+    ],
+    "summary": "Pipeline Insights",
+    "description": "Per job over its recent runs: CPUs, memory and time requested against used,\nqueue wait, core-hours, how it ended, and recommendations for the next run.",
+    "operationId": "pipeline_insights_api_v1_pipelines__pipeline__insights_get",
+    "parameters": [
+     {
+      "name": "pipeline",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string",
+       "title": "Pipeline"
+      }
+     },
+     {
+      "name": "window",
+      "in": "query",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "integer"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "Window"
+      }
+     },
+     {
+      "name": "job",
+      "in": "query",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "Job"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "Successful Response",
+      "content": {
+       "application/json": {
+        "schema": {}
+       }
+      }
+     },
+     "422": {
+      "description": "Validation Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "/api/v1/pipelines/{pipeline}/jobs/{job}/apply": {
+   "post": {
+    "tags": [
+     "insights"
+    ],
+    "summary": "Insights Apply",
+    "description": "Keep applying the job's current memory, time and CPU recommendations at every\nsubmit (in `suggest` mode too) until reset. The manifest isn't changed.",
+    "operationId": "insights_apply_api_v1_pipelines__pipeline__jobs__job__apply_post",
+    "parameters": [
+     {
+      "name": "pipeline",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string",
+       "title": "Pipeline"
+      }
+     },
+     {
+      "name": "job",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string",
+       "title": "Job"
+      }
+     }
+    ],
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "anyOf": [
+         {
+          "$ref": "#/components/schemas/ApplyIn"
+         },
+         {
+          "type": "null"
+         }
+        ],
+        "title": "Body"
+       }
+      }
+     }
+    },
+    "responses": {
+     "200": {
+      "description": "Successful Response",
+      "content": {
+       "application/json": {
+        "schema": {}
+       }
+      }
+     },
+     "422": {
+      "description": "Validation Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "/api/v1/pipelines/{pipeline}/jobs/{job}/reset": {
+   "post": {
+    "tags": [
+     "insights"
+    ],
+    "summary": "Insights Reset",
+    "description": "Back to the manifest's own values for the job: forget applied values and any\npause.",
+    "operationId": "insights_reset_api_v1_pipelines__pipeline__jobs__job__reset_post",
+    "parameters": [
+     {
+      "name": "pipeline",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string",
+       "title": "Pipeline"
+      }
+     },
+     {
+      "name": "job",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string",
+       "title": "Job"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "Successful Response",
+      "content": {
+       "application/json": {
+        "schema": {}
+       }
+      }
+     },
+     "422": {
+      "description": "Validation Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "/api/v1/pipelines/{pipeline}/jobs/{job}/resume": {
+   "post": {
+    "tags": [
+     "insights"
+    ],
+    "summary": "Insights Resume",
+    "description": "Turn tuning back on for a job that a failure after a change paused.",
+    "operationId": "insights_resume_api_v1_pipelines__pipeline__jobs__job__resume_post",
+    "parameters": [
+     {
+      "name": "pipeline",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string",
+       "title": "Pipeline"
+      }
+     },
+     {
+      "name": "job",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string",
+       "title": "Job"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "Successful Response",
+      "content": {
+       "application/json": {
+        "schema": {}
+       }
+      }
+     },
+     "422": {
+      "description": "Validation Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
   "/api/v1/runs/{run_id}": {
    "get": {
     "tags": [
@@ -1843,7 +2125,7 @@
      "live"
     ],
     "summary": "Stream",
-    "description": "Server-sent events while the run is live: `state` (a job changed),\n`event` (any new run event, including the job driver's), `run`\n(summary), then `end`. `event`s carry the event's id: a client that\nreconnects, to this replica or another, sends Last-Event-ID (or `?after=`)\nand gets only the events it missed; `state` and `run` are sent afresh.",
+    "description": "Server-sent events while the run is live: `state` (a job changed),\n`event` (any new run event, including the job driver's), `run`\n(summary), then `end`. `event`s carry the event's id: a client that\nreconnects, to this replica or another, sends Last-Event-ID (or `?after=`)\nand gets only the events it missed; `state` and `run` are sent afresh.\n\nStreams wait between looks without holding a worker thread, and the streams\nof one run share its refresh from the cluster: with 100 streams open, the\nAPI's threads went to streams asleep and the runs list took 2.4 s, and every\nstream asked the cluster about its run on its own (test plan E6).",
     "operationId": "stream_api_v1_runs__run_id__stream_get",
     "parameters": [
      {
@@ -1905,7 +2187,7 @@
      "live"
     ],
     "summary": "Log Stream",
-    "description": "Server-sent `log` events with new text until the job ends, then `end`.\nEach `log` event's id is how much of the log has been sent (characters); a\nclient that reconnects sends it as Last-Event-ID (or `?after=`) and the log\ncarries on from there.",
+    "description": "Server-sent `log` events with new text until the job ends, then `end`.\nEach `log` event's id is how much of the log has been sent (characters); a\nclient that reconnects sends it as Last-Event-ID (or `?after=`) and the log\ncarries on from there. Log streams wait in threads of their own, so open logs\nnever take the threads the rest of the API answers with.",
     "operationId": "log_stream_api_v1_runs__run_id__jobs__job__logs_stream_get",
     "parameters": [
      {
@@ -2175,6 +2457,28 @@
  },
  "components": {
   "schemas": {
+   "ApplyIn": {
+    "properties": {
+     "kinds": {
+      "anyOf": [
+       {
+        "items": {
+         "type": "string"
+        },
+        "type": "array"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Kinds",
+      "description": "memory, time and/or cpus"
+     }
+    },
+    "type": "object",
+    "title": "ApplyIn",
+    "description": "Which of a job's recommendations to keep applying at submit (all of memory, time\nand CPUs that have one when not given)."
+   },
    "Body_store_credential_api_v1_me_credentials__cluster__put": {
     "properties": {
      "token": {

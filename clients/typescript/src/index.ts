@@ -29,6 +29,76 @@ export interface Partition {
 export type RetryIn = components["schemas"]["RetryIn"];
 export type SessionIn = components["schemas"]["SessionIn"];
 
+export type ApplyIn = components["schemas"]["ApplyIn"];
+
+/** A pipeline with recorded runs (GET /pipelines). */
+export interface PipelineSummary {
+  /** The key the insights endpoints take: the manifest's `name:`, else its path. */
+  pipeline: string;
+  /** Short name (folder/file for a path); works in place of the key when unique. */
+  name: string;
+  manifest: string | null;
+  runs: number;
+  last_submitted: number;
+}
+
+/** p50, the configured percentile (p95 by default) and the highest value. */
+export type Spread = { p50: number; max: number } & Record<string, number>;
+
+/** A recommendation for a job's next run (catena.insights). */
+export interface Recommendation {
+  kind: "memory" | "time" | "cpus" | "partition" | "array" | "reuse";
+  /** The manifest option it changes (memory_per_node, time_limit, cpus_per_task, …). */
+  field: string;
+  current: number | string | null;
+  /** The recommended value; null for a flag with no value (busy CPUs). */
+  value: number | string | null;
+  unit: string;
+  reason: string;
+  /** How many runs it rests on. */
+  runs: number;
+  /** Whether `optimize: auto` applies it (memory, time, CPUs); the rest are suggestions. */
+  auto: boolean;
+  /** Never below this: the highest peak memory (MB) or longest run (minutes) seen. */
+  floor: number | null;
+}
+
+/** What `optimize` changed for a job at submit: {memory: {from, to, reason, by}}. */
+export type Tuned = Record<string, { from: number | null; to: number; reason: string; by: "auto" | "user" }>;
+
+export interface JobInsights {
+  job: string;
+  /** Runs in its history (back to a change of code or input size). */
+  runs: number;
+  left_out: { code_changed: number; input_size_changed: number };
+  latest_run: string | null;
+  requested: { cpus: number | null; memory_mb: number | null; time_minutes: number | null;
+               partition: string | null; memory_field?: string; paused?: string | boolean };
+  tuned_in_latest: Tuned;
+  used: { peak_memory_mb: Spread | null; elapsed_seconds: Spread | null;
+          cpu_efficiency: Spread | null };
+  queue_wait_seconds: Spread | null;
+  core_hours: { total: number; per_run: number } | null;
+  /** How its runs ended: {COMPLETED: 18, OUT_OF_MEMORY: 1}. */
+  endings: Record<string, number>;
+  recommendations: Recommendation[];
+  /** Values applied at every submit, and whether tuning is paused after a failure. */
+  tuning: { overrides: Record<string, number>; paused: boolean; reason: string | null;
+            updated: number | null; updated_by: string | null } | null;
+}
+
+export interface PipelineInsights {
+  pipeline: string;
+  name: string;
+  manifest: string | null;
+  mode: "off" | "suggest" | "auto";
+  /** The manifest's `optimize:` settings (percentile, headrooms, …). */
+  settings: Record<string, number | string>;
+  window: number;
+  runs: number;
+  jobs: JobInsights[];
+}
+
 export type JobState =
   | "PENDING" | "CONFIGURING" | "RUNNING" | "COMPLETING" | "COMPLETED"
   | "FAILED" | "TIMEOUT" | "OUT_OF_MEMORY" | "NODE_FAIL" | "CANCELLED"
@@ -467,6 +537,32 @@ export class Catena {
       "GET", `/runs/${id}/outputs/${job}/${output}/preview?rows=${rows}`);
   }
 
+  // insights: requested against used per job, and recommendations
+  pipelines() { return this.req<PipelineSummary[]>("GET", "/pipelines"); }
+  /** `pipeline`: a key or short name from pipelines(); `window`: how many recent runs. */
+  insights(pipeline: string, opts: { job?: string; window?: number } = {}) {
+    const q = new URLSearchParams();
+    if (opts.job) q.set("job", opts.job);
+    if (opts.window) q.set("window", String(opts.window));
+    return this.req<PipelineInsights>("GET", `/pipelines/${pipelinePath(pipeline)}/insights?${q}`);
+  }
+  /** Ask for the job's recommended memory, time and/or CPUs from the next run on. */
+  applyRecommendations(pipeline: string, job: string, kinds?: ("memory" | "time" | "cpus")[]) {
+    return this.req<{ job: string; overrides: Record<string, number> }>(
+      "POST", `/pipelines/${pipelinePath(pipeline)}/jobs/${encodeURIComponent(job)}/apply`,
+      kinds ? { kinds } : {});
+  }
+  /** Back to the manifest's own values for the job. */
+  resetTuning(pipeline: string, job: string) {
+    return this.req<{ job: string; reset: boolean }>(
+      "POST", `/pipelines/${pipelinePath(pipeline)}/jobs/${encodeURIComponent(job)}/reset`);
+  }
+  /** Turn tuning back on after a failure paused it for the job. */
+  resumeTuning(pipeline: string, job: string) {
+    return this.req<{ job: string; paused: boolean }>(
+      "POST", `/pipelines/${pipelinePath(pipeline)}/jobs/${encodeURIComponent(job)}/resume`);
+  }
+
   // live updates (server-sent events); returns a function that stops watching
   private sse(path: string, handlers: Record<string, ((data: any) => void) | undefined>): () => void {
     const sep = path.includes("?") ? "&" : "?";
@@ -497,4 +593,10 @@ export class Catena {
   session(id: string) { return this.req<Session>("GET", `/sessions/${id}`); }
   connectSession(id: string) { return this.req<{ url: string; password: string | null }>("POST", `/sessions/${id}/connect`); }
   stopSession(id: string) { return this.req<Session>("DELETE", `/sessions/${id}`); }
+}
+
+/** A pipeline key in a URL: a path keeps its slashes (the server matches them), the rest
+ * of each part is encoded. */
+function pipelinePath(pipeline: string): string {
+  return pipeline.split("/").map(encodeURIComponent).join("/");
 }
