@@ -33,6 +33,7 @@ The same seed always gives the same graph, byte for byte, on any machine.
 from __future__ import annotations
 
 import json
+import shutil
 import random
 import re
 from dataclasses import dataclass, field
@@ -357,7 +358,11 @@ def stamp(src: Path, dst: Path, token: str) -> Path:
     dst.mkdir(parents=True, exist_ok=True)
     for f in src.iterdir():
         if f.is_file():
-            text = f.read_text()
+            try:
+                text = f.read_text()
+            except UnicodeDecodeError:           # data (E3's matrix.parquet): as it is
+                shutil.copyfile(f, dst / f.name)
+                continue
             (dst / f.name).write_text(text.replace(TOKEN, token).replace(WORKDIR, str(dst)))
             (dst / f.name).chmod(f.stat().st_mode)
     return dst

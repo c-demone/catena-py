@@ -26,14 +26,15 @@ written yet says which issue brings it.
 5. [Generated pipelines](#generated-pipelines)
 6. [Arrays (E5)](#arrays-e5)
 7. [Retries, reuse and snapshots (E4)](#retries-reuse-and-snapshots-e4)
-8. [The API and streams (E6)](#the-api-and-streams-e6)
-9. [A team server losing a replica (E7)](#a-team-server-losing-a-replica-e7)
-10. [Watching (E2)](#watching-e2)
-11. [Faults (E1)](#faults-e1)
-12. [Result format](#result-format)
-13. [Verdicts and statistics](#verdicts-and-statistics)
-14. [Testing the harness](#testing-the-harness)
-15. [What it never does](#what-it-never-does)
+8. [The Lux hand-off (E3)](#the-lux-hand-off-e3)
+9. [The API and streams (E6)](#the-api-and-streams-e6)
+10. [A team server losing a replica (E7)](#a-team-server-losing-a-replica-e7)
+11. [Watching (E2)](#watching-e2)
+12. [Faults (E1)](#faults-e1)
+13. [Result format](#result-format)
+14. [Verdicts and statistics](#verdicts-and-statistics)
+15. [Testing the harness](#testing-the-harness)
+16. [What it never does](#what-it-never-does)
 
 ## What's here
 
@@ -228,6 +229,34 @@ $ catena-bench hashes results/E4/<linux run> results/E4/<mac run>
 
 Sending a snapshot to a remote cluster (`remote-snapshot`) needs the nightly lab's
 `lab-remote` profile and waits for it.
+
+## The Lux hand-off (E3)
+
+```console
+$ catena-bench gen lux --seed 3 --rows 10000 --out /lab/e3     # langs: auto
+$ catena-bench run E3 --prepare
+```
+
+`gen lux` writes the type matrix (`matrix.parquet`: integers of every width, floats with
+NaN and infinities, booleans, strings in every script, large strings, dictionaries,
+binary, dates, timestamps with and without a zone, decimals, lists, structs, nulls in
+every column) and two pipelines that pass it from leg to leg: Python with pyarrow, then
+polars, pandas, R and Julia where the machine has them (`--langs`), then a bash leg that
+copies a blob and checks its SHA-256, then Python again. `roundtrip-sdk.yml` uses
+Python's `lux` SDK; `roundtrip-plain.yml` uses each library on the `LUX_*` paths only.
+It also writes `array-parts.yml` (an array whose tasks each write a part of one output)
+and `contract-errors.yml` (a job that skips a declared output, one that writes an
+undeclared one).
+
+The `roundtrip` step compares every leg's table with the matrix, column by column (type,
+nulls, values, with NaN equal to NaN) and writes `compare-<pipeline>-<token>.json`; a
+difference that docs/lux.md names (`KNOWN` in handoff.py) is counted apart
+(`known_diffs`) from one it doesn't (`unexpected_diffs`). The `seal-cost` step writes
+one table (`mb` of it) four ways, each timed in a fresh Python after the table is
+built: `lux` (the SDK), `plain` (the library's own writer into `$LUX_OUT_*`, then the
+seal catena's driver runs), `direct` (the library's own writer, no Lux) and `same`
+(pyarrow writing what the SDK writes, no Lux). `plain` against `direct` is the cost of
+sealing; `lux` against `same` is the SDK's own cost, apart from its choice of zstd.
 
 ## The API and streams (E6)
 

@@ -36,7 +36,7 @@ PLANNED = {
     'canaries': 'E8 (0.11)', 'rolematrix': 'E8 (0.11)', 'mcp-probe': 'E8 (0.11)',
     'submit': 'E7 (C-156)',
 }
-PLANNED_GEN = {'lux': 'E3 (C-152)'}
+PLANNED_GEN: Dict[str, str] = {}
 
 
 def split_extra(extra: List[str]) -> Dict[str, str]:
@@ -83,8 +83,17 @@ def cmd_gen(args, extra: Dict[str, str]) -> int:
     if args.what in PLANNED_GEN:
         return planned(f'gen {args.what}', PLANNED_GEN[args.what])
     from .gen import gen_arrays, gen_dags
-    from . import reuse
-    if args.what == 'reuse':
+    from . import handoff, reuse
+    if args.what == 'lux':
+        if not args.out:
+            raise SystemExit('gen lux needs --out')
+        langs = handoff.available_langs() if args.langs == 'auto' else args.langs.split(',')
+        out = Path(args.out)
+        handoff.write_pipelines(out, args.rows, args.seed, langs)
+        handoff.write_parts(out, int(args.tasks or 20))
+        handoff.write_contract(out)
+        folders = [out]
+    elif args.what == 'reuse':
         if not args.shape or not args.out:
             raise SystemExit('gen reuse needs --shape and --out')
         folders = reuse.gen_pipelines(args.shape.split(','), args.seed, Path(args.out))
@@ -261,11 +270,16 @@ def parser() -> argparse.ArgumentParser:
     q.add_argument('--tier', default='change', choices=TIERS)
 
     q = sub.add_parser('gen', help='generate seeded pipelines')
-    q.add_argument('what', choices=['dag', 'array', 'reuse', 'repos', *PLANNED_GEN],
+    q.add_argument('what', choices=['dag', 'array', 'reuse', 'repos', 'lux', *PLANNED_GEN],
                    help='dag: E1/E2 pipelines; array: E5; reuse: E4 pipelines with '
-                        'outputs; repos: E4 repository shapes')
+                        'outputs; repos: E4 repository shapes; lux: E3 type matrix')
     q.add_argument('--repos', help="small, project-40m, stray-data, ignored (gen repos)")
-    q.add_argument('--tasks', help='array sizes (comma-separated), for gen array')
+    q.add_argument('--tasks', help='array sizes (comma-separated) for gen array; the '
+                                   "parts array's size for gen lux")
+    q.add_argument('--rows', type=int, default=10000, help='rows of the type matrix (gen lux)')
+    q.add_argument('--langs', default='auto', help='legs beside Python: polars, pandas, r, '
+                                                   'julia (gen lux; auto: what is installed)')
+    q.add_argument('--matrix', default='all', help='(gen lux: always all)')
     q.add_argument('--kinds', default='count', help='count, sweep (gen array)')
     q.add_argument('--fail', default='1%', help='share of tasks that fail (gen array)')
     q.add_argument('--sleep', default='1-30', help='seconds each task sleeps, lo-hi (gen array)')

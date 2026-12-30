@@ -135,3 +135,34 @@ def test_cli_seal_and_inspect(tmp_path, capsys):
     assert main(['inspect', str(tmp_path)]) == 0
     assert '"kind": "blob"' in capsys.readouterr().out
     assert main(['bogus']) == 2
+
+
+def test_pandas_round_trip_keeps_every_type(as_task):
+    # E3: pandas' default NumPy columns turn integers with nulls into floats and NaN
+    # into null. to="pandas" gives Arrow-backed columns, which keep both.
+    pd = pytest.importorskip('pandas')
+    as_task('make', outputs={'t': {}})
+    big = 2**62 + 1                                     # not exact as a float
+    table = pa.table({'i': pa.array([big, None, 3], pa.int64()),
+                      'f': pa.array([float('nan'), None, 1.5], pa.float64()),
+                      'u': pa.array([2**64 - 1, None, 0], pa.uint64())})
+    lux.put_table('t', table)
+    as_task('read', inputs={'t': 'make.t'}, outputs={'t2': {}})
+    df = lux.get_table('t', to='pandas')
+    assert isinstance(df, pd.DataFrame)
+    lux.put_table('t2', df)
+    as_task('check', inputs={'t2': 'read.t2'})
+    back = lux.get_table('t2', to='arrow')
+    assert back.schema == table.schema
+    assert back.column('i').to_pylist() == [big, None, 3]
+    f = back.column('f').to_pylist()
+    assert f[0] != f[0] and f[1] is None                 # NaN stays NaN, null stays null
+
+
+def test_put_table_writes_whole_row_groups(as_task):
+    # E3: every incoming batch used to become its own row group
+    as_task('rg', outputs={'t': {}})
+    batches = [pa.record_batch({'x': list(range(i * 1000, (i + 1) * 1000))}) for i in range(50)]
+    dest = lux.put_table('t', pa.Table.from_batches(batches))
+    files = sorted(dest.glob('*.parquet'))
+    assert len(files) == 1 and pq.ParquetFile(files[0]).metadata.num_row_groups == 1

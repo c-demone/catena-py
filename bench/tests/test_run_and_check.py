@@ -143,8 +143,8 @@ def test_ratio_verdicts_need_the_whole_interval(tmp_path):
 def test_cli_names_commands_that_come_later(capsys):
     assert cli.main(['cloud', 'up', 'aks']) == 2
     assert 'spend' in capsys.readouterr().err
-    assert cli.main(['gen', 'lux', '--seed', '3']) == 2
-    assert 'C-152' in capsys.readouterr().err
+    with pytest.raises(SystemExit, match='--out'):                 # gen lux is real now (E3)
+        cli.main(['gen', 'lux', '--seed', '3'])
 
 
 def test_cli_passes_unknown_options_to_the_step():
