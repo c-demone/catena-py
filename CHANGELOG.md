@@ -15,6 +15,7 @@
 - The tables added in 0.8 (`audit`, `leases`, `clusters`, `cluster_overrides`) kept times as `REAL`, a 4-byte float on Postgres, which rounds a time to about two minutes: audit entries lost their order and leases could look expired. They're `DOUBLE PRECISION` now (catena-enterprise widens existing columns)
 
 ### Changed
+- Licensing: `catena.identity`, the types plug-ins use for sign-in and credential vaults, is under Apache-2.0 (was AGPL-3.0-only), so a plug-in that only uses the published plug-in interfaces can carry any license. The package metadata lists the AGPL too, and the generated TypeScript types carry their Apache-2.0 header ([Licensing](https://c-demone.github.io/catena-py/license/))
 - CI runs the test suite on Postgres too, with catena-enterprise's store, so a store change can't break team servers ([Testing: on Postgres](https://c-demone.github.io/catena-py/development/testing/#on-postgres))
 
 ## 0.8.0 – 2026-12-19
