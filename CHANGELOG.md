@@ -11,6 +11,9 @@
 - Schema migrations: the run store's tables change by numbered migrations, recorded in `schema_migrations`, so an upgrade knows what it has to do and a team server's replicas can roll to a new version on a shared database. `catena migrate` applies them (`--status`, `--check`). By default a store applies pending ones when it's opened; `CATENA_MIGRATE=check` makes catena refuse to start on a schema that's behind instead, for replicas whose migrations run as a separate step. Databases made by 0.8 and earlier are upgraded in place ([HTTP API: upgrading the run store](https://c-demone.github.io/catena-py/serve/#upgrading-the-run-store))
 - Every table that holds a team's data (`runs`, `jobs`, `events`, `sessions`, `clusters`, `audit`, `cluster_overrides`) has an `org_id`, `default` on a self-hosted server, so a hosted catena with several organisations can extend it later
 
+### Removed
+- `catena.lockbox` (a secrets store prototype from 2022) and `catena.lib.client`: neither was used, `lockbox` imported a package that doesn't exist, and importing `catena.lib.client` made a `logs/` folder in the current directory. Slurm tokens have been kept in the OS keychain since 0.3, and on team servers in the credential vault ([Clusters](https://c-demone.github.io/catena-py/clusters/))
+
 ### Fixed
 - `lux.put_table` wrote every incoming batch as its own Parquet row group (80 for a 200 MB table), so it took 2.2 times as long as pyarrow's own writer and wrote files 25% bigger. It now writes whole row groups of up to a million rows: as fast as pyarrow writing the same zstd files, and smaller (test plan E3)
 - With several `catena serve` replicas, the webhook watcher's lease lasted three watch intervals and was renewed only when the runs were looked at: with the default `--watch 60`, a replica killed while holding it left webhooks waiting for up to four minutes. The lease now lasts 30 s and is renewed every 10 s whatever the interval, and a replica that takes it over looks at the runs at once (test plan E7)
@@ -30,6 +33,7 @@
 - A snapshot over the size limit names only the files that matter (a twentieth of the limit or more) and gives small sizes in KB, instead of listing small files as "0.0 MB"
 - When a job can't seal a Lux output, the message says the usual cause: Lux Local seals with the `lux` command or `python3 -m lux`, so a job whose PATH puts a Python without catena first fails there
 - Watching a run (`catena run --wait`, `catena status --watch`, `catena serve`'s watcher) asks slurmctld for all of the run's unfinished jobs in one request per poll, instead of one per job. On the dev cluster a 50-job run polled every 10 seconds went from 396 controller requests a minute to 12; a 1,000-job run would have asked about 200 times a second (test plan E2). Jobs slurmctld has already forgotten are still looked up one at a time, from accounting
+- Licensing: `catena.identity`, the types plug-ins use for sign-in and credential vaults, is under Apache-2.0 (was AGPL-3.0-only), so a plug-in that only uses the published plug-in interfaces can carry any license. The package metadata lists the AGPL too, and the generated TypeScript types carry their Apache-2.0 header ([Licensing](https://c-demone.github.io/catena-py/license/))
 - CI runs the test suite on Postgres too, with catena-enterprise's store, so a store change can't break team servers ([Testing: on Postgres](https://c-demone.github.io/catena-py/development/testing/#on-postgres))
 
 ## 0.8.0 – 2026-12-19

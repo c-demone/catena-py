@@ -1,5 +1,7 @@
 # SPDX-FileCopyrightText: 2022-2026 Chris Demone
 # SPDX-License-Identifier: AGPL-3.0-only
+import keyword
+
 from pydeps.target import Target
 from pydeps.dummymodule import (is_module,
                                 is_pysource,
@@ -76,17 +78,13 @@ class DummyModule(object):
            (and not a keyword, and support unicode identifiers in
            Python3, ..)
         """
-        if name in self._legal_mnames:
-            return self._legal_mnames[name]
-
-        for part in name.split('.'):
-            try:
-                exec("%s = 42" % part, {}, {})
-            except:  # pragma: nocover
-                self._legal_mnames[name] = False
-                return False
-        self._legal_mnames[name] = True
-        return True
+        if name not in self._legal_mnames:
+            # each part is an identifier and not a keyword: what assigning to it
+            # would accept, without running code made from the name
+            self._legal_mnames[name] = all(
+                part.isidentifier() and not keyword.iskeyword(part)
+                for part in name.split('.'))
+        return self._legal_mnames[name]
 
     def print_header(self, fp):  # pragma: nocover
         # we're not executing the file in fp, so really not necessary to

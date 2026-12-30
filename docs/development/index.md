@@ -94,9 +94,8 @@ These are **experimental**, are not imported by the core, and are not covered by
 
 | Module | Status |
 | --- | --- |
-| `lockbox/` | secrets store prototype; depends on packages not in `pyproject.toml` |
 | `lib/monitor.py` | aiomonitor/daemon job monitor prototype |
-| `lib/functions.py`, `lib/client.py` | helpers for remote submission |
+| `lib/functions.py` | helpers for remote submission |
 | `jobs/callback.py` | function-as-job prototype |
 
 Don't import them from core code without bringing them up to the same standard (dependencies declared, tests written).
