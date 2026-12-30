@@ -1,0 +1,225 @@
+# catena-bench
+
+The catena test plan (`papers/testplan`) as code. The booklet's lab procedures call
+`catena-bench …`; this is that program. It generates seeded pipelines, runs catena and
+the tools it is compared with in turn on the same cluster, records every measurement
+and the scheduler's counters, and judges the plan's pass rules.
+
+```console
+$ pip install -e bench                       # add [parquet] for `collect`
+$ RUN=$(catena-bench env --exp E2 --tier change)
+$ catena-bench run E2 --out $RUN --prepare   # generate the pipelines, then every step
+$ catena-bench check E2 $RUN                 # summary.md: every rule and its verdict
+```
+
+It starts with E2's submit steps. Each experiment's own Linear issue (C-150 to C-159)
+adds its experiment file and the commands it needs; a command the booklet names that
+isn't written yet says which issue brings it.
+
+## Contents
+
+1. [What's here](#whats-here)
+2. [Where it runs](#where-it-runs)
+3. [How a run works](#how-a-run-works)
+4. [Experiment files](#experiment-files)
+5. [Generated pipelines](#generated-pipelines)
+6. [Result format](#result-format)
+7. [Verdicts and statistics](#verdicts-and-statistics)
+8. [Testing the harness](#testing-the-harness)
+9. [What it never does](#what-it-never-does)
+
+## What's here
+
+| Path | What it is |
+| --- | --- |
+| `catena_bench/cli.py` | The commands. Start here. |
+| `catena_bench/runner.py` | How a step runs: settings, warm-ups, interleaving, measuring, cleaning up. |
+| `catena_bench/gen.py` | Seeded DAGs, written for catena, `sbatch`, Snakemake and Nextflow. |
+| `catena_bench/slurm.py` | What the harness asks Slurm directly (`sacct`, `squeue`, `sdiag`, `scontrol`). |
+| `catena_bench/env.py` | Results folders and `manifest.json`. |
+| `catena_bench/check.py`, `stats.py` | Pass rules, medians, p95 and bootstrap intervals. |
+| `catena_bench/collect.py` | `samples.jsonl` to `samples.parquet`. |
+| `experiments/` | `lab.toml` (each tier's cluster and paths), `tools.toml` (each tool's commands), `eNN.toml` (one per experiment). |
+| `tests/` | The harness's own tests, with a fake Slurm. |
+
+It is written in Python with no dependency beyond the standard library (and `tomli` on
+Python 3.10), because it runs on cluster login nodes and in the dev container, next to
+catena. The design follows the LUX bench (lux-data-fabric `bench/`): data-driven
+experiment files, A, B ordering, one JSON line per measurement, the same verdicts. The
+LUX bench's runner is Rust because LUX is; catena is Python, so this one is too.
+
+## Where it runs
+
+On a machine where `sbatch` works and catena is installed, as an ordinary user. The tier
+says which lab (booklet section 3):
+
+| Tier | Cluster | How |
+| --- | --- | --- |
+| `change` | the one-container cluster in `dev/slurm` | `docker compose exec -u catena slurm catena-bench …`, after `pip install -e /data/bench` in the container (CI does this) |
+| `nightly` | the home lab: four nodes, and 64 simulated ones | on the controller, with `lab` and `sim` set up as in the booklet's Appendix A |
+| `cloud` | the CycleCloud run of Appendix A | paid: see [What it never does](#what-it-never-does) |
+
+`lab.toml` holds each tier's catena cluster profile, partition and paths. The `work`
+and `data` paths must be on a file system the compute nodes see. Override any value for
+one run with `--set name=value`.
+
+## How a run works
+
+`catena-bench run E2 --out $RUN` runs every step of E2 that belongs to the run's tier:
+
+1. **Requirements.** A step or tool can need a command (`cmd:snakemake`), a variable
+   (`env:NAME`) or a path. What's missing is written down as a skip with the reason, so
+   `check` says "no data: snakemake is not on PATH" instead of leaving a gap.
+2. **Settings.** Every combination of the step's `matrix` (for E2, each DAG shape). A
+   matrix key given on the command line runs only that value: `--shape chain:50`.
+3. **Repetitions.** `warmup` throw-away runs, then `reps` measured ones. Each repetition
+   runs every tool once, in the listed order: A, B, A, B, so a busy controller hits all
+   tools alike.
+4. **One run.** The harness waits until this user's queue is empty, sleeps to the next
+   whole second (sacct's times are to the second), copies the shape's folder with a new
+   job-name token, and starts the tool in its own process group.
+5. **Measuring.** `measure = "accepted"` counts this user's jobs submitted since the run
+   began, in `sacct` and `squeue`, until the pipeline's job count is reached. A tool that
+   exits once it has submitted (the `sbatch` loop, `catena run`) is timed to its exit; one
+   that keeps running (Snakemake, Nextflow) to the moment its last job is in. Then the tool
+   is stopped and the jobs of that run are cancelled. `measure = "wall"` times the command itself.
+6. **Writing.** One line per measurement goes to `samples.jsonl` at once, and the
+   tool's output to `logs/<step>/<tool>-<setting>-<rep>.log`. A failed run (a tool that
+   exits early, a timeout) is recorded with its reason and doesn't stop the step.
+
+`--dry-run` prints every command and runs nothing; `--step`, `--tools` and `--reps`
+narrow a run; unknown `--name value` options become template values, so the booklet's
+commands work as written.
+
+## Experiment files
+
+```toml
+id = "E2"
+title = "What catena adds, and what the scheduler pays"
+tiers = ["change", "nightly", "cloud"]
+seed = 2
+
+[[data]]                       # what --prepare generates, once
+name = "dags"
+gen = "dag"
+out = "{data}/e2"
+args = { shape = { change = "chain:10,wide:50", nightly = "chain:50,wide:1000" } }
+
+[[steps]]
+id = "submit"
+tools = ["sbatch", "catena", "snakemake", "nextflow"]
+measure = "accepted"
+matrix = { shape = { change = ["chain:10", "wide:50"], nightly = ["chain:50", "wide:1000"] } }
+vars = { dag = "{data}/e2/{shape_dir}" }
+reps = { change = 3, nightly = 5 }
+
+[[rules]]
+id = "E2.1"
+status = "proposed"
+text = "Submission within 25% of the sbatch loop at every shape"
+kind = "ratio"
+step = "submit"
+metric = "accepted_s"
+subject = "catena"
+against = "sbatch"
+bar = 1.25
+better = "lower"
+```
+
+Any value can differ by tier (`{ change = 3, nightly = 5 }`). Strings are templates:
+`{name}` comes from the run (`work`, `token`, `rep`, `jobs`), the matrix, the step's
+`vars`, `lab.toml` and `--set`. Other step fields: `warmup` (default 1), `tiers` (only
+in these), `requires`, `before` and `after` (shell commands, once per step), `sdiag`
+(record the scheduler's RPC counts before and after each run), `timeout` (seconds per
+run). In `tools.toml`, `planned = "…"` marks a tool or feature that isn't built: its
+rules show "waiting".
+
+## Generated pipelines
+
+```console
+$ catena-bench gen dag --seed 2 --shape chain:50,fan:1x200,layers:10x20,wide:1000 \
+    --job true --out /lab/e2
+```
+
+writes one folder per shape with `dag.json`, `job.sh`, `catena.yml`, `submit.sh` (the
+bare `sbatch` loop with `--dependency=afterok`), `Snakefile`, `main.nf` and
+`nextflow.config`. All four ask for the same resources (1 CPU, 64 MB, 5 minutes). The
+shapes: `chain:N`; `fan:AxB` (A roots, each followed by B children); `layers:LxW` (each
+job after one or two seeded jobs of the layer above; E1's 100-job DAG is `layers:10x10`);
+`wide:N` (independent jobs). The same seed gives the same files on any machine.
+
+Snakemake hands a job to Slurm only when its parents have finished, so on a DAG its
+time to the last job accepted includes the jobs' run times and its status polling;
+`--immediate-submit` would avoid that, but the Slurm plugin doesn't carry the
+dependencies with it. Nextflow's submit-rate throttle is lifted in `nextflow.config`.
+Both are noted in `tools.toml` beside their command lines, because they change the
+comparison.
+
+## Result format
+
+```text
+results/E2/2027-02-03_8c1d2e4_nightly/
+  manifest.json      the cluster, its settings, each tool's version, the machine, the seed
+  samples.jsonl      one line per measurement (and per skip or failed run)
+  samples.parquet    the same measurements as a table (catena-bench collect)
+  sdiag.jsonl        the scheduler's counters, every minute
+  summary.md         every rule's verdict, medians and p95, skips, failed runs
+  summary.json       the same for the results paper and CI
+  notes.md           what was observed that isn't a number (yours to write)
+  logs/<step>/       each run's output
+```
+
+A sample line:
+
+```json
+{"exp": "E2", "tier": "change", "step": "submit", "tool": "catena",
+ "setting": {"shape": "chain:10"}, "rep": 0, "warmup": false,
+ "metric": "accepted_s", "value": 0.79, "unit": "s", "token": "cb1f2e3d4c",
+ "t": "2026-12-30T05:40:11.204118Z"}
+```
+
+Metrics of a submit step: `accepted_s` (to the last job accepted), `per_job_ms`,
+`jobs_seen`, `duplicates` (job names seen twice), `missing`, `cpu_s` (the tool's own CPU),
+`rpc_total` and `rpc_user` (scheduler requests during the run, with `sdiag = true`),
+`exit_code`.
+
+Results go to `bench/results/` (ignored by git), or `$CATENA_BENCH_RESULTS`.
+
+## Verdicts and statistics
+
+The rules of booklet section 2: medians and p95, never the best run; catena judged by the
+ratio of its median to the baseline's, with a 95% bootstrap interval (10,000 resamples,
+fixed seed); a pass needs the whole interval to clear the bar. Verdicts:
+
+- **pass** and **fail**: the whole interval is on one side of the bar.
+- **inconclusive**: the interval straddles it; more repetitions are needed.
+- **waiting**: the catena feature isn't built yet.
+- **no-data**: the step doesn't run in this tier, or a tool was missing (the reason is
+  given).
+
+A rule with several settings takes the weakest one's verdict. `check` exits 1 when a
+rule fails, so a CI job can gate on it; the change tier in CI only reports, because a
+shared runner is too noisy for an absolute bar.
+
+## Testing the harness
+
+```console
+$ pip install -e "bench[test,parquet]"
+$ pytest bench/tests
+```
+
+The tests need no Slurm: a fake tool "submits" by appending to a ledger the fake Slurm
+reads. With catena and Snakemake installed they also check that the generated
+`catena.yml` and `Snakefile` are ones those tools accept.
+
+## What it never does
+
+- **Spend money.** No command creates cloud resources. `catena-bench cloud` (the
+  booklet's CycleCloud and AKS runs) is not written: the paid 0.9 runs, about CA$3, wait
+  for the maintainer's agreement, and the cost guards come with them.
+- **Cancel jobs it didn't see its tools submit.** After each run it cancels that run's
+  jobs and nothing else. If the user it runs as still has jobs queued two minutes before a
+  run, the run is refused rather than measured on a busy queue: use a user with nothing
+  else queued, as the plan's "empty queue" rule asks.
+- **Ask catena what happened.** catena is what's being tested, so every count comes from
+  Slurm's own commands.

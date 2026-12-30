@@ -1,0 +1,215 @@
+# SPDX-FileCopyrightText: 2022-2026 Chris Demone
+# SPDX-License-Identifier: AGPL-3.0-only
+"""catena-bench: the catena test plan as code.
+
+    catena-bench env --exp E2 --tier nightly        open a results folder, print its path
+    catena-bench gen dag --seed 2 --shape chain:50,wide:1000 --out /lab/e2
+    catena-bench run E2 --out $RUN [--step submit] [--tools sbatch,catena] [--reps 5]
+                        [--prepare] [--dry-run] [--set name=value] [--name value]
+    catena-bench check E2 $RUN                      judge the pass rules -> summary.md
+    catena-bench collect $RUN                       samples.jsonl -> samples.parquet
+    catena-bench list                               experiments, steps and tools
+
+The lab procedures in the test plan booklet (papers/testplan, sections/procedures) use
+these commands as written. Commands the procedures name that arrive with a later
+experiment say so, with the Linear issue that brings them, instead of failing oddly.
+"""
+from __future__ import annotations
+
+import argparse
+import sys
+from pathlib import Path
+from typing import Dict, List, Optional
+
+from . import __version__
+from .spec import EXPERIMENTS, SpecError, TIERS, load_experiment, load_lab, load_tools
+
+# Commands in the booklet's procedures that come with the experiment that needs them.
+PLANNED = {
+    'cloud': 'the paid 0.9 runs (CycleCloud and AKS). They create Azure resources, so they '
+             'arrive only once the maintainer has agreed to the spend',
+    'load': 'E2 (C-151)', 'seed-store': 'E6 (C-155)', 'slowest': 'E6 (C-155)',
+    'probe': 'E5 (C-154)', 'lease': 'E7 (C-156)', 'load-history': 'E10 (C-159)',
+    'canaries': 'E8 (0.11)', 'rolematrix': 'E8 (0.11)', 'mcp-probe': 'E8 (0.11)',
+    'submit': 'E7 (C-156)',
+}
+PLANNED_GEN = {'array': 'E5 (C-154)', 'lux': 'E3 (C-152)'}
+
+
+def split_extra(extra: List[str]) -> Dict[str, str]:
+    """Unknown `--name value` pairs become template values, as `--set name=value` would:
+    the booklet writes `--shape wide:1000 --minutes 10`, and those reach the step."""
+    sets, i = {}, 0
+    while i < len(extra):
+        arg = extra[i]
+        if not arg.startswith('--'):
+            raise SystemExit(f'unexpected argument {arg!r}')
+        name = arg[2:].replace('-', '_')
+        if '=' in name:
+            name, value = name.split('=', 1)
+            i += 1
+        elif i + 1 < len(extra) and not extra[i + 1].startswith('--'):
+            value = extra[i + 1]
+            i += 2
+        else:
+            value = 'true'
+            i += 1
+        sets[name] = value
+    return sets
+
+
+def parse_sets(pairs: List[str]) -> Dict[str, str]:
+    out = {}
+    for p in pairs or []:
+        k, sep, v = p.partition('=')
+        if not sep:
+            raise SystemExit(f'--set needs name=value, not {p!r}')
+        out[k.strip()] = v
+    return out
+
+
+def cmd_env(args) -> int:
+    from .env import open_run
+    lab = load_lab(args.tier, args.experiments)
+    exp = load_experiment(args.exp, args.tier, args.experiments)
+    print(open_run(exp, args.tier, lab))
+    return 0
+
+
+def cmd_gen(args, extra: Dict[str, str]) -> int:
+    if args.what in PLANNED_GEN:
+        return planned(f'gen {args.what}', PLANNED_GEN[args.what])
+    from .gen import gen_dags
+    if not args.shape or not args.out:
+        raise SystemExit('gen dag needs --shape and --out')
+    folders = gen_dags(args.shape.split(','), args.seed, Path(args.out), job=args.job,
+                       formats=args.formats.split(','))
+    for f in folders:
+        print(f)
+    return 0
+
+
+def cmd_run(args, extra: Dict[str, str]) -> int:
+    from .env import open_run, read_manifest
+    from .runner import Runner
+    sets = {**extra, **parse_sets(args.set)}
+    if args.out:
+        out = Path(args.out)
+        tier = read_manifest(out).get('tier', args.tier or 'change')
+    else:
+        tier = args.tier or 'change'
+    lab = load_lab(tier, args.experiments)
+    exp = load_experiment(args.exp, tier, args.experiments)
+    if not args.out:
+        out = open_run(exp, tier, lab)
+        print(f'results: {out}', file=sys.stderr)
+    runner = Runner(exp, lab, load_tools(args.experiments), out, sets=sets,
+                    dry_run=args.dry_run, keep=args.keep,
+                    echo=lambda s: print(s, file=sys.stderr))
+    if args.prepare:
+        runner.prepare()
+    steps = args.step.split(',') if args.step else None
+    tools = args.tools.split(',') if args.tools else None
+    return runner.run(steps, tools, args.reps)
+
+
+def cmd_check(args, extra: Dict[str, str]) -> int:
+    from .check import write
+    from .env import read_manifest
+    tier = read_manifest(Path(args.run)).get('tier', 'change')
+    exp = load_experiment(args.exp, tier, args.experiments)
+    verdicts, md = write(exp, Path(args.run))
+    print(md)
+    return 1 if any(v.verdict == 'fail' for v in verdicts) else 0
+
+
+def cmd_collect(args, extra: Dict[str, str]) -> int:
+    from .collect import collect
+    print(collect(Path(args.run)))
+    return 0
+
+
+def cmd_list(args, extra: Dict[str, str]) -> int:
+    tools = load_tools(args.experiments)
+    for path in sorted(Path(args.experiments).glob('e[0-9]*.toml')):
+        exp = load_experiment(path.stem, 'change', args.experiments)
+        print(f'{exp.id:<4} {exp.title}')
+        for s in exp.steps:
+            print(f"     {s.id:<16} {', '.join(s.tools)}"
+                  f"{'  [' + ', '.join(s.tiers) + ']' if s.tiers else ''}")
+    print('\ntools: ' + ', '.join(sorted(tools)))
+    return 0
+
+
+def planned(name: str, when: str) -> int:
+    print(f'catena-bench {name} is not written yet: it comes with {when}.', file=sys.stderr)
+    return 2
+
+
+def parser() -> argparse.ArgumentParser:
+    p = argparse.ArgumentParser(prog='catena-bench', description=__doc__.split('\n')[0])
+    p.add_argument('--version', action='version', version=f'catena-bench {__version__}')
+    p.add_argument('--experiments', type=Path, default=EXPERIMENTS,
+                   help='folder with lab.toml, tools.toml and eNN.toml')
+    sub = p.add_subparsers(dest='command', required=True)
+
+    q = sub.add_parser('env', help='open a results folder and record the cluster')
+    q.add_argument('--exp', required=True)
+    q.add_argument('--tier', default='change', choices=TIERS)
+
+    q = sub.add_parser('gen', help='generate seeded pipelines')
+    q.add_argument('what', choices=['dag', *PLANNED_GEN])
+    q.add_argument('--seed', type=int, default=0)
+    q.add_argument('--shape', help='chain:N, fan:AxB, layers:LxW, wide:N (comma-separated)')
+    q.add_argument('--job', default='true', help='what every job runs')
+    q.add_argument('--formats', default='catena,sbatch,snakemake,nextflow')
+    q.add_argument('--out')
+
+    q = sub.add_parser('run', help="run an experiment's steps")
+    q.add_argument('exp')
+    q.add_argument('--out', help='results folder from `env` (default: open a new one)')
+    q.add_argument('--tier', choices=TIERS, help='when --out is not given (default change)')
+    q.add_argument('--step', help='only these steps (comma-separated)')
+    q.add_argument('--tools', help='only these tools (comma-separated)')
+    q.add_argument('--reps', type=int, help="measured repetitions (default: the step's)")
+    q.add_argument('--set', action='append', metavar='NAME=VALUE', default=[])
+    q.add_argument('--prepare', action='store_true', help="generate the experiment's data first")
+    q.add_argument('--dry-run', action='store_true', help='print every command, run nothing')
+    q.add_argument('--keep', action='store_true', help="keep each run's work folder")
+    q.add_argument('--order', default='ABAB', help='interleaving (only ABAB is supported)')
+
+    q = sub.add_parser('check', help='judge a run against the pass rules')
+    q.add_argument('exp')
+    q.add_argument('run')
+
+    q = sub.add_parser('collect', help='samples.jsonl -> samples.parquet')
+    q.add_argument('run')
+
+    sub.add_parser('list', help='experiments, steps and tools')
+    for name in PLANNED:
+        sub.add_parser(name, help=f'(comes with {PLANNED[name]})', add_help=False)
+    return p
+
+
+def main(argv: Optional[List[str]] = None) -> int:
+    argv = list(sys.argv[1:] if argv is None else argv)
+    if argv and argv[0] in PLANNED:
+        return planned(argv[0], PLANNED[argv[0]])
+    args, rest = parser().parse_known_args(argv)
+    extra = split_extra(rest) if args.command in ('run', 'gen') else {}
+    if rest and args.command not in ('run', 'gen'):
+        parser().error(f"unrecognized arguments: {' '.join(rest)}")
+    if args.command == 'run' and args.order != 'ABAB':
+        raise SystemExit('only --order ABAB is supported: every repetition runs each tool once')
+    try:
+        if args.command == 'env':
+            return cmd_env(args)
+        return {'gen': cmd_gen, 'run': cmd_run, 'check': cmd_check, 'collect': cmd_collect,
+                'list': cmd_list}[args.command](args, extra)
+    except SpecError as e:
+        print(f'catena-bench: {e}', file=sys.stderr)
+        return 2
+
+
+if __name__ == '__main__':
+    sys.exit(main())

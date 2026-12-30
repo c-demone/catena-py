@@ -10,3 +10,6 @@ logs/
 .env
 clients/typescript/node_modules/
 clients/typescript/dist/
+
+# catena-bench results (bench/README.md: where results go)
+bench/results/

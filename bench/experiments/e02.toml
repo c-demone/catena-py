@@ -1,0 +1,66 @@
+# SPDX-License-Identifier: AGPL-3.0-only
+# E2 · What catena adds, and what the scheduler pays (booklet section 5, C-151)
+#
+# This file holds E2's submit steps. The watch step (requests a minute while a 1,000-job
+# run is watched) and the background-load setting come with C-151.
+
+id = "E2"
+title = "What catena adds, and what the scheduler pays"
+release = "0.9"
+tiers = ["change", "nightly", "cloud"]
+seed = 2
+question = "How long does catena take to submit a DAG compared with a bare sbatch loop, Snakemake and Nextflow?"
+hypothesis = "Submitting is within 25% of the sbatch loop at every shape up to 1,000 jobs, because both make one request per job."
+decides = ["How catena asks Slurm about a run", "The overhead budgets CI enforces from 0.9 on"]
+
+# The four shapes of the plan, smaller on the 2-CPU dev container.
+[[data]]
+name = "dags"
+gen = "dag"
+out = "{data}/e2"
+args = { shape = { change = "chain:10,fan:1x20,layers:3x5,wide:50", nightly = "chain:50,fan:1x200,layers:10x20,wide:1000", cloud = "fan:1x200" }, job = "true" }
+
+# ── The floor ────────────────────────────────────────────────────────────────────
+
+[[steps]]
+id = "floor"
+title = "How fast this controller accepts jobs from a bare sbatch loop"
+tools = ["sbatch-loop"]
+measure = "accepted"
+vars = { count = { change = 50, nightly = 1000, cloud = 200 }, jobs = "{count}" }
+reps = { change = 3, nightly = 5, cloud = 3 }
+sdiag = true
+
+# ── Submitting ───────────────────────────────────────────────────────────────────
+
+[[steps]]
+id = "submit"
+title = "Submit every shape with every tool, interleaved, with an empty queue"
+tools = ["sbatch", "catena", "snakemake", "nextflow"]
+measure = "accepted"
+matrix = { shape = { change = ["chain:10", "fan:1x20", "layers:3x5", "wide:50"], nightly = ["chain:50", "fan:1x200", "layers:10x20", "wide:1000"], cloud = ["fan:1x200"] } }
+vars = { dag = "{data}/e2/{shape_dir}" }
+reps = { change = 3, nightly = 5, cloud = 3 }
+sdiag = true
+timeout = 900
+
+[[rules]]
+id = "E2.1"
+status = "proposed"
+text = "Submission within 25% of the sbatch loop at every shape"
+kind = "ratio"
+step = "submit"
+metric = "accepted_s"
+subject = "catena"
+against = "sbatch"
+bar = 1.25
+better = "lower"
+
+[[rules]]
+id = "E2.2"
+status = "proposed"
+text = "No job submitted twice while submitting"
+kind = "zero"
+step = "submit"
+metric = "duplicates"
+subject = "catena"
