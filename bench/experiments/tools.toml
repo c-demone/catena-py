@@ -67,6 +67,10 @@ cancel = "catena cancel {run_id}"
 # runs nobody watches; only the lease holder works). --no-plugins: no sign-in provider
 # in the change tier, one shared token instead
 replica = "catena serve --host 127.0.0.1 --port {port} --token {api_token} --watch {watch} --no-plugins"
+# E3: the round trip ({pipeline}: sdk or plain), an array's parts, the contract's errors
+roundtrip = "catena run {work}/roundtrip-{pipeline}.yml --cluster {cluster} --partition {partition} --run-id {token} --wait --poll 2"
+parts = "catena run {work}/array-parts.yml --cluster {cluster} --partition {partition} --run-id {token} --wait --poll 2"
+contract = "catena run {work}/contract-errors.yml --cluster {cluster} --partition {partition} --run-id {token} --wait --poll 2"
 
 # Snakemake 8+ with its Slurm executor plugin. Snakemake hands a job to Slurm only once
 # its parents have finished, so on a DAG its "accepted" time includes the jobs' own run
@@ -94,6 +98,24 @@ version = "nextflow -version 2>&1 | grep -m1 version"
 requires = ["cmd:nextflow"]
 submit = "nextflow -q run {work}/main.nf -c {work}/nextflow.config -process.queue={partition} -w {work}/nf-work"
 watch = "nextflow -q run {work}/main.nf -c {work}/nextflow.config -process.queue={partition} -w {work}/nf-work"
+
+# E3's ways to write one table ({lib}: pyarrow, polars or pandas; {mb} megabytes),
+# each timed in a fresh Python after the table is built (handoff.write_once)
+[lux]
+requires = ["python:{lib}", "python:lux"]
+seal = "{python} -m catena_bench.handoff write lux {lib} {mb} {work}/out"
+
+[plain]
+requires = ["python:{lib}", "python:lux"]
+seal = "{python} -m catena_bench.handoff write plain {lib} {mb} {work}/out"
+
+[direct]
+requires = ["python:{lib}"]
+seal = "{python} -m catena_bench.handoff write direct {lib} {mb} {work}/out"
+
+[same]
+requires = ["python:{lib}"]
+seal = "{python} -m catena_bench.handoff write same {lib} {mb} {work}/out"
 
 # E4's floor for snapshots: git's own archive of the same files, compressed the same way
 # (the generated repositories are committed with a fixed author and date)

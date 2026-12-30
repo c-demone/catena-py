@@ -53,7 +53,7 @@ from typing import Any, Dict, Iterable, List, Optional
 
 import random
 
-from . import api, faults, gen, ha, probes, reuse, slurm
+from . import api, faults, gen, ha, handoff, probes, reuse, slurm
 from .env import MANIFEST, read_manifest
 from .spec import Experiment, SpecError, Step, by_tier, expand
 
@@ -79,6 +79,10 @@ UNITS = {'wall_s': 's', 'cpu_s': 's', 'accepted_s': 's', 'per_job_ms': 'ms',
          'takeover_s': 's', 'takeovers_pending': '', 'not_submitted': 'runs',
          'audit_missing': 'runs', 'missing_events': 'events', 'repeated_events': 'events',
          'reconnects': '', 'replica_stops': '', 'streams_ended': 'streams',
+         'unexpected_diffs': 'columns', 'known_diffs': 'columns', 'legs_missing': 'legs',
+         'legs': 'legs', 'columns': 'columns', 'run_s': 's', 'write_s': 's', 'seal_s': 's', 'write_mb': 'MB',
+         'sealed': '', 'parts_missing': 'parts', 'parts_doubled': 'parts',
+         'contract_broken': '', 'undeclared_kept': '',
          **{f'{k}_{p}_ms': 'ms' for k in ('list', 'detail', 'timeline', 'events')
             for p in ('p50', 'p95')}}
 
@@ -98,8 +102,12 @@ def check_requires(requires: Iterable[str], values: Dict[str, Any]) -> Optional[
             return f'${what} is not set'
         if kind == 'path' and not Path(what).exists():
             return f'{what} does not exist'
-        if kind not in ('cmd', 'env', 'path'):
-            raise SpecError(f'unknown requirement {req!r}: use cmd:, env: or path:')
+        if kind == 'python':
+            from importlib.util import find_spec
+            if find_spec(what) is None:
+                return f"Python can't import {what}"
+        if kind not in ('cmd', 'env', 'path', 'python'):
+            raise SpecError(f'unknown requirement {req!r}: use cmd:, env:, path: or python:')
     return None
 
 
@@ -501,11 +509,18 @@ class Runner:
                 continue
             args = {k: expand(v, values) if isinstance(v, str) else v
                     for k, v in (d.get('args') or {}).items()}
-            if d.get('gen') not in ('dag', 'array', 'reuse', 'repos'):
+            if d.get('gen') not in ('dag', 'array', 'reuse', 'repos', 'lux'):
                 raise SpecError(f"{self.exp.id} data {d['name']!r}: unknown gen {d.get('gen')!r}")
             formats = str(args.get('formats', ','.join(gen.FORMATS))).split(',')
             seed = int(args.get('seed', self.exp.seed))
-            if d.get('gen') == 'reuse':
+            if d.get('gen') == 'lux':
+                langs = str(args.get('langs', 'auto'))
+                handoff.write_pipelines(out, int(args.get('rows', 10000)), seed,
+                                        handoff.available_langs() if langs == 'auto'
+                                        else langs.split(','))
+                handoff.write_parts(out, int(args.get('tasks', 20)))
+                handoff.write_contract(out)
+            elif d.get('gen') == 'reuse':
                 reuse.gen_pipelines(str(args['shape']).split(','), seed, out)
             elif d.get('gen') == 'repos':
                 reuse.gen_repos(out, seed, str(args.get('shapes', ','.join(reuse.REPO_SHAPES)))
@@ -641,6 +656,8 @@ class Runner:
             return self.one_streams(step, tool, setting, values, rep, warm, token, work)
         if step.measure == 'ha':
             return self.one_ha(step, tool, setting, values, rep, warm, token, work)
+        if step.measure in ('roundtrip', 'seal', 'parts', 'contract'):
+            return self.one_lux(step, tool, setting, values, rep, warm, token, work, src)
         cmd = self.command(tool, step, values)
         label = f"  {tool:<10} {_fmt(setting):<22} {'warm-up' if warm else f'rep {rep + 1}'}"
         if self.dry_run:
@@ -940,6 +957,56 @@ class Runner:
             receiver.close()
             slurm.cancel([j['id'] for j in slurm.jobs_since(start)
                           if j['state'] in ('PENDING', 'RUNNING')])
+        self.writer.sample(step.id, tool, setting, rep, warm, m, token)
+        if note:
+            self.writer.write({'step': step.id, 'tool': tool, 'setting': setting, 'rep': rep,
+                               'warmup': warm, 'note': note, 'token': token})
+        self.echo(f"{label}: {shown}{'  (' + note + ')' if note else ''}")
+        if not self.keep:
+            shutil.rmtree(work, ignore_errors=True)
+
+
+    def one_lux(self, step: Step, tool: str, setting: Dict[str, Any], values: Dict[str, Any],
+                rep: int, warm: bool, token: str, work: Path, src: Any) -> None:
+        """E3's steps (handoff.py): a round trip, a timed write, an array, the contract."""
+        spec = self.tools[tool]
+        label = f"  {tool:<10} {_fmt(setting):<26} {'warm-up' if warm else f'rep {rep + 1}'}"
+        values = {**values, 'work': str(work)}
+        if self.dry_run:
+            self.echo(f"{label}: {expand(spec[step.action], values, strict=False)}")
+            return
+        if src:
+            gen.stamp(Path(str(src)), work, token)
+        work.mkdir(parents=True, exist_ok=True)
+        log = self.out / 'logs' / step.id / f'{tool}-{_slug(setting)}-{rep + 1 if not warm else "w"}.log'
+        env = {**self.env(values), 'LUX_ROOT': str(work / 'lux')}
+        start = time.time()
+        try:
+            if step.measure == 'roundtrip':
+                m = handoff.run_roundtrip(spec, values, lambda c, v: expand(c, v), log, env,
+                                          step.timeout)
+                shown = (f"{m.get('unexpected_diffs')} unexpected and {m.get('known_diffs')} "
+                         f"documented differences over {m.get('legs')} legs")
+            elif step.measure == 'seal':
+                m = handoff.seal_once(spec, values, lambda c, v: expand(c, v), log, env)
+                shown = f"{m.get('write_s', '—')} s, {m.get('write_mb', '—')} MB"
+            elif step.measure == 'parts':
+                code = handoff.run_and_wait(expand(spec[step.action], values), work, env, log,
+                                            step.timeout)
+                m = {'exit_code': code,
+                     **handoff.check_parts(work / 'lux', token, int(values.get('tasks', 20)))}
+                shown = (f"{int(values.get('tasks', 20)) - m['parts_missing']} parts, "
+                         f"{m['parts_doubled']} doubled, sealed {bool(m['sealed'])}")
+            else:
+                code = handoff.run_and_wait(expand(spec[step.action], values), work, env, log,
+                                            step.timeout)
+                m = {'exit_code': code,
+                     **handoff.check_contract(work / 'lux', token, code, log.read_text())}
+                shown = f"exit {code}"
+        finally:
+            slurm.cancel([j['id'] for j in slurm.jobs_since(start)
+                          if j['state'] in ('PENDING', 'RUNNING')])
+        note = m.pop('note', '')
         self.writer.sample(step.id, tool, setting, rep, warm, m, token)
         if note:
             self.writer.write({'step': step.id, 'tool': tool, 'setting': setting, 'rep': rep,

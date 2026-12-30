@@ -76,8 +76,28 @@ If a declared output is missing when the script exits, the job fails (exit code 
 ```python
 rates = lux.get_table("rates")                 # pyarrow.dataset.Dataset (lazy)
 rates = lux.get_table("rates", to="polars")    # polars.LazyFrame
+rates = lux.get_table("rates", to="pandas")    # pandas.DataFrame, Arrow-backed columns
 model_dir = lux.get_blob("model")              # pathlib.Path
 ```
+
+### Types across languages
+
+Every column type survives a trip through Lux with the same values and nulls. A few
+come back as a wider form of the same type, because the library that wrote them has
+only that form. The test plan's E3 checks this on every change, with integers of every
+width, floats with NaN and infinities, booleans, strings in every script, dictionaries,
+binary, dates, timestamps with and without a time zone, decimals, lists and structs.
+
+| Written by | What changes |
+| --- | --- |
+| pyarrow | nothing |
+| polars | `string` → `large_string`, `binary` → `large_binary`, `list` → `large_list`, a dictionary's indices → `uint32` (polars' Categorical), and string fields in a struct → `large_string`. Values and nulls are the same |
+| pandas | nothing, with Arrow-backed columns: `lux.get_table(name, to="pandas")`, or `pd.read_parquet(path, dtype_backend="pyarrow")` |
+| R (`arrow`), Julia (`Arrow.jl`, `Parquet2.jl`) | checked by the nightly lab, which has them installed; not yet listed |
+
+pandas' default NumPy columns are not lossless: an integer column with a null becomes
+`float64` (so integers past 2^53 lose their last digits), and NaN and null become the
+same thing. Read with `to="pandas"` or `dtype_backend="pyarrow"` to avoid both.
 
 Any Arrow/Parquet reader works directly on the directory, because files starting with `_` are ignored by default:
 

@@ -1,0 +1,134 @@
+# SPDX-License-Identifier: AGPL-3.0-only
+# E3 · Lux hand-off, lossless and cheap (booklet section 6, procedure e3.typ, C-152)
+#
+# The round trip runs the legs the machine has (langs = "auto": Python with pyarrow,
+# polars and pandas where installed, R and Julia where Rscript and julia are on PATH),
+# so the change tier covers Python's libraries and the nightly lab's image adds R and
+# Julia. The bash leg checks a blob's bytes with sha256sum (the booklet's b3sum answers
+# the same question and needs installing).
+
+id = "E3"
+title = "Lux hand-off, lossless and cheap"
+release = "0.9"
+tiers = ["change", "nightly"]
+seed = 3
+question = "Does every common column type survive a trip from Python to R to Julia to bash and back through Lux Local, and does sealing an output cost more than writing the same Parquet file directly?"
+hypothesis = "Every type in the matrix arrives with the same values, nulls and schema, or with a loss the docs name; sealing adds under 5% to writing a 1 GB table, because it writes the same Parquet files and only adds a small manifest."
+decides = ["Which type changes docs/lux.md lists", "Whether the SDK's writer stays as it is"]
+
+[[data]]
+name = "pipelines"
+gen = "lux"
+out = "{data}/e3"
+args = { rows = { change = 10000, nightly = 10000 }, langs = "auto", tasks = { change = 20, nightly = 100 } }
+steps = ["roundtrip", "parts", "contract"]
+
+[[steps]]
+id = "roundtrip"
+title = "The type matrix from language to language, with the SDK and with plain paths"
+tools = ["catena"]
+measure = "roundtrip"
+matrix = { pipeline = ["sdk", "plain"] }
+vars = { dag = "{data}/e3" }
+reps = 1
+warmup = 0
+timeout = 1800
+
+[[steps]]
+id = "seal-cost"
+title = "One table written four ways, interleaved: SDK, plain plus seal, direct, and pyarrow as the SDK writes"
+tools = ["lux", "plain", "direct", "same"]
+measure = "seal"
+matrix = { lib = ["pyarrow", "polars", "pandas"], mb = { change = [200], nightly = [1024, 10240] } }
+reps = { change = 5, nightly = 5 }
+warmup = 1
+timeout = 3600
+
+[[steps]]
+id = "parts"
+title = "One output from every task of an array"
+tools = ["catena"]
+measure = "parts"
+vars = { dag = "{data}/e3", tasks = { change = 20, nightly = 100 } }
+reps = 1
+warmup = 0
+timeout = 1800
+
+[[steps]]
+id = "contract"
+title = "A job that skips a declared output, and one that writes an undeclared one"
+tools = ["catena"]
+measure = "contract"
+vars = { dag = "{data}/e3" }
+reps = 1
+warmup = 0
+timeout = 600
+
+[[rules]]
+id = "E3.1"
+status = "proposed"
+text = "No difference in the type matrix that the docs don't name"
+kind = "zero"
+step = "roundtrip"
+metric = "unexpected_diffs"
+subject = "catena"
+
+[[rules]]
+id = "E3.2"
+status = "decided"
+text = "Every leg's declared output is sealed (the Lux v1 contract)"
+kind = "zero"
+step = "roundtrip"
+metric = "legs_missing"
+subject = "catena"
+
+[[rules]]
+id = "E3.3"
+status = "decided"
+text = "A job that doesn't write a declared output fails, naming it"
+kind = "zero"
+step = "contract"
+metric = "contract_broken"
+subject = "catena"
+
+[[rules]]
+id = "E3.4"
+status = "proposed"
+text = "An array's output has every task's part"
+kind = "zero"
+step = "parts"
+metric = "parts_missing"
+subject = "catena"
+
+[[rules]]
+id = "E3.5"
+status = "proposed"
+text = "An array's output has no part twice"
+kind = "zero"
+step = "parts"
+metric = "parts_doubled"
+subject = "catena"
+
+[[rules]]
+id = "E3.6"
+status = "proposed"
+text = "Sealing adds under 5% to the library's own Parquet write"
+kind = "ratio"
+step = "seal-cost"
+metric = "write_s"
+subject = "plain"
+against = "direct"
+bar = 1.05
+better = "lower"
+
+[[rules]]
+id = "E3.7"
+status = "proposed"
+text = "The SDK adds under 5% to pyarrow writing the same files"
+kind = "ratio"
+step = "seal-cost"
+metric = "write_s"
+subject = "lux"
+against = "same"
+bar = 1.05
+better = "lower"
