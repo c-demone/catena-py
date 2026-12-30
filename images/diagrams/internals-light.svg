@@ -1,0 +1,50 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 668" width="760" height="668" role="img" aria-label="What happens between `catena run` and Slurm" font-family="Inter, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="13">
+<title>What happens between `catena run` and Slurm</title>
+<defs><marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="#213c5e"/></marker></defs>
+<rect width="760" height="668" rx="12" fill="#ffffff"/>
+<text x="24" y="34" font-size="15" font-weight="600" fill="#0f1622" text-anchor="start">What happens between `catena run` and Slurm</text>
+<rect x="120" y="56" width="520" height="48" rx="8" fill="#e1f4fa" stroke="#0a7396" stroke-width="2"/>
+<text x="136" y="80" font-size="13" font-weight="600" fill="#0f1622" text-anchor="start"></text>
+<text x="140" y="77" font-size="13" font-weight="600" fill="#0f1622" text-anchor="start">catena run manifest.yml</text>
+<text x="140" y="94" font-size="11.5" font-weight="400" fill="#4e5d6e" text-anchor="start">__main__.py</text>
+<path d="M380 104V118" fill="none" stroke="#213c5e" stroke-width="1.25" marker-end="url(#a)"/>
+<rect x="120" y="120" width="520" height="48" rx="8" fill="none" stroke="#213c5e" stroke-width="1.25"/>
+<text x="136" y="144" font-size="13" font-weight="600" fill="#0f1622" text-anchor="start"></text>
+<text x="140" y="141" font-size="13" font-weight="600" fill="#0f1622" text-anchor="start">Manifest.load()</text>
+<text x="140" y="158" font-size="11.5" font-weight="400" fill="#4e5d6e" text-anchor="start">YAML → JobManifest → definitions; --only / --from-run</text>
+<path d="M380 168V182" fill="none" stroke="#213c5e" stroke-width="1.25" marker-end="url(#a)"/>
+<rect x="120" y="184" width="520" height="48" rx="8" fill="none" stroke="#213c5e" stroke-width="1.25"/>
+<text x="136" y="208" font-size="13" font-weight="600" fill="#0f1622" text-anchor="start"></text>
+<text x="140" y="205" font-size="13" font-weight="600" fill="#0f1622" text-anchor="start">TaskDAG</text>
+<text x="140" y="222" font-size="11.5" font-weight="400" fill="#4e5d6e" text-anchor="start">validate references, outputs and cycles</text>
+<path d="M380 232V246" fill="none" stroke="#213c5e" stroke-width="1.25" marker-end="url(#a)"/>
+<rect x="120" y="248" width="520" height="48" rx="8" fill="none" stroke="#213c5e" stroke-width="1.25"/>
+<text x="136" y="272" font-size="13" font-weight="600" fill="#0f1622" text-anchor="start"></text>
+<text x="140" y="269" font-size="13" font-weight="600" fill="#0f1622" text-anchor="start">Manifest.build_jobs()</text>
+<text x="140" y="286" font-size="11.5" font-weight="400" fill="#4e5d6e" text-anchor="start">one SlurmJob per job that runs; reused jobs left out</text>
+<path d="M380 296V310" fill="none" stroke="#213c5e" stroke-width="1.25" marker-end="url(#a)"/>
+<rect x="120" y="312" width="520" height="48" rx="8" fill="none" stroke="#213c5e" stroke-width="1.25"/>
+<text x="136" y="336" font-size="13" font-weight="600" fill="#0f1622" text-anchor="start"></text>
+<text x="140" y="333" font-size="13" font-weight="600" fill="#0f1622" text-anchor="start">JobScript and lux.wrap_script</text>
+<text x="140" y="350" font-size="11.5" font-weight="400" fill="#4e5d6e" text-anchor="start">render the script; add the driver (modules, retries, Lux)</text>
+<path d="M380 360V374" fill="none" stroke="#213c5e" stroke-width="1.25" marker-end="url(#a)"/>
+<rect x="120" y="376" width="520" height="48" rx="8" fill="none" stroke="#213c5e" stroke-width="1.25"/>
+<text x="136" y="400" font-size="13" font-weight="600" fill="#0f1622" text-anchor="start"></text>
+<text x="140" y="397" font-size="13" font-weight="600" fill="#0f1622" text-anchor="start">Jobs.submit()</text>
+<text x="140" y="414" font-size="11.5" font-weight="400" fill="#4e5d6e" text-anchor="start">topological order</text>
+<path d="M380 424V438" fill="none" stroke="#213c5e" stroke-width="1.25" marker-end="url(#a)"/>
+<rect x="120" y="440" width="520" height="48" rx="8" fill="none" stroke="#213c5e" stroke-width="1.25"/>
+<text x="136" y="464" font-size="13" font-weight="600" fill="#0f1622" text-anchor="start"></text>
+<text x="140" y="461" font-size="13" font-weight="600" fill="#0f1622" text-anchor="start">SlurmJob.submit()</text>
+<text x="140" y="478" font-size="11.5" font-weight="400" fill="#4e5d6e" text-anchor="start">--dependency from parent ids; POST job/submit</text>
+<path d="M380 488V502" fill="none" stroke="#213c5e" stroke-width="1.25" marker-end="url(#a)"/>
+<rect x="120" y="504" width="520" height="48" rx="8" fill="none" stroke="#213c5e" stroke-width="1.25"/>
+<text x="136" y="528" font-size="13" font-weight="600" fill="#0f1622" text-anchor="start"></text>
+<text x="140" y="525" font-size="13" font-weight="600" fill="#0f1622" text-anchor="start">Manifest.save_run()</text>
+<text x="140" y="542" font-size="11.5" font-weight="400" fill="#4e5d6e" text-anchor="start">run store: ~/.catena/catena.db</text>
+<path d="M380 552V566" fill="none" stroke="#213c5e" stroke-width="1.25" marker-end="url(#a)"/>
+<rect x="120" y="568" width="520" height="48" rx="8" fill="none" stroke="#213c5e" stroke-width="1.25"/>
+<text x="136" y="592" font-size="13" font-weight="600" fill="#0f1622" text-anchor="start"></text>
+<text x="140" y="589" font-size="13" font-weight="600" fill="#0f1622" text-anchor="start">Run.refresh()</text>
+<text x="140" y="606" font-size="11.5" font-weight="400" fill="#4e5d6e" text-anchor="start">poll states; cancel and mark SKIPPED after a failed parent</text>
+</svg>

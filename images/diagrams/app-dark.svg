@@ -1,0 +1,46 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 344" width="760" height="344" role="img" aria-label="Inside the desktop app, main starts and guards everything the page uses" font-family="Inter, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="13">
+<title>Inside the desktop app, main starts and guards everything the page uses</title>
+<defs><marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="#3b6496"/></marker></defs>
+<rect width="760" height="344" rx="12" fill="#10141b"/>
+<text x="24" y="34" font-size="15" font-weight="600" fill="#e6eaf0" text-anchor="start">Inside the desktop app, main starts and guards everything the page uses</text>
+<rect x="24" y="56" width="712" height="140" rx="8" fill="#0a0c10" stroke="#2a3340" stroke-width="1.25"/>
+<text x="40" y="80" font-size="13" font-weight="600" fill="#e6eaf0" text-anchor="start"></text>
+<text x="40" y="80" font-size="13" font-weight="600" fill="#e6eaf0" text-anchor="start">catena-app (Electron)</text>
+<rect x="40" y="92" width="216" height="88" rx="8" fill="#0e2a35" stroke="#18c3ef" stroke-width="2"/>
+<text x="56" y="116" font-size="13" font-weight="600" fill="#e6eaf0" text-anchor="start">renderer (the window)</text>
+<text x="56" y="132" font-size="11.5" font-weight="400" fill="#8a9aab" text-anchor="start">React UI and the canvas;</text>
+<text x="56" y="148" font-size="11.5" font-weight="400" fill="#8a9aab" text-anchor="start">the catena TypeScript client</text>
+<text x="56" y="164" font-size="11.5" font-weight="400" fill="#8a9aab" text-anchor="start">no Node, no secrets</text>
+<rect x="272" y="92" width="200" height="88" rx="8" fill="none" stroke="#3b6496" stroke-width="1.25"/>
+<text x="288" y="116" font-size="13" font-weight="600" fill="#e6eaf0" text-anchor="start">preload</text>
+<text x="288" y="132" font-size="11.5" font-weight="400" fill="#8a9aab" text-anchor="start">a small typed bridge:</text>
+<text x="288" y="148" font-size="11.5" font-weight="400" fill="#8a9aab" text-anchor="start">connections, sign-in,</text>
+<text x="288" y="164" font-size="11.5" font-weight="400" fill="#8a9aab" text-anchor="start">sidecar status</text>
+<rect x="488" y="92" width="232" height="88" rx="8" fill="none" stroke="#3b6496" stroke-width="1.25"/>
+<text x="504" y="116" font-size="13" font-weight="600" fill="#e6eaf0" text-anchor="start">main (Node)</text>
+<text x="504" y="132" font-size="11.5" font-weight="400" fill="#8a9aab" text-anchor="start">starts catena serve and</text>
+<text x="504" y="148" font-size="11.5" font-weight="400" fill="#8a9aab" text-anchor="start">code-server; runs SSO sign-in;</text>
+<text x="504" y="164" font-size="11.5" font-weight="400" fill="#8a9aab" text-anchor="start">keeps tokens in the keychain</text>
+<path d="M258 136H270" fill="none" stroke="#3b6496" stroke-width="1.25" marker-start="url(#a)" marker-end="url(#a)"/>
+<path d="M474 136H486" fill="none" stroke="#3b6496" stroke-width="1.25" marker-start="url(#a)" marker-end="url(#a)"/>
+<path d="M148 180V242" fill="none" stroke="#3b6496" stroke-width="1.25" marker-end="url(#a)"/>
+<text x="140" y="232" font-size="11.5" font-weight="400" fill="#8a9aab" text-anchor="end">HTTP, SSE</text>
+<path d="M496 180V212H200V242" fill="none" stroke="#3b6496" stroke-width="1.25" marker-end="url(#a)"/>
+<path d="M516 180V228H372V242" fill="none" stroke="#3b6496" stroke-width="1.25" marker-end="url(#a)"/>
+<path d="M560 180V242" fill="none" stroke="#3b6496" stroke-width="1.25" marker-end="url(#a)"/>
+<path d="M672 180V242" fill="none" stroke="#3b6496" stroke-width="1.25" marker-end="url(#a)"/>
+<rect x="40" y="244" width="216" height="72" rx="8" fill="none" stroke="#3b6496" stroke-width="1.25"/>
+<text x="56" y="268" font-size="13" font-weight="600" fill="#e6eaf0" text-anchor="start">catena serve (sidecar)</text>
+<text x="56" y="284" font-size="11.5" font-weight="400" fill="#8a9aab" text-anchor="start">the bundled catena, on a</text>
+<text x="56" y="300" font-size="11.5" font-weight="400" fill="#8a9aab" text-anchor="start">random port, with a token</text>
+<rect x="272" y="244" width="200" height="72" rx="8" fill="none" stroke="#3b6496" stroke-width="1.25"/>
+<text x="288" y="268" font-size="13" font-weight="600" fill="#e6eaf0" text-anchor="start">code-server</text>
+<text x="288" y="284" font-size="11.5" font-weight="400" fill="#8a9aab" text-anchor="start">the editor, in a tab;</text>
+<text x="288" y="300" font-size="11.5" font-weight="400" fill="#8a9aab" text-anchor="start">Open Remote - SSH</text>
+<rect x="488" y="244" width="104" height="72" rx="8" fill="none" stroke="#3b6496" stroke-width="1.25"/>
+<text x="540.0" y="276.0" font-size="13" font-weight="600" fill="#e6eaf0" text-anchor="middle">Keychain</text>
+<text x="540.0" y="294.0" font-size="11.5" font-weight="400" fill="#8a9aab" text-anchor="middle">tokens</text>
+<rect x="608" y="244" width="128" height="72" rx="8" fill="none" stroke="#3b6496" stroke-width="1.25"/>
+<text x="672.0" y="276.0" font-size="13" font-weight="600" fill="#e6eaf0" text-anchor="middle">System browser</text>
+<text x="672.0" y="294.0" font-size="11.5" font-weight="400" fill="#8a9aab" text-anchor="middle">SSO sign-in</text>
+</svg>

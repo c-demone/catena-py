@@ -1,0 +1,35 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 300" width="760" height="300" role="img" aria-label="From your machine, catena reaches the cluster only through slurmrestd" font-family="Inter, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="13">
+<title>From your machine, catena reaches the cluster only through slurmrestd</title>
+<defs><marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="#213c5e"/></marker></defs>
+<rect width="760" height="300" rx="12" fill="#ffffff"/>
+<text x="24" y="34" font-size="15" font-weight="600" fill="#0f1622" text-anchor="start">From your machine, catena reaches the cluster only through slurmrestd</text>
+<rect x="24" y="72" width="200" height="104" rx="8" fill="#e1f4fa" stroke="#0a7396" stroke-width="2"/>
+<text x="40" y="96" font-size="13" font-weight="600" fill="#0f1622" text-anchor="start">Your machine</text>
+<text x="40" y="112" font-size="11.5" font-weight="400" fill="#4e5d6e" text-anchor="start">catena CLI or catena-app;</text>
+<text x="40" y="128" font-size="11.5" font-weight="400" fill="#4e5d6e" text-anchor="start">manifests and scripts;</text>
+<text x="40" y="144" font-size="11.5" font-weight="400" fill="#4e5d6e" text-anchor="start">token in the keychain</text>
+<rect x="272" y="56" width="464" height="216" rx="8" fill="#eef1f5" stroke="#d0d8e4" stroke-width="1.25"/>
+<text x="288" y="80" font-size="13" font-weight="600" fill="#0f1622" text-anchor="start"></text>
+<text x="288" y="80" font-size="13" font-weight="600" fill="#0f1622" text-anchor="start">Cluster</text>
+<rect x="288" y="96" width="136" height="64" rx="8" fill="none" stroke="#213c5e" stroke-width="1.25"/>
+<text x="356.0" y="124.0" font-size="13" font-weight="600" fill="#0f1622" text-anchor="middle">slurmrestd</text>
+<text x="356.0" y="142.0" font-size="11.5" font-weight="400" fill="#4e5d6e" text-anchor="middle">HTTPS, JWT</text>
+<rect x="448" y="96" width="120" height="64" rx="8" fill="none" stroke="#213c5e" stroke-width="1.25"/>
+<text x="508.0" y="124.0" font-size="13" font-weight="600" fill="#0f1622" text-anchor="middle">slurmctld</text>
+<text x="508.0" y="142.0" font-size="11.5" font-weight="400" fill="#4e5d6e" text-anchor="middle">scheduler</text>
+<rect x="592" y="96" width="128" height="64" rx="8" fill="none" stroke="#213c5e" stroke-width="1.25"/>
+<text x="656.0" y="116.0" font-size="13" font-weight="600" fill="#0f1622" text-anchor="middle">compute nodes</text>
+<text x="656.0" y="134.0" font-size="11.5" font-weight="400" fill="#4e5d6e" text-anchor="middle">jobs run</text>
+<text x="656.0" y="150.0" font-size="11.5" font-weight="400" fill="#4e5d6e" text-anchor="middle">in work_dir</text>
+<rect x="288" y="192" width="136" height="64" rx="8" fill="none" stroke="#213c5e" stroke-width="1.25"/>
+<text x="356.0" y="220.0" font-size="13" font-weight="600" fill="#0f1622" text-anchor="middle">login node</text>
+<text x="356.0" y="238.0" font-size="11.5" font-weight="400" fill="#4e5d6e" text-anchor="middle">ssh only</text>
+<path d="M224 112H286" fill="none" stroke="#213c5e" stroke-width="1.25" marker-end="url(#a)"/>
+<text x="248" y="92" font-size="11.5" font-weight="400" fill="#4e5d6e" text-anchor="middle">HTTPS</text>
+<text x="248" y="106" font-size="11.5" font-weight="400" fill="#4e5d6e" text-anchor="middle">+ token</text>
+<path d="M424 128H446" fill="none" stroke="#213c5e" stroke-width="1.25" marker-end="url(#a)"/>
+<path d="M568 128H590" fill="none" stroke="#213c5e" stroke-width="1.25" marker-end="url(#a)"/>
+<path d="M224 160V224H286" fill="none" stroke="#213c5e" stroke-width="1.25" stroke-dasharray="4 3" marker-end="url(#a)"/>
+<text x="120" y="228" font-size="11.5" font-weight="400" fill="#4e5d6e" text-anchor="middle">or an ssh tunnel</text>
+<path d="M356 192V162" fill="none" stroke="#213c5e" stroke-width="1.25" stroke-dasharray="4 3" marker-end="url(#a)"/>
+</svg>

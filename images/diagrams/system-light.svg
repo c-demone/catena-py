@@ -1,0 +1,57 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 500" width="760" height="500" role="img" aria-label="Every client goes through catena serve; only it talks to Slurm" font-family="Inter, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="13">
+<title>Every client goes through catena serve; only it talks to Slurm</title>
+<defs><marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="#213c5e"/></marker></defs>
+<rect width="760" height="500" rx="12" fill="#ffffff"/>
+<text x="24" y="34" font-size="15" font-weight="600" fill="#0f1622" text-anchor="start">Every client goes through catena serve; only it talks to Slurm</text>
+<rect x="24" y="64" width="160" height="72" rx="8" fill="#e1f4fa" stroke="#0a7396" stroke-width="2"/>
+<text x="104.0" y="96.0" font-size="13" font-weight="600" fill="#0f1622" text-anchor="middle">catena-app desktop</text>
+<text x="104.0" y="114.0" font-size="11.5" font-weight="400" fill="#4e5d6e" text-anchor="middle">bundles catena serve</text>
+<path d="M104 136V174" fill="none" stroke="#213c5e" stroke-width="1.25" marker-end="url(#a)"/>
+<rect x="200" y="64" width="160" height="72" rx="8" fill="none" stroke="#213c5e" stroke-width="1.25"/>
+<text x="280.0" y="96.0" font-size="13" font-weight="600" fill="#0f1622" text-anchor="middle">catena-app web</text>
+<text x="280.0" y="114.0" font-size="11.5" font-weight="400" fill="#4e5d6e" text-anchor="middle">on a team server</text>
+<path d="M280 136V174" fill="none" stroke="#213c5e" stroke-width="1.25" marker-end="url(#a)"/>
+<rect x="376" y="64" width="160" height="72" rx="8" fill="none" stroke="#213c5e" stroke-width="1.25"/>
+<text x="456.0" y="96.0" font-size="13" font-weight="600" fill="#0f1622" text-anchor="middle">VS Code extension</text>
+<text x="456.0" y="114.0" font-size="11.5" font-weight="400" fill="#4e5d6e" text-anchor="middle">same HTTP API</text>
+<path d="M456 136V174" fill="none" stroke="#213c5e" stroke-width="1.25" marker-end="url(#a)"/>
+<rect x="552" y="64" width="160" height="72" rx="8" fill="none" stroke="#213c5e" stroke-width="1.25"/>
+<text x="632.0" y="96.0" font-size="13" font-weight="600" fill="#0f1622" text-anchor="middle">CLI and monitor</text>
+<text x="632.0" y="114.0" font-size="11.5" font-weight="400" fill="#4e5d6e" text-anchor="middle">use the library</text>
+<path d="M632 136V174" fill="none" stroke="#213c5e" stroke-width="1.25" marker-end="url(#a)"/>
+<rect x="24" y="176" width="712" height="128" rx="8" fill="#eef1f5" stroke="#d0d8e4" stroke-width="1.25"/>
+<text x="40" y="200" font-size="13" font-weight="600" fill="#0f1622" text-anchor="start"></text>
+<text x="40" y="200" font-size="13" font-weight="600" fill="#0f1622" text-anchor="start">catena-py: the library and catena serve</text>
+<rect x="40" y="216" width="320" height="72" rx="8" fill="none" stroke="#213c5e" stroke-width="1.25"/>
+<text x="56" y="240" font-size="13" font-weight="600" fill="#0f1622" text-anchor="start">HTTP API, live streams</text>
+<text x="56" y="256" font-size="11.5" font-weight="400" fill="#4e5d6e" text-anchor="start">runs, logs, clusters, manifests, /me</text>
+<text x="56" y="272" font-size="11.5" font-weight="400" fill="#4e5d6e" text-anchor="start">the only part that talks to Slurm</text>
+<rect x="376" y="216" width="320" height="72" rx="8" fill="none" stroke="#213c5e" stroke-width="1.25" stroke-dasharray="4 3"/>
+<text x="392" y="240" font-size="13" font-weight="600" fill="#0f1622" text-anchor="start">Enterprise plug-in (optional)</text>
+<text x="392" y="256" font-size="11.5" font-weight="400" fill="#4e5d6e" text-anchor="start">single sign-on, users and roles,</text>
+<text x="392" y="272" font-size="11.5" font-weight="400" fill="#4e5d6e" text-anchor="start">credential vault, Postgres store</text>
+<path d="M104 304V350" fill="none" stroke="#213c5e" stroke-width="1.25" marker-end="url(#a)"/>
+<path d="M456 304V350" fill="none" stroke="#213c5e" stroke-width="1.25" marker-end="url(#a)"/>
+<path d="M632 304V350" fill="none" stroke="#213c5e" stroke-width="1.25" marker-end="url(#a)"/>
+<text x="112" y="332" font-size="11.5" font-weight="400" fill="#4e5d6e" text-anchor="start">JWT, as the user</text>
+<rect x="24" y="352" width="160" height="88" rx="8" fill="none" stroke="#213c5e" stroke-width="1.25"/>
+<text x="40" y="376" font-size="13" font-weight="600" fill="#0f1622" text-anchor="start">Slurm cluster</text>
+<text x="40" y="392" font-size="11.5" font-weight="400" fill="#4e5d6e" text-anchor="start">slurmrestd; jobs run</text>
+<text x="40" y="408" font-size="11.5" font-weight="400" fill="#4e5d6e" text-anchor="start">as the user's account</text>
+<text x="40" y="424" font-size="11.5" font-weight="400" fill="#4e5d6e" text-anchor="start">Lux data stays there</text>
+<rect x="200" y="352" width="160" height="88" rx="8" fill="none" stroke="#213c5e" stroke-width="1.25"/>
+<text x="216" y="376" font-size="13" font-weight="600" fill="#0f1622" text-anchor="start">GitHub</text>
+<text x="216" y="392" font-size="11.5" font-weight="400" fill="#4e5d6e" text-anchor="start">task code, cloned</text>
+<text x="216" y="408" font-size="11.5" font-weight="400" fill="#4e5d6e" text-anchor="start">at the run's commit</text>
+<rect x="376" y="352" width="160" height="88" rx="8" fill="none" stroke="#213c5e" stroke-width="1.25"/>
+<text x="392" y="376" font-size="13" font-weight="600" fill="#0f1622" text-anchor="start">Identity provider</text>
+<text x="392" y="392" font-size="11.5" font-weight="400" fill="#4e5d6e" text-anchor="start">Entra ID, Okta,</text>
+<text x="392" y="408" font-size="11.5" font-weight="400" fill="#4e5d6e" text-anchor="start">Keycloak, Google</text>
+<text x="392" y="424" font-size="11.5" font-weight="400" fill="#4e5d6e" text-anchor="start">checks every sign-in</text>
+<rect x="552" y="352" width="160" height="88" rx="8" fill="none" stroke="#213c5e" stroke-width="1.25"/>
+<text x="568" y="376" font-size="13" font-weight="600" fill="#0f1622" text-anchor="start">Postgres</text>
+<text x="568" y="392" font-size="11.5" font-weight="400" fill="#4e5d6e" text-anchor="start">runs and users</text>
+<text x="568" y="408" font-size="11.5" font-weight="400" fill="#4e5d6e" text-anchor="start">on team servers</text>
+<path d="M104 440V456H280V442" fill="none" stroke="#213c5e" stroke-width="1.25" marker-end="url(#a)"/>
+<text x="192" y="478" font-size="11.5" font-weight="400" fill="#4e5d6e" text-anchor="middle">jobs clone task code</text>
+</svg>

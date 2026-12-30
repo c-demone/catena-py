@@ -1,0 +1,56 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 404" width="760" height="404" role="img" aria-label="Every sign-in ends at a real Slurm account" font-family="Inter, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="13">
+<title>Every sign-in ends at a real Slurm account</title>
+<defs><marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="#213c5e"/></marker></defs>
+<rect width="760" height="404" rx="12" fill="#ffffff"/>
+<text x="24" y="34" font-size="15" font-weight="600" fill="#0f1622" text-anchor="start">Every sign-in ends at a real Slurm account</text>
+<text x="24" y="100" font-size="13" font-weight="600" fill="#0f1622" text-anchor="start">Desktop,</text>
+<text x="24" y="118" font-size="13" font-weight="600" fill="#0f1622" text-anchor="start">cluster tokens</text>
+<rect x="200" y="64" width="160" height="88" rx="8" fill="none" stroke="#213c5e" stroke-width="1.25"/>
+<text x="216" y="88" font-size="13" font-weight="600" fill="#0f1622" text-anchor="start">You, in the app</text>
+<text x="216" y="104" font-size="11.5" font-weight="400" fill="#4e5d6e" text-anchor="start">no sign-in needed</text>
+<rect x="384" y="64" width="184" height="88" rx="8" fill="none" stroke="#213c5e" stroke-width="1.25"/>
+<text x="400" y="88" font-size="13" font-weight="600" fill="#0f1622" text-anchor="start">The cluster's token</text>
+<text x="400" y="104" font-size="11.5" font-weight="400" fill="#4e5d6e" text-anchor="start">pasted once, or scontrol</text>
+<text x="400" y="120" font-size="11.5" font-weight="400" fill="#4e5d6e" text-anchor="start">over ssh; in the keychain</text>
+<rect x="592" y="64" width="144" height="88" rx="8" fill="#e1f4fa" stroke="#0a7396" stroke-width="2"/>
+<text x="608" y="88" font-size="13" font-weight="600" fill="#0f1622" text-anchor="start">slurmrestd</text>
+<text x="608" y="104" font-size="11.5" font-weight="400" fill="#4e5d6e" text-anchor="start">runs the job as</text>
+<text x="608" y="120" font-size="11.5" font-weight="400" fill="#4e5d6e" text-anchor="start">the token's user</text>
+<path d="M360 108H382" fill="none" stroke="#213c5e" stroke-width="1.25" marker-end="url(#a)"/>
+<path d="M568 108H590" fill="none" stroke="#213c5e" stroke-width="1.25" marker-end="url(#a)"/>
+<line x1="24" x2="736" y1="164" y2="164" stroke="#d0d8e4"/>
+<text x="24" y="212" font-size="13" font-weight="600" fill="#0f1622" text-anchor="start">Desktop, cluster</text>
+<text x="24" y="230" font-size="13" font-weight="600" fill="#0f1622" text-anchor="start">trusts the SSO</text>
+<rect x="200" y="176" width="160" height="88" rx="8" fill="none" stroke="#213c5e" stroke-width="1.25"/>
+<text x="216" y="200" font-size="13" font-weight="600" fill="#0f1622" text-anchor="start">Browser sign-in</text>
+<text x="216" y="216" font-size="11.5" font-weight="400" fill="#4e5d6e" text-anchor="start">Entra ID, Okta, any</text>
+<text x="216" y="232" font-size="11.5" font-weight="400" fill="#4e5d6e" text-anchor="start">OpenID Connect</text>
+<rect x="384" y="176" width="184" height="88" rx="8" fill="none" stroke="#213c5e" stroke-width="1.25"/>
+<text x="400" y="200" font-size="13" font-weight="600" fill="#0f1622" text-anchor="start">The SSO token, as is</text>
+<text x="400" y="216" font-size="11.5" font-weight="400" fill="#4e5d6e" text-anchor="start">Slurm checks it with the</text>
+<text x="400" y="232" font-size="11.5" font-weight="400" fill="#4e5d6e" text-anchor="start">provider's keys (auth/jwt)</text>
+<rect x="592" y="176" width="144" height="88" rx="8" fill="#e1f4fa" stroke="#0a7396" stroke-width="2"/>
+<text x="608" y="200" font-size="13" font-weight="600" fill="#0f1622" text-anchor="start">slurmrestd</text>
+<text x="608" y="216" font-size="11.5" font-weight="400" fill="#4e5d6e" text-anchor="start">runs the job as</text>
+<text x="608" y="232" font-size="11.5" font-weight="400" fill="#4e5d6e" text-anchor="start">the user claim</text>
+<path d="M360 220H382" fill="none" stroke="#213c5e" stroke-width="1.25" marker-end="url(#a)"/>
+<path d="M568 220H590" fill="none" stroke="#213c5e" stroke-width="1.25" marker-end="url(#a)"/>
+<line x1="24" x2="736" y1="276" y2="276" stroke="#d0d8e4"/>
+<text x="24" y="324" font-size="13" font-weight="600" fill="#0f1622" text-anchor="start">Team server</text>
+<text x="24" y="342" font-size="13" font-weight="600" fill="#0f1622" text-anchor="start">(enterprise)</text>
+<rect x="200" y="288" width="160" height="88" rx="8" fill="none" stroke="#213c5e" stroke-width="1.25"/>
+<text x="216" y="312" font-size="13" font-weight="600" fill="#0f1622" text-anchor="start">Browser sign-in</text>
+<text x="216" y="328" font-size="11.5" font-weight="400" fill="#4e5d6e" text-anchor="start">the team's provider</text>
+<rect x="384" y="288" width="184" height="88" rx="8" fill="none" stroke="#213c5e" stroke-width="1.25"/>
+<text x="400" y="312" font-size="13" font-weight="600" fill="#0f1622" text-anchor="start">Team catena serve</text>
+<text x="400" y="328" font-size="11.5" font-weight="400" fill="#4e5d6e" text-anchor="start">maps the sign-in to its</text>
+<text x="400" y="344" font-size="11.5" font-weight="400" fill="#4e5d6e" text-anchor="start">slurm_user and checks</text>
+<text x="400" y="360" font-size="11.5" font-weight="400" fill="#4e5d6e" text-anchor="start">the account exists</text>
+<rect x="592" y="288" width="144" height="88" rx="8" fill="#e1f4fa" stroke="#0a7396" stroke-width="2"/>
+<text x="608" y="312" font-size="13" font-weight="600" fill="#0f1622" text-anchor="start">slurmrestd</text>
+<text x="608" y="328" font-size="11.5" font-weight="400" fill="#4e5d6e" text-anchor="start">operator token and</text>
+<text x="608" y="344" font-size="11.5" font-weight="400" fill="#4e5d6e" text-anchor="start">user name, or the</text>
+<text x="608" y="360" font-size="11.5" font-weight="400" fill="#4e5d6e" text-anchor="start">user's own token</text>
+<path d="M360 332H382" fill="none" stroke="#213c5e" stroke-width="1.25" marker-end="url(#a)"/>
+<path d="M568 332H590" fill="none" stroke="#213c5e" stroke-width="1.25" marker-end="url(#a)"/>
+</svg>
