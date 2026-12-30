@@ -1,0 +1,17 @@
+# Sorts new issues: https://github.com/c-demone/ai-support
+# Copy to .github/workflows/support.yml in a project.
+name: support
+on:
+  issues:
+    types: [opened, reopened]
+  issue_comment:
+    types: [created]
+permissions:
+  contents: read
+  issues: write
+jobs:
+  triage:
+    if: ${{ !github.event.issue.pull_request }}
+    uses: c-demone/ai-support/.github/workflows/triage.yml@main
+    secrets:
+      COPILOT_TOKEN: ${{ secrets.COPILOT_TOKEN }}
