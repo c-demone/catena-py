@@ -25,12 +25,13 @@ written yet says which issue brings it.
 4. [Experiment files](#experiment-files)
 5. [Generated pipelines](#generated-pipelines)
 6. [Arrays (E5)](#arrays-e5)
-7. [Watching (E2)](#watching-e2)
-8. [Faults (E1)](#faults-e1)
-9. [Result format](#result-format)
-10. [Verdicts and statistics](#verdicts-and-statistics)
-11. [Testing the harness](#testing-the-harness)
-12. [What it never does](#what-it-never-does)
+7. [Retries, reuse and snapshots (E4)](#retries-reuse-and-snapshots-e4)
+8. [Watching (E2)](#watching-e2)
+9. [Faults (E1)](#faults-e1)
+10. [Result format](#result-format)
+11. [Verdicts and statistics](#verdicts-and-statistics)
+12. [Testing the harness](#testing-the-harness)
+13. [What it never does](#what-it-never-does)
 
 ## What's here
 
@@ -180,6 +181,51 @@ whose state in catena differs from sacct's. With `probe_every`, `catena show` (a
 API, when a `catena serve` is running) is timed that often while catena's run goes on
 (`show_s`, `api_run_s`, `api_graph_s`); `catena-bench probe --run ID` does the same by
 hand.
+
+## Retries, reuse and snapshots (E4)
+
+```console
+$ catena-bench gen reuse --seed 4 --shape layers:10x10 --out /lab/e4
+$ catena-bench gen repos --seed 4 --out /lab/e4/repos
+```
+
+`gen reuse` writes E1's DAG with data: every job writes one Lux output (`kind: blob`)
+whose bytes follow from its name and its parents' outputs, which it reads as inputs, so
+the harness knows what every output must hold. The same jobs come as a `Snakefile` that
+writes `out/<job>.txt`. A step with `measure = "retry"` runs, in each repetition:
+
+1. **first**: the whole pipeline, with one seeded job set to fail on its first attempt
+   (a different one each repetition);
+2. **retry**: `catena retry` (Snakemake: run again with `--rerun-incomplete`);
+3. **only** and **downstream** (catena): one job, then that job and everything after
+   it, with `--from-run` the retry.
+
+Every job leaves a mark in `ran/` each time it starts, named with the phase, and the
+harness hashes every output after each phase. It counts `unneeded_reruns` (jobs a phase
+ran that it didn't need to), `missed_reruns`, `changed_outputs` (an output that existed
+before a phase and changed or vanished in it) and `wrong_outputs` (missing or not what
+it must be at the end). For catena it then plants a snapshot no run uses, makes both
+look old and runs `catena gc`: `gc_removed_in_use` and `gc_kept_unused` must be zero.
+The booklet asks for BLAKE3; SHA-256 from the standard library answers the same question
+with nothing to install.
+
+`gen repos` writes the four repository shapes, the same bytes on every machine for a
+seed: `small` (12 files), `project-40m` (5,000 files, 40 MB), `stray-data` (the same with
+a 30 MB file, over the 50 MB limit) and `ignored` (a `.gitignore` leaves the assets out),
+each committed to git with a fixed author and date. A step with `measure = "snapshot"`
+times catena's snapshot of each (inside a fresh Python, so start-up isn't counted)
+against `git archive --format=tar.gz` of the same commit, checks that the same tree
+gives the same hash every time (`hash_changes`) and that `stray-data` is refused with
+the big file named (`unrefused`), and keeps each shape's hash in `hashes.json`. To
+compare two machines:
+
+```console
+$ catena-bench run E4 --step snapshots --prepare      # on Linux, and on the Mac
+$ catena-bench hashes results/E4/<linux run> results/E4/<mac run>
+```
+
+Sending a snapshot to a remote cluster (`remote-snapshot`) needs the nightly lab's
+`lab-remote` profile and waits for it.
 
 ## Watching (E2)
 

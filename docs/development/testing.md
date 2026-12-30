@@ -127,4 +127,4 @@ The [test plan booklet](https://github.com/c-demone/catena-py/tree/main/papers/t
     $ catena-bench run E2 --out $RUN --prepare --reps 2
     $ catena-bench check E2 $RUN
 
-Run it where `sbatch` works: inside the [test cluster](test-cluster.md) for the change tier. CI does that in the `slurm` jobs, with two repetitions, and keeps the results as an artifact. The harness's own tests (`pytest bench/tests`, the `bench` job) need no Slurm. See [bench/README.md](https://github.com/c-demone/catena-py/tree/main/bench) for the experiment files, the result format and the verdicts.
+Run it where `sbatch` works: inside the [test cluster](test-cluster.md) for the change tier. CI does that in the `slurm` jobs, with two repetitions, and keeps the results as an artifact: E2's submit and floor steps (reported, not enforced, since speed on a shared runner varies), and E1's fault run and E4's retry loop, which fail the job if a rule fails. The harness's own tests (`pytest bench/tests`, the `bench` job) need no Slurm. See [bench/README.md](https://github.com/c-demone/catena-py/tree/main/bench) for the experiment files, the result format and the verdicts.

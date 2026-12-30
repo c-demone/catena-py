@@ -26,6 +26,9 @@ Two ways of measuring (the step's `measure`):
                Nextflow, which go on running after they submit. The tool is stopped
                and its jobs cancelled once the count is reached.
 
+E1's fault steps (faults.py), E2's watch steps, E5's complete steps and E4's retry and
+snapshot steps (reuse.py) have measures of their own, described where they live.
+
 While a run goes on, a sampler thread writes the scheduler's counters to `sdiag.jsonl`
 every minute (Appendix B).
 """
@@ -39,6 +42,7 @@ import secrets
 import shutil
 import signal
 import subprocess
+import sys
 import threading
 import time
 from collections import Counter
@@ -49,7 +53,7 @@ from typing import Any, Dict, Iterable, List, Optional
 
 import random
 
-from . import faults, gen, probes, slurm
+from . import faults, gen, probes, reuse, slurm
 from .env import MANIFEST, read_manifest
 from .spec import Experiment, SpecError, Step, by_tier, expand
 
@@ -62,7 +66,13 @@ UNITS = {'wall_s': 's', 'cpu_s': 's', 'accepted_s': 's', 'per_job_ms': 'ms',
          'needed_retry': '', 'orphans': 'jobs', 'recorded': '', 'answers_dropped': '',
          'rpc_per_min': 'rpcs/min', 'makespan_s': 's', 'complete_s': 's', 'failed': 'tasks',
          'tasks_seen': 'tasks', 'mismatches': 'tasks', 'show_s': 's', 'api_run_s': 's',
-         'api_graph_s': 's'}
+         'api_graph_s': 's', 'unneeded_reruns': 'jobs', 'missed_reruns': 'jobs',
+         'changed_outputs': 'outputs', 'wrong_outputs': 'outputs', 'first_s': 's',
+         'retry_s': 's', 'only_s': 's', 'downstream_s': 's', 'first_ran': 'jobs',
+         'retry_ran': 'jobs', 'only_ran': 'jobs', 'downstream_ran': 'jobs', 'jobs': 'jobs',
+         'gc_removed_in_use': 'snapshots', 'gc_kept_unused': 'snapshots', 'snapshot_s': 's',
+         'files': 'files', 'mb': 'MB', 'archive_mb': 'MB', 'hash_changes': '',
+         'refused': '', 'unrefused': ''}
 
 
 def now_iso() -> str:
@@ -430,12 +440,13 @@ class Runner:
         self.writer = Writer(self.out / SAMPLES, exp.id, self.tier)
         self.failures = 0
         self.proxy: Optional[faults.FaultProxy] = None
+        self.hashes: Dict[Any, str] = {}      # snapshot steps: the first hash of each tree
 
     # ── values and commands ─────────────────────────────────────────────────────
 
     def values(self, step: Step, setting: Dict[str, Any]) -> Dict[str, Any]:
         v = {**self.lab, 'run': str(self.out), 'seed': self.exp.seed,
-             'exp': self.exp.id.lower()}
+             'exp': self.exp.id.lower(), 'python': sys.executable}
         v.update({k: by_tier(x, self.tier) for k, x in step.vars.items()})
         v.update(setting)
         if 'shape' in v:
@@ -466,9 +477,12 @@ class Runner:
 
     # ── preparing data ──────────────────────────────────────────────────────────
 
-    def prepare(self) -> None:
-        """Generate every `[[data]]` entry (skipped when it is already there)."""
+    def prepare(self, step_ids: Optional[List[str]] = None) -> None:
+        """Generate every `[[data]]` entry (skipped when it is already there). A data
+        entry with `steps = [...]` is only made when one of those steps runs."""
         for d in self.exp.data:
+            if step_ids and d.get('steps') and not set(d['steps']) & set(step_ids):
+                continue
             values = {**self.lab, 'seed': self.exp.seed}
             out = Path(expand(d['out'], values))
             if (out / '.complete').exists():
@@ -479,11 +493,16 @@ class Runner:
                 continue
             args = {k: expand(v, values) if isinstance(v, str) else v
                     for k, v in (d.get('args') or {}).items()}
-            if d.get('gen') not in ('dag', 'array'):
+            if d.get('gen') not in ('dag', 'array', 'reuse', 'repos'):
                 raise SpecError(f"{self.exp.id} data {d['name']!r}: unknown gen {d.get('gen')!r}")
             formats = str(args.get('formats', ','.join(gen.FORMATS))).split(',')
             seed = int(args.get('seed', self.exp.seed))
-            if d.get('gen') == 'array':
+            if d.get('gen') == 'reuse':
+                reuse.gen_pipelines(str(args['shape']).split(','), seed, out)
+            elif d.get('gen') == 'repos':
+                reuse.gen_repos(out, seed, str(args.get('shapes', ','.join(reuse.REPO_SHAPES)))
+                                .split(','))
+            elif d.get('gen') == 'array':
                 gen.gen_arrays([int(x) for x in str(args['tasks']).split(',')], seed, out,
                                kinds=str(args.get('kinds', 'count')).split(','),
                                fail=str(args.get('fail', '1%')),
@@ -567,6 +586,10 @@ class Runner:
                     reason = check_requires(spec.get('requires') or [], values)
                 if not reason and step.measure == 'fault':
                     reason = fault_reason(spec, str(values.get('fault', '')), values)
+                if not reason and step.measure in ('retry', 'snapshot') \
+                        and not spec.get(step.action):
+                    reason = (f'has no {step.action!r} command: '
+                              f"{'it has no way to run a job again' if step.measure == 'retry' else 'it makes no snapshot'}")
                 if reason:
                     self.echo(f'  {t} {_fmt(setting)}: skipped, {reason}')
                     self.writer.skip(step.id, t, setting, reason)
@@ -597,6 +620,10 @@ class Runner:
                                 '`catena-bench gen dag` first')
         if step.measure == 'fault':
             return self.one_fault(step, tool, setting, values, rep, warm, token, work, src)
+        if step.measure == 'retry':
+            return self.one_retry(step, tool, setting, values, rep, warm, token, work, src)
+        if step.measure == 'snapshot':
+            return self.one_snapshot(step, tool, setting, values, rep, warm, token)
         cmd = self.command(tool, step, values)
         label = f"  {tool:<10} {_fmt(setting):<22} {'warm-up' if warm else f'rep {rep + 1}'}"
         if self.dry_run:
@@ -673,6 +700,85 @@ class Runner:
                   f"{'  (' + note + ')' if note else ''}")
         if not self.keep:
             shutil.rmtree(work, ignore_errors=True)
+
+
+    def one_retry(self, step: Step, tool: str, setting: Dict[str, Any],
+                  values: Dict[str, Any], rep: int, warm: bool, token: str, work: Path,
+                  src: Any) -> None:
+        """One repetition of a retry step (reuse.py): fail, retry, re-run, count."""
+        spec = self.tools[tool]
+        label = f"  {tool:<10} {_fmt(setting):<22} {'warm-up' if warm else f'rep {rep + 1}'}"
+        if self.dry_run:
+            for phase in reuse.PHASES:
+                if spec.get(phase):
+                    self.echo(f"{label}: {phase}: {expand(spec[phase], values, strict=False)}")
+            return
+        if not slurm.wait_empty(timeout=120):
+            self.writer.write({'step': step.id, 'tool': tool, 'setting': setting, 'rep': rep,
+                               'warmup': warm, 'failed': 'the queue never emptied',
+                               'token': token})
+            self.failures += 0 if warm else 1
+            return
+        gen.stamp(Path(str(src)), work, token)
+        # the same seed, repetition and setting choose the same jobs for every tool, and
+        # each repetition chooses others ("a different failing job each time")
+        rng = random.Random(f'{self.exp.seed}:{rep}:{_fmt(setting)}')
+        log = self.out / 'logs' / step.id / f'{tool}-{_slug(setting)}-{rep + 1 if not warm else "w"}.log'
+        start = time.time()
+        try:
+            m = reuse.run_retry(spec, values, lambda c, v: expand(c, v), log,
+                                self.env(values), rng, step.timeout)
+        finally:
+            # nothing of this repetition stays in the queue (a tool may leave jobs that
+            # can never start, behind the failed one)
+            left = [j['id'] for j in slurm.jobs_since(start)
+                    if j['state'] in ('PENDING', 'RUNNING', 'REQUEUED', 'SUSPENDED')]
+            slurm.cancel(left)
+        note = m.pop('note', '')
+        picks = {'fail': m.pop('failing_job'), 'only': m.pop('only_job')}
+        self.writer.sample(step.id, tool, setting, rep, warm, m, token)
+        self.writer.write({'step': step.id, 'tool': tool, 'setting': setting, 'rep': rep,
+                           'warmup': warm, 'token': token, 'jobs_chosen': picks,
+                           **({'note': note} if note else {})})
+        self.echo(f"{label}: unneeded {m['unneeded_reruns']}, missed {m['missed_reruns']}, "
+                  f"changed {m['changed_outputs']}, wrong {m['wrong_outputs']}"
+                  f"{', retry ' + format(m['retry_s'], '.1f') + ' s' if 'retry_s' in m else ''}"
+                  f"{'  (' + note + ')' if note else ''}")
+        if not self.keep and not note:
+            shutil.rmtree(work, ignore_errors=True)
+
+    def one_snapshot(self, step: Step, tool: str, setting: Dict[str, Any],
+                     values: Dict[str, Any], rep: int, warm: bool, token: str) -> None:
+        """One snapshot of one repository shape (reuse.py)."""
+        spec = self.tools[tool]
+        label = f"  {tool:<12} {_fmt(setting):<22} {'warm-up' if warm else f'rep {rep + 1}'}"
+        if self.dry_run:
+            self.echo(f"{label}: {expand(spec['snapshot'], values, strict=False)}")
+            return
+        log = self.out / 'logs' / step.id / f'{tool}-{_slug(setting)}-{rep + 1 if not warm else "w"}.log'
+        m = reuse.snapshot_once(tool, spec, values, lambda c, v: expand(c, v), log,
+                                self.env(values))
+        note = m.pop('note', '')
+        refusal = m.pop('refusal', None)
+        digest = m.pop('hash', None)
+        if digest:
+            # the same tree must give the same hash every time
+            key = (tool, _fmt(setting))
+            first = self.hashes.setdefault(key, digest)
+            m['hash_changes'] = int(digest != first)
+            if not warm:
+                reuse.write_hashes(self.out, str(values.get('repo', _fmt(setting))), digest)
+        self.writer.sample(step.id, tool, setting, rep, warm, m, token)
+        extra = {k: v for k, v in (('note', note), ('refusal', refusal), ('hash', digest)) if v}
+        if extra:
+            self.writer.write({'step': step.id, 'tool': tool, 'setting': setting, 'rep': rep,
+                               'warmup': warm, 'token': token, **extra})
+        shown = m.get('snapshot_s')
+        self.echo(f"{label}: {f'{shown:.3f} s' if shown is not None else '—'}"
+                  f"{'  ' + digest if digest else ''}"
+                  f"{'  refused' if refusal else ''}{'  ✖ ' + note if note else ''}")
+        if note and not warm:
+            self.failures += 1
 
 
 def take_lock():
