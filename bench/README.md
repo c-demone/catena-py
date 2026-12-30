@@ -12,9 +12,10 @@ $ catena-bench run E2 --out $RUN --prepare   # generate the pipelines, then ever
 $ catena-bench check E2 $RUN                 # summary.md: every rule and its verdict
 ```
 
-It has E1 (faults during submission) and E2's submit steps. Each other experiment's
-Linear issue (C-151 to C-159) adds its experiment file and the commands it needs; a
-command the booklet names that isn't written yet says which issue brings it.
+It has E1 (faults during submission) and E2 (submitting, with and without background
+load, and watching). Each other experiment's Linear issue (C-152 to C-159) adds its
+experiment file and the commands it needs; a command the booklet names that isn't
+written yet says which issue brings it.
 
 ## Contents
 
@@ -23,11 +24,12 @@ command the booklet names that isn't written yet says which issue brings it.
 3. [How a run works](#how-a-run-works)
 4. [Experiment files](#experiment-files)
 5. [Generated pipelines](#generated-pipelines)
-6. [Faults (E1)](#faults-e1)
-7. [Result format](#result-format)
-8. [Verdicts and statistics](#verdicts-and-statistics)
-9. [Testing the harness](#testing-the-harness)
-10. [What it never does](#what-it-never-does)
+6. [Watching (E2)](#watching-e2)
+7. [Faults (E1)](#faults-e1)
+8. [Result format](#result-format)
+9. [Verdicts and statistics](#verdicts-and-statistics)
+10. [Testing the harness](#testing-the-harness)
+11. [What it never does](#what-it-never-does)
 
 ## What's here
 
@@ -156,6 +158,20 @@ time to the last job accepted includes the jobs' run times and its status pollin
 dependencies with it. Nextflow's submit-rate throttle is lifted in `nextflow.config`.
 Both are noted in `tools.toml` beside their command lines, because they change the
 comparison.
+
+## Watching (E2)
+
+A step with `measure = "watch"` runs each tool's `watch` command, which submits a long
+pipeline (jobs that `sleep 60`) and keeps watching it. Once every job is in, the harness
+reads the scheduler's counters, sleeps for `minutes`, and reads them again: the result is
+`rpc_per_min`, every request slurmctld served in that window except `sdiag`'s own, and a
+note naming the busiest request types. `no-watcher` submits with the sbatch loop and
+asks nothing, which gives the controller's floor. Nothing else should use the controller
+during a watch step.
+
+`catena-bench load --pending N` holds N jobs named `cbload_*` in the queue as background
+load (they never run), and `--remove` cancels them. Every count leaves them out. E2's
+`submit-busy` step adds and removes them itself.
 
 ## Faults (E1)
 

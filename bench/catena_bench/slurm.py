@@ -116,7 +116,7 @@ def jobs_since(start: float, who: Optional[str] = None) -> List[dict]:
             continue
         jid, name, state, submit = parts[:4]
         t = _parse_time(submit)
-        if t is not None and t >= floor:
+        if t is not None and t >= floor and not name.startswith(LOAD):
             jobs[jid] = {'id': jid, 'name': name, 'state': state.split()[0], 'submit': t}
     out = _run(['squeue', '-h', '-u', who, '-o', '%i|%j|%T|%V'])
     for line in out.splitlines():
@@ -126,15 +126,41 @@ def jobs_since(start: float, who: Optional[str] = None) -> List[dict]:
         jid, name, state, submit = parts[:4]
         jid = jid.split('_')[0]          # an array's pending tasks show as 123_[1-10]
         t = _parse_time(submit)
-        if t is not None and t >= floor and jid not in jobs:
+        if t is not None and t >= floor and jid not in jobs and not name.startswith(LOAD):
             jobs[jid] = {'id': jid, 'name': name, 'state': state, 'submit': t}
     return list(jobs.values())
 
 
+LOAD = 'cbload'    # job-name prefix of background load (catena-bench load)
+
+
 def queue_size(who: Optional[str] = None) -> int:
-    """Jobs this user has pending or running."""
-    out = _run(['squeue', '-h', '-u', who or user(), '-o', '%i'])
-    return len([line for line in out.splitlines() if line.strip()])
+    """Jobs this user has pending or running, leaving out background load."""
+    out = _run(['squeue', '-h', '-u', who or user(), '-o', '%i|%j'])
+    return len([line for line in out.splitlines()
+                if line.strip() and not line.split('|', 1)[-1].startswith(LOAD)])
+
+
+def add_load(pending: int, partition: Optional[str] = None) -> int:
+    """Submit `pending` held jobs as background load (E2: "real queues are never empty").
+    They never run (held), they're left out of every count, and `remove_load` cancels
+    them. Returns how many were accepted."""
+    args = ['sbatch', '--hold', '--parsable', '-o', '/dev/null', '-e', '/dev/null', '-t', '1',
+            '--wrap', 'true']
+    if partition:
+        args[1:1] = ['-p', partition]
+    n = 0
+    for i in range(pending):
+        p = subprocess.run(args[:1] + ['-J', f'{LOAD}_{i:05d}'] + args[1:],
+                           capture_output=True, text=True)
+        n += p.returncode == 0
+    return n
+
+
+def remove_load(who: Optional[str] = None) -> None:
+    out = _run(['squeue', '-h', '-u', who or user(), '-o', '%i|%j'])
+    cancel([line.split('|')[0] for line in out.splitlines()
+            if '|' in line and line.split('|', 1)[1].startswith(LOAD)])
 
 
 def cancel(job_ids: List[str]) -> None:

@@ -8,6 +8,7 @@
                         [--prepare] [--dry-run] [--set name=value] [--name value]
     catena-bench check E2 $RUN                      judge the pass rules -> summary.md
     catena-bench collect $RUN                       samples.jsonl -> samples.parquet
+    catena-bench load --pending 5000 [--remove]     held background jobs (E2)
     catena-bench list                               experiments, steps and tools
 
 The lab procedures in the test plan booklet (papers/testplan, sections/procedures) use
@@ -28,7 +29,7 @@ from .spec import EXPERIMENTS, SpecError, TIERS, load_experiment, load_lab, load
 PLANNED = {
     'cloud': 'the paid 0.9 runs (CycleCloud and AKS). They create Azure resources, so they '
              'arrive only once the maintainer has agreed to the spend',
-    'load': 'E2 (C-151)', 'seed-store': 'E6 (C-155)', 'slowest': 'E6 (C-155)',
+    'seed-store': 'E6 (C-155)', 'slowest': 'E6 (C-155)',
     'probe': 'E5 (C-154)', 'lease': 'E7 (C-156)', 'load-history': 'E10 (C-159)',
     'canaries': 'E8 (0.11)', 'rolematrix': 'E8 (0.11)', 'mcp-probe': 'E8 (0.11)',
     'submit': 'E7 (C-156)',
@@ -129,6 +130,19 @@ def cmd_collect(args, extra: Dict[str, str]) -> int:
     return 0
 
 
+def cmd_load(args, extra: Dict[str, str]) -> int:
+    """Background load: held jobs named cbload_*, left out of every count."""
+    from . import slurm
+    if args.remove:
+        slurm.remove_load()
+        print('background load cancelled', file=sys.stderr)
+        return 0
+    n = slurm.add_load(args.pending, args.partition)
+    print(f'{n} held jobs pending as background load (remove with: catena-bench load --remove)',
+          file=sys.stderr)
+    return 0 if n == args.pending else 1
+
+
 def cmd_list(args, extra: Dict[str, str]) -> int:
     tools = load_tools(args.experiments)
     for path in sorted(Path(args.experiments).glob('e[0-9]*.toml')):
@@ -185,6 +199,12 @@ def parser() -> argparse.ArgumentParser:
     q = sub.add_parser('collect', help='samples.jsonl -> samples.parquet')
     q.add_argument('run')
 
+    q = sub.add_parser('load', help='hold N pending jobs as background load (E2)')
+    q.add_argument('--pending', type=int, default=5000)
+    q.add_argument('--partition')
+    q.add_argument('--user', help="ignored: the load is the current user's (as the harness)")
+    q.add_argument('--remove', action='store_true', help='cancel the background load')
+
     sub.add_parser('list', help='experiments, steps and tools')
     for name in PLANNED:
         sub.add_parser(name, help=f'(comes with {PLANNED[name]})', add_help=False)
@@ -205,7 +225,7 @@ def main(argv: Optional[List[str]] = None) -> int:
         if args.command == 'env':
             return cmd_env(args)
         return {'gen': cmd_gen, 'run': cmd_run, 'check': cmd_check, 'collect': cmd_collect,
-                'list': cmd_list}[args.command](args, extra)
+                'list': cmd_list, 'load': cmd_load}[args.command](args, extra)
     except SpecError as e:
         print(f'catena-bench: {e}', file=sys.stderr)
         return 2

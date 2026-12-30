@@ -16,6 +16,7 @@
 - The tables added in 0.8 (`audit`, `leases`, `clusters`, `cluster_overrides`) kept times as `REAL`, a 4-byte float on Postgres, which rounds a time to about two minutes: audit entries lost their order and leases could look expired. They're `DOUBLE PRECISION` now (catena-enterprise widens existing columns)
 
 ### Changed
+- Watching a run (`catena run --wait`, `catena status --watch`, `catena serve`'s watcher) asks slurmctld for all of the run's unfinished jobs in one request per poll, instead of one per job. On the dev cluster a 50-job run polled every 10 seconds went from 396 controller requests a minute to 12; a 1,000-job run would have asked about 200 times a second (test plan E2). Jobs slurmctld has already forgotten are still looked up one at a time, from accounting
 - CI runs the test suite on Postgres too, with catena-enterprise's store, so a store change can't break team servers ([Testing: on Postgres](https://c-demone.github.io/catena-py/development/testing/#on-postgres))
 
 ## 0.8.0 – 2026-12-19

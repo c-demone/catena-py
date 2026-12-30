@@ -1,8 +1,9 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 # E2 · What catena adds, and what the scheduler pays (booklet section 5, C-151)
 #
-# This file holds E2's submit steps. The watch step (requests a minute while a 1,000-job
-# run is watched) and the background-load setting come with C-151.
+# The floor, submitting every shape with every tool, the same with background load,
+# and watching a long run. The cloud leg (CycleCloud's real controller) waits for the
+# paid run.
 
 id = "E2"
 title = "What catena adds, and what the scheduler pays"
@@ -19,6 +20,13 @@ name = "dags"
 gen = "dag"
 out = "{data}/e2"
 args = { shape = { change = "chain:10,fan:1x20,layers:3x5,wide:50", nightly = "chain:50,fan:1x200,layers:10x20,wide:1000", cloud = "fan:1x200" }, job = "true" }
+
+# The wide shape again with jobs that last a minute, for watching.
+[[data]]
+name = "watch"
+gen = "dag"
+out = "{data}/e2-watch"
+args = { shape = { change = "wide:50", nightly = "wide:1000", cloud = "fan:1x200" }, job = "sleep 60" }
 
 # ── The floor ────────────────────────────────────────────────────────────────────
 
@@ -44,6 +52,34 @@ reps = { change = 3, nightly = 5, cloud = 3 }
 sdiag = true
 timeout = 900
 
+# ── With background load ─────────────────────────────────────────────────────────
+
+[[steps]]
+id = "submit-busy"
+title = "The chain again, with jobs of background load pending"
+tools = ["sbatch", "catena"]
+measure = "accepted"
+matrix = { shape = { change = ["chain:10"], nightly = ["chain:50"], cloud = ["chain:50"] } }
+vars = { dag = "{data}/e2/{shape_dir}", pending = { change = 500, nightly = 5000, cloud = 5000 } }
+before = ["catena-bench load --pending {pending} --partition {partition}"]
+after = ["catena-bench load --remove"]
+reps = { change = 3, nightly = 5, cloud = 3 }
+sdiag = true
+timeout = 900
+
+# ── Watching ─────────────────────────────────────────────────────────────────────
+
+[[steps]]
+id = "watch"
+title = "Requests a minute to slurmctld while each tool watches a long run"
+tools = ["no-watcher", "catena", "catena-serve", "snakemake", "nextflow"]
+measure = "watch"
+matrix = { shape = { change = ["wide:50"], nightly = ["wide:1000"], cloud = ["fan:1x200"] } }
+vars = { dag = "{data}/e2-watch/{shape_dir}", minutes = { change = 2, nightly = 10, cloud = 10 }, poll = 10 }
+reps = { change = 1, nightly = 3, cloud = 1 }
+warmup = 0
+timeout = 1800
+
 [[rules]]
 id = "E2.1"
 status = "proposed"
@@ -64,3 +100,13 @@ kind = "zero"
 step = "submit"
 metric = "duplicates"
 subject = "catena"
+
+[[rules]]
+id = "E2.3"
+status = "proposed"
+text = "While a large run is watched, catena asks slurmctld less than once a second"
+kind = "max"
+step = "watch"
+metric = "rpc_per_min"
+subject = "catena"
+bar = 60
