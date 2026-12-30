@@ -120,11 +120,33 @@ What changes when a plug-in makes the server multi-user:
   server's own cluster configuration applies), and manifest paths and `base_dir` must be
   inside the user's workspace folder, if the server has one; otherwise send manifests as
   `yaml`.
+- **Limits.** A plug-in can give each user [submit limits](#submit-limits): the clusters
+  and partitions they may use, the most one job may ask for, and how far automatic
+  tuning may go.
+
+### Submit limits
+
+On a multi-user server, `POST /runs` and `POST /runs/{id}/retry` check the signed-in
+user's limits once the manifest's jobs are built (so `partition` and `optimize: auto`
+are counted) and before anything reaches Slurm. A submit over them gets HTTP 403 naming
+every job and value that's over, and nothing is submitted. `GET /me` returns the user's
+`limits` (null for none), so catena-app can show them.
+
+| limit | what it checks |
+| --- | --- |
+| `clusters` | the cluster profiles the user may run on |
+| `partitions` | the partitions their jobs may name. A job that names none is refused, since the cluster's default isn't known until Slurm picks it |
+| `max.cpus`, `max.memory_mb`, `max.time_minutes` | the most one job (or array task) may ask for. With a memory or time limit, jobs must set `memory_per_node` / `memory_per_cpu` and `time_limit` |
+| `max.nodes`, `max.gpus` | nodes (the top of a range), and GPUs from `gres` or `tres_per_*` |
+| `optimize` | bounds for automatic tuning, in the shape of a profile's `optimize_limits`; tuning stays inside both |
+
+A plug-in sets `POLICY['limits']` to a function from the signed-in `Principal` to a
+`catena.limits.Limits`, or None for no limits. catena-enterprise maps roles to limits.
 
 Writing a plug-in: an entry point in the `catena.plugins` group whose object is
 `setup(app)`. It can set `app.state.authenticator` (a `catena.identity.Authenticator`),
 call `catena.identity.set_vault()`, set `catena.server.app.POLICY['workspaces']`
-(`/srv/catena/{user}`), and add routes with `app.state.secured` as their dependencies. A
+(`/srv/catena/{user}`) and `POLICY['limits']`, and add routes with `app.state.secured` as their dependencies. A
 run store for another database registers under `catena.stores` by URL scheme and is
 picked with `CATENA_STORE=<url>`. A plug-in with tables of its own adds its migrations to
 its store's `MIGRATIONS`, under a component name of its own (`catena.migrations`
