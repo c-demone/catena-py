@@ -12,9 +12,9 @@ $ catena-bench run E2 --out $RUN --prepare   # generate the pipelines, then ever
 $ catena-bench check E2 $RUN                 # summary.md: every rule and its verdict
 ```
 
-It starts with E2's submit steps. Each experiment's own Linear issue (C-150 to C-159)
-adds its experiment file and the commands it needs; a command the booklet names that
-isn't written yet says which issue brings it.
+It has E1 (faults during submission) and E2's submit steps. Each other experiment's
+Linear issue (C-151 to C-159) adds its experiment file and the commands it needs; a
+command the booklet names that isn't written yet says which issue brings it.
 
 ## Contents
 
@@ -23,10 +23,11 @@ isn't written yet says which issue brings it.
 3. [How a run works](#how-a-run-works)
 4. [Experiment files](#experiment-files)
 5. [Generated pipelines](#generated-pipelines)
-6. [Result format](#result-format)
-7. [Verdicts and statistics](#verdicts-and-statistics)
-8. [Testing the harness](#testing-the-harness)
-9. [What it never does](#what-it-never-does)
+6. [Faults (E1)](#faults-e1)
+7. [Result format](#result-format)
+8. [Verdicts and statistics](#verdicts-and-statistics)
+9. [Testing the harness](#testing-the-harness)
+10. [What it never does](#what-it-never-does)
 
 ## What's here
 
@@ -35,6 +36,7 @@ isn't written yet says which issue brings it.
 | `catena_bench/cli.py` | The commands. Start here. |
 | `catena_bench/runner.py` | How a step runs: settings, warm-ups, interleaving, measuring, cleaning up. |
 | `catena_bench/gen.py` | Seeded DAGs, written for catena, `sbatch`, Snakemake and Nextflow. |
+| `catena_bench/faults.py` | E1's faults, and the proxy that breaks one slurmrestd answer on purpose. |
 | `catena_bench/slurm.py` | What the harness asks Slurm directly (`sacct`, `squeue`, `sdiag`, `scontrol`). |
 | `catena_bench/env.py` | Results folders and `manifest.json`. |
 | `catena_bench/check.py`, `stats.py` | Pass rules, medians, p95 and bootstrap intervals. |
@@ -154,6 +156,35 @@ time to the last job accepted includes the jobs' run times and its status pollin
 dependencies with it. Nextflow's submit-rate throttle is lifted in `nextflow.config`.
 Both are noted in `tools.toml` beside their command lines, because they change the
 comparison.
+
+## Faults (E1)
+
+A step with `measure = "fault"` starts each tool's `start` command on a fresh copy of the
+DAG, breaks something at a random moment between `fault_after` and `fault_within` seconds,
+lets the tool recover as its user would, and counts in sacct what Slurm really did:
+
+| Fault | What happens |
+| --- | --- |
+| `kill-client` | `kill -9` of the tool and everything it started |
+| `lost-answer` | one submit (chosen from the seed) reaches slurmrestd and is accepted, then the connection is reset before the answer gets back |
+| `restd-down` | slurmrestd can't be reached for `down_s` seconds |
+| `ctld-restart` | the lab's `ctld_restart` command, which needs root on the controller; without it the fault is skipped and says why |
+
+`lost-answer` and `restd-down` need a tool that talks to slurmrestd. The harness puts its
+own small proxy between catena and slurmrestd (the role toxiproxy has in the booklet),
+through a copy of the cluster profile in the run's folder; your own profile isn't
+changed. The sbatch loop and Snakemake talk to slurmctld directly, so those two faults
+are recorded as not applying to them.
+
+Recovering: once the jobs Slurm has are finished (never over running jobs), the tool's
+`recover` command runs once if anything is missing: `catena retry`, or Snakemake run
+again. The sbatch loop has none, which is the baseline's point. Metrics: `duplicates`
+(jobs Slurm ran twice), `submitted_twice`, `missing` (never completed, even after
+recovery), `recovered`, `needed_retry`, and for catena `orphans` (jobs Slurm has that
+catena's run store doesn't know) and `recorded`.
+
+Only one `catena-bench run` per user goes at a time, since every count is "this user's
+jobs since the run began": a second one is refused.
 
 ## Result format
 

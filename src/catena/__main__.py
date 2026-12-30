@@ -178,7 +178,7 @@ def cmd_retry(args) -> int:
     try:
         run = load_run(args.run)
         manifest = Manifest.retry_of(run, manifest=args.manifest, run_id=args.run_id)
-    except (RunNotFound, FileNotFoundError) as e:
+    except (RunNotFound, FileNotFoundError, ValueError) as e:
         console.print(f'[bold red]✖ {e}[/bold red]')
         return 1
     return _submit_and_show(manifest, args, f'catena retry · from {run.run_id}')

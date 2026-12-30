@@ -49,8 +49,17 @@ them in place, from the first run's folder. Nothing is copied.
   the run whose outputs it uses (`reused_from`). A retry of a retry still points at
   the run that actually wrote the data.
 - If every job completed, there is nothing to retry and catena says so.
+- Before deciding what to run, catena asks the cluster how each job of the run ended,
+  so a job that finished while nobody was watching isn't run again. If any job is
+  still pending or running, the retry is refused: wait for it (`catena status RUN
+  --watch`) or cancel the run first, otherwise it would run twice.
+- A run that `catena run` didn't finish submitting (its terminal closed, the machine
+  went down, `kill -9`) can be retried too: the run and each job id are recorded as
+  they're submitted. A job Slurm accepted in the moment before catena stopped is found
+  by the tag catena puts in its Slurm comment (`catena:<run>:<job>`), while slurmctld
+  still holds it (`MinJobAge`, 5 minutes by default).
 
-Over the API: `POST /runs/{id}/retry`. A run submitted as YAML text needs the text
+Over the API: `POST /runs/{id}/retry` (409 while jobs are still pending or running). A run submitted as YAML text needs the text
 again (`{"yaml": ...}`), since the server doesn't keep it.
 
 ## Run part of a manifest

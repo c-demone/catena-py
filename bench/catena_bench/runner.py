@@ -47,7 +47,9 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Dict, Iterable, List, Optional
 
-from . import gen, slurm
+import random
+
+from . import faults, gen, slurm
 from .env import MANIFEST, read_manifest
 from .spec import Experiment, SpecError, Step, by_tier, expand
 
@@ -56,7 +58,8 @@ SDIAG = 'sdiag.jsonl'
 
 UNITS = {'wall_s': 's', 'cpu_s': 's', 'accepted_s': 's', 'per_job_ms': 'ms',
          'jobs_seen': 'jobs', 'duplicates': 'jobs', 'missing': 'jobs', 'rpc_total': 'rpcs',
-         'rpc_user': 'rpcs', 'exit_code': ''}
+         'rpc_user': 'rpcs', 'exit_code': '', 'submitted_twice': 'jobs', 'recovered': '',
+         'needed_retry': '', 'orphans': 'jobs', 'recorded': '', 'answers_dropped': ''}
 
 
 def now_iso() -> str:
@@ -272,6 +275,7 @@ class Runner:
         self.tier = lab['tier']
         self.writer = Writer(self.out / SAMPLES, exp.id, self.tier)
         self.failures = 0
+        self.proxy: Optional[faults.FaultProxy] = None
 
     # ── values and commands ─────────────────────────────────────────────────────
 
@@ -334,6 +338,7 @@ class Runner:
     def run(self, step_ids: Optional[List[str]] = None, tools: Optional[List[str]] = None,
             reps: Optional[int] = None) -> int:
         steps = [self.exp.step(s) for s in step_ids] if step_ids else self.exp.steps
+        lock = None if self.dry_run else take_lock()
         sampler = None
         if not self.dry_run and slurm.have('sdiag'):
             sampler = Sampler(self.out / SDIAG, float(self.lab.get('sdiag_every', 60)))
@@ -347,6 +352,11 @@ class Runner:
         finally:
             if sampler:
                 sampler.stop.set()
+            if self.proxy is not None:
+                self.proxy.close()
+                self.proxy = None
+            if lock is not None:
+                lock.close()
         if not self.dry_run:
             self.note_reps(steps, reps)
         return 1 if self.failures else 0
@@ -392,6 +402,8 @@ class Runner:
                     reason = f"not built yet: {spec['planned']}"
                 else:
                     reason = check_requires(spec.get('requires') or [], values)
+                if not reason and step.measure == 'fault':
+                    reason = fault_reason(spec, str(values.get('fault', '')), values)
                 if reason:
                     self.echo(f'  {t} {_fmt(setting)}: skipped, {reason}')
                     self.writer.skip(step.id, t, setting, reason)
@@ -420,6 +432,8 @@ class Runner:
             elif not self.dry_run:
                 raise SpecError(f'{src} has no dag.json: run with --prepare, or '
                                 '`catena-bench gen dag` first')
+        if step.measure == 'fault':
+            return self.one_fault(step, tool, setting, values, rep, warm, token, work, src)
         cmd = self.command(tool, step, values)
         label = f"  {tool:<10} {_fmt(setting):<22} {'warm-up' if warm else f'rep {rep + 1}'}"
         if self.dry_run:
@@ -441,6 +455,72 @@ class Runner:
                   f"{'' if res.ok else '  ✖ ' + res.note}")
         if not self.keep and res.ok:
             shutil.rmtree(work, ignore_errors=True)
+
+
+    def one_fault(self, step: Step, tool: str, setting: Dict[str, Any],
+                  values: Dict[str, Any], rep: int, warm: bool, token: str, work: Path,
+                  src: Any) -> None:
+        """One repetition of a fault step (faults.py): start, break, recover, count."""
+        fault = str(values['fault'])
+        spec = self.tools[tool]
+        label = f"  {tool:<10} {_fmt(setting):<22} {'warm-up' if warm else f'rep {rep + 1}'}"
+        if self.dry_run:
+            self.echo(f"{label}: {expand(spec['start'], values, strict=False)}  "
+                      f"[{fault}]")
+            return
+        gen.stamp(Path(str(src)), work, token)
+        values = {**values, 'profile': values.get('cluster')}
+        if fault in faults.PROXY_FAULTS:
+            if self.proxy is None:
+                self.proxy = faults.FaultProxy(*faults.upstream_of(str(values['cluster'])))
+            values['profile'] = faults.faulty_profile(str(values['cluster']), self.proxy,
+                                                      work / 'faulty.yml')
+        # the same seed, repetition, tool and fault always break the same moment
+        rng = random.Random(f'{self.exp.seed}:{fault}:{tool}:{rep}:{_fmt(setting)}')
+        log = self.out / 'logs' / step.id / f'{tool}-{_slug(setting)}-{rep + 1 if not warm else "w"}.log'
+        log.parent.mkdir(parents=True, exist_ok=True)
+        m = faults.run_fault(fault, spec, values, lambda c, v: expand(c, v), log,
+                             self.env(values), rng, self.proxy if fault in faults.PROXY_FAULTS else None,
+                             step.timeout)
+        note = m.pop('note', '')
+        self.writer.sample(step.id, tool, setting, rep, warm, m, token)
+        if note:
+            self.writer.write({'step': step.id, 'tool': tool, 'setting': setting, 'rep': rep,
+                               'warmup': warm, 'note': note, 'token': token})
+        self.echo(f"{label}: duplicates {m.get('duplicates', '—')}, missing "
+                  f"{m.get('missing', '—')}, retry {'yes' if m.get('needed_retry') else 'no'}"
+                  f"{', orphans ' + str(m['orphans']) if 'orphans' in m else ''}"
+                  f"{'  (' + note + ')' if note else ''}")
+        if not self.keep:
+            shutil.rmtree(work, ignore_errors=True)
+
+
+def take_lock():
+    """One run at a time per user: two runs would count each other's jobs (every count
+    is "this user's jobs since the run began"). Held until the returned file closes."""
+    import fcntl
+    path = Path(os.environ.get('TMPDIR', '/tmp')) / f'catena-bench-{slurm.user()}.lock'
+    f = open(path, 'a+')
+    try:
+        fcntl.flock(f, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except BlockingIOError:
+        f.close()
+        raise SpecError(f'another catena-bench run of {slurm.user()} is going on '
+                        f'(lock {path}): two at once would count each other\'s jobs')
+    return f
+
+
+def fault_reason(tool: dict, fault: str, values: Dict[str, Any]) -> Optional[str]:
+    """Why a fault can't be applied to a tool, or None."""
+    if fault not in faults.FAULTS:
+        return f'unknown fault {fault!r}'
+    if 'start' not in tool:
+        return 'has no start command for fault steps'
+    if fault in faults.PROXY_FAULTS and not tool.get('rest'):
+        return "talks to slurmctld directly, not through slurmrestd, so this fault doesn't apply"
+    if fault == 'ctld-restart' and not values.get('ctld_restart'):
+        return 'the lab has no ctld_restart command (it needs root on the controller)'
+    return None
 
 
 def _fmt(setting: Dict[str, Any]) -> str:

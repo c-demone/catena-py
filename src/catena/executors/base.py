@@ -144,6 +144,11 @@ class Executor(ABC):
     @abstractmethod
     def cancel(self, job_id) -> None: ...
 
+    def find_tagged(self, prefix: str) -> Dict[str, Any]:
+        """Jobs the scheduler has whose catena tag starts with `prefix`, as {job name:
+        job id}. Executors that can't search say nothing was found."""
+        return {}
+
     def nodes(self, partition: Optional[str] = None) -> List[NodeUsage]:
         """Compute nodes and their current load (empty if the executor can't tell)."""
         return []

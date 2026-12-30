@@ -1,0 +1,83 @@
+# SPDX-License-Identifier: AGPL-3.0-only
+# E1 · Each job submitted exactly once (booklet section 5, procedure e1.typ, C-150)
+#
+# Faults during submission, 200 of each kind at night, a handful on every change.
+# Spot-node eviction (the cloud leg) waits for the paid CycleCloud run.
+
+id = "E1"
+title = "Each job submitted exactly once"
+release = "0.9"
+tiers = ["change", "nightly", "cloud"]
+seed = 1
+question = "Can a crash of catena, a lost answer, a stopped slurmrestd or a restarted controller submit a job twice, lose one, or leave a run that disagrees with Slurm?"
+hypothesis = "No. No job of a run appears twice in sacct, every job Slurm ran is in the run store, and every interrupted run finishes or says what is missing and how catena retry recovers it."
+decides = ["Whether catena tags jobs so a lost answer can't submit twice"]
+
+# The 100-job DAG: ten layers of ten. On the 2-CPU dev container, four layers of five.
+[[data]]
+name = "dag"
+gen = "dag"
+out = "{data}/e1"
+args = { shape = { change = "layers:4x5", nightly = "layers:10x10", cloud = "layers:10x10" }, job = "true" }
+
+[[steps]]
+id = "clean"
+title = "The DAG once, with no faults: every job accepted, none twice"
+tools = ["catena"]
+measure = "accepted"
+vars = { dag = { change = "{data}/e1/layers-4x5", nightly = "{data}/e1/layers-10x10", cloud = "{data}/e1/layers-10x10" } }
+reps = 1
+warmup = 0
+
+[[steps]]
+id = "faults"
+title = "Break submission at a random moment, recover, count what Slurm ran"
+tools = ["catena", "sbatch", "snakemake"]
+measure = "fault"
+matrix = { fault = ["kill-client", "lost-answer", "restd-down", "ctld-restart"] }
+# fault_after, fault_within: the fault strikes at a random moment between these many
+# seconds in, which must fall inside submission. On the dev container catena takes about
+# 0.6 s to start and 0.4 s to submit 20 jobs; the 100-job DAG takes about 2 s more.
+# down_s: how long slurmrestd stays unreachable for restd-down.
+vars = { dag = { change = "{data}/e1/layers-4x5", nightly = "{data}/e1/layers-10x10", cloud = "{data}/e1/layers-10x10" }, fault_after = { change = 0.6, nightly = 0.6, cloud = 0.6 }, fault_within = { change = 1.0, nightly = 3.0, cloud = 3.0 }, down_s = { change = 5, nightly = 30, cloud = 30 } }
+reps = { change = 3, nightly = 200, cloud = 20 }
+warmup = 0
+timeout = 600
+
+# ── Pass rules ───────────────────────────────────────────────────────────────────
+
+[[rules]]
+id = "E1.1"
+status = "proposed"
+text = "No job runs twice, whatever the fault"
+kind = "zero"
+step = "faults"
+metric = "duplicates"
+subject = "catena"
+
+[[rules]]
+id = "E1.2"
+status = "decided"
+text = "Every interrupted run can be completed (catena retry, the 0.7 promise)"
+kind = "zero"
+step = "faults"
+metric = "missing"
+subject = "catena"
+
+[[rules]]
+id = "E1.3"
+status = "proposed"
+text = "No job Slurm has that catena's run store doesn't know"
+kind = "zero"
+step = "faults"
+metric = "orphans"
+subject = "catena"
+
+[[rules]]
+id = "E1.4"
+status = "proposed"
+text = "A clean run submits every job once"
+kind = "zero"
+step = "clean"
+metric = "duplicates"
+subject = "catena"
