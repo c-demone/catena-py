@@ -83,7 +83,17 @@ def cmd_gen(args, extra: Dict[str, str]) -> int:
     if args.what in PLANNED_GEN:
         return planned(f'gen {args.what}', PLANNED_GEN[args.what])
     from .gen import gen_arrays, gen_dags
-    if args.what == 'array':
+    from . import reuse
+    if args.what == 'reuse':
+        if not args.shape or not args.out:
+            raise SystemExit('gen reuse needs --shape and --out')
+        folders = reuse.gen_pipelines(args.shape.split(','), args.seed, Path(args.out))
+    elif args.what == 'repos':
+        if not args.out:
+            raise SystemExit('gen repos needs --out')
+        shapes = (args.repos or ','.join(reuse.REPO_SHAPES)).split(',')
+        folders = list(reuse.gen_repos(Path(args.out), args.seed, shapes).values())
+    elif args.what == 'array':
         if not args.tasks or not args.out:
             raise SystemExit('gen array needs --tasks and --out')
         folders = gen_arrays([int(x) for x in args.tasks.split(',')], args.seed, Path(args.out),
@@ -97,6 +107,14 @@ def cmd_gen(args, extra: Dict[str, str]) -> int:
     for f in folders:
         print(f)
     return 0
+
+
+def cmd_hashes(args, extra: Dict[str, str]) -> int:
+    """E4: the same files must give the same snapshot hash on every machine."""
+    from .reuse import compare_hashes
+    lines = compare_hashes(Path(args.a), Path(args.b))
+    print('\n'.join(lines))
+    return 1 if any(l.endswith(('DIFFERENT', 'only one side')) for l in lines[1:]) else 0
 
 
 def cmd_run(args, extra: Dict[str, str]) -> int:
@@ -117,7 +135,7 @@ def cmd_run(args, extra: Dict[str, str]) -> int:
                     dry_run=args.dry_run, keep=args.keep,
                     echo=lambda s: print(s, file=sys.stderr))
     if args.prepare:
-        runner.prepare()
+        runner.prepare(args.step.split(',') if args.step else None)
     steps = args.step.split(',') if args.step else None
     tools = args.tools.split(',') if args.tools else None
     return runner.run(steps, tools, args.reps)
@@ -206,7 +224,10 @@ def parser() -> argparse.ArgumentParser:
     q.add_argument('--tier', default='change', choices=TIERS)
 
     q = sub.add_parser('gen', help='generate seeded pipelines')
-    q.add_argument('what', choices=['dag', 'array', *PLANNED_GEN])
+    q.add_argument('what', choices=['dag', 'array', 'reuse', 'repos', *PLANNED_GEN],
+                   help='dag: E1/E2 pipelines; array: E5; reuse: E4 pipelines with '
+                        'outputs; repos: E4 repository shapes')
+    q.add_argument('--repos', help="small, project-40m, stray-data, ignored (gen repos)")
     q.add_argument('--tasks', help='array sizes (comma-separated), for gen array')
     q.add_argument('--kinds', default='count', help='count, sweep (gen array)')
     q.add_argument('--fail', default='1%', help='share of tasks that fail (gen array)')
@@ -253,6 +274,10 @@ def parser() -> argparse.ArgumentParser:
     q.add_argument('--token', help="the server's token (default: ~/.catena/serve.json)")
     q.add_argument('--out', help='results folder to add the timings to')
 
+    q = sub.add_parser('hashes', help="compare two machines' snapshot hashes (E4)")
+    q.add_argument('a', help='a results folder (or its hashes.json)')
+    q.add_argument('b', help='the other machine\'s')
+
     sub.add_parser('list', help='experiments, steps and tools')
     for name in PLANNED:
         sub.add_parser(name, help=f'(comes with {PLANNED[name]})', add_help=False)
@@ -273,7 +298,8 @@ def main(argv: Optional[List[str]] = None) -> int:
         if args.command == 'env':
             return cmd_env(args)
         return {'gen': cmd_gen, 'run': cmd_run, 'check': cmd_check, 'collect': cmd_collect,
-                'list': cmd_list, 'load': cmd_load, 'probe': cmd_probe}[args.command](args, extra)
+                'list': cmd_list, 'load': cmd_load, 'probe': cmd_probe,
+                'hashes': cmd_hashes}[args.command](args, extra)
     except SpecError as e:
         print(f'catena-bench: {e}', file=sys.stderr)
         return 2

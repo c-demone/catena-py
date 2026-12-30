@@ -81,13 +81,17 @@ def expand(template: Any, values: Dict[str, Any], strict: bool = True) -> Any:
     return text.replace('\0', '{').replace('\1', '}')
 
 
+#: how a step measures (runner.py and reuse.py say what each does)
+MEASURES = ('wall', 'accepted', 'complete', 'watch', 'fault', 'retry', 'snapshot')
+
+
 @dataclass
 class Step:
     id: str
     title: str
     tools: List[str]
     action: str = 'submit'               # which command of each tool to run
-    measure: str = 'wall'                # wall | accepted | complete | watch | fault
+    measure: str = 'wall'                # one of MEASURES
     reps: int = 5
     warmup: int = 1
     tiers: Optional[List[str]] = None
@@ -142,9 +146,9 @@ def load_experiment(exp_id: str, tier: str, root: Path = EXPERIMENTS) -> Experim
         if 'id' not in s or 'tools' not in s:
             raise SpecError(f'{where}: a step needs an id and tools')
         measure = by_tier(s.get('measure', 'wall'), tier)
-        if measure not in ('wall', 'accepted', 'fault', 'watch', 'complete'):
-            raise SpecError(f'{where}: measure must be wall, accepted, complete, fault or '
-                            f'watch, not {measure!r}')
+        if measure not in MEASURES:
+            raise SpecError(f"{where}: measure must be one of {', '.join(MEASURES)}, "
+                            f"not {measure!r}")
         matrix = {k: by_tier(v, tier) for k, v in (s.get('matrix') or {}).items()}
         for k, v in matrix.items():
             if v is not None and not isinstance(v, list):
@@ -152,7 +156,9 @@ def load_experiment(exp_id: str, tier: str, root: Path = EXPERIMENTS) -> Experim
         steps.append(Step(
             id=s['id'], title=s.get('title', s['id']), tools=list(s['tools']),
             # the command each tool runs: watch steps run `watch`, fault steps `start`
-            action=s.get('action', {'watch': 'watch', 'fault': 'start'}.get(measure, 'submit')),
+            # (retry steps run each tool's phases, snapshot steps its `snapshot`)
+            action=s.get('action', {'watch': 'watch', 'fault': 'start', 'retry': 'first',
+                                    'snapshot': 'snapshot'}.get(measure, 'submit')),
             measure=measure,
             reps=int(by_tier(s.get('reps', 5), tier) or 0),
             warmup=int(by_tier(s.get('warmup', 1), tier) or 0),

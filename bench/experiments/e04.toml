@@ -1,0 +1,160 @@
+# SPDX-License-Identifier: AGPL-3.0-only
+# E4 · Retries, reuse and snapshots repeat a run (booklet section 7, procedure e4.typ, C-153)
+#
+# The retry loop runs the E1-sized DAG with one job that fails once, retries it, then
+# runs one job and that job with everything after it from the retry's outputs, and
+# checks every output byte for byte (reuse.py). The snapshot step times catena's code
+# snapshot of four generated repositories against git archive of the same files.
+# Comparing two machines' hashes: run the snapshot step on each, then
+# `catena-bench hashes RUN_A RUN_B`.
+
+id = "E4"
+title = "Retries, reuse and snapshots repeat a run"
+release = "0.9"
+tiers = ["change", "nightly", "cloud"]
+seed = 4
+question = "When a run is retried, or one node is run with --from-run, does catena re-run exactly the jobs that need it and reuse the rest untouched? Does the same code always give the same snapshot, and how much do snapshots cost on a real repository?"
+hypothesis = "A retry re-runs only the failed job and everything after it, and reused outputs are byte-identical before and after. The same files give the same hash on Linux and macOS, and a snapshot of a 40 MB, 5,000-file project takes under 5 seconds to make and under 30 seconds to reach a remote cluster."
+decides = ["Whether the retry and reuse rules hold as 0.7 and 0.8 decided", "The snapshot size limit and its cost"]
+
+# The E1 DAG (ten layers of ten; four layers of five on the 2-CPU dev container), with
+# every job writing one Lux output
+[[data]]
+name = "pipeline"
+gen = "reuse"
+out = "{data}/e4"
+args = { shape = { change = "layers:4x5", nightly = "layers:10x10", cloud = "layers:10x10" } }
+steps = ["retry-loop"]
+
+[[data]]
+name = "repos"
+gen = "repos"
+out = "{data}/e4/repos"
+args = { shapes = "small,project-40m,stray-data,ignored" }
+# about 150 MB, so only made for the steps that use it
+steps = ["snapshots", "remote-snapshot"]
+
+[[steps]]
+id = "retry-loop"
+title = "Fail one job, retry, run one job and its descendants from the retry; check every output"
+tools = ["catena", "snakemake"]
+measure = "retry"
+vars = { dag = { change = "{data}/e4/layers-4x5", nightly = "{data}/e4/layers-10x10", cloud = "{data}/e4/layers-10x10" } }
+# a different failing job each repetition
+reps = { change = 3, nightly = 100, cloud = 10 }
+warmup = 0
+timeout = { change = 600, nightly = 1800, cloud = 1800 }
+
+[[steps]]
+id = "snapshots"
+title = "Snapshot four repository shapes, against git archive of the same files"
+tools = ["catena", "git-archive"]
+measure = "snapshot"
+matrix = { repo = ["small", "project-40m", "stray-data", "ignored"] }
+vars = { repo_dir = "{data}/e4/repos/{repo}" }
+reps = 5
+warmup = 1
+
+[[steps]]
+id = "remote-snapshot"
+title = "Send project-40m's snapshot to a remote cluster, against git archive over ssh"
+tools = ["catena-remote"]
+tiers = ["nightly", "cloud"]
+measure = "wall"
+reps = 5
+warmup = 0
+
+[[rules]]
+id = "E4.1"
+status = "decided"
+text = "Completed jobs are reused, not run again (0.7 and 0.8)"
+kind = "zero"
+step = "retry-loop"
+metric = "unneeded_reruns"
+subject = "catena"
+
+[[rules]]
+id = "E4.2"
+status = "proposed"
+text = "Zero changed bytes in reused outputs"
+kind = "zero"
+step = "retry-loop"
+metric = "changed_outputs"
+subject = "catena"
+
+[[rules]]
+id = "E4.3"
+status = "proposed"
+text = "Every job that needed to run again did"
+kind = "zero"
+step = "retry-loop"
+metric = "missed_reruns"
+subject = "catena"
+
+[[rules]]
+id = "E4.4"
+status = "proposed"
+text = "Every output holds what it must at the end"
+kind = "zero"
+step = "retry-loop"
+metric = "wrong_outputs"
+subject = "catena"
+
+[[rules]]
+id = "E4.5"
+status = "proposed"
+text = "catena gc never removes a snapshot a run uses"
+kind = "zero"
+step = "retry-loop"
+metric = "gc_removed_in_use"
+subject = "catena"
+
+[[rules]]
+id = "E4.6"
+status = "proposed"
+text = "catena gc removes snapshots no run uses"
+kind = "zero"
+step = "retry-loop"
+metric = "gc_kept_unused"
+subject = "catena"
+
+[[rules]]
+id = "E4.7"
+status = "proposed"
+text = "The same files give the same snapshot hash every time"
+kind = "zero"
+step = "snapshots"
+metric = "hash_changes"
+subject = "catena"
+
+[[rules]]
+id = "E4.8"
+status = "proposed"
+text = "A snapshot takes at most twice as long as git archive of the same files"
+kind = "ratio"
+step = "snapshots"
+metric = "snapshot_s"
+subject = "catena"
+against = "git-archive"
+bar = 2
+better = "lower"
+
+[[rules]]
+id = "E4.9"
+status = "proposed"
+text = "A snapshot over the size limit is refused, naming the big file"
+kind = "zero"
+step = "snapshots"
+metric = "unrefused"
+subject = "catena"
+
+[[rules]]
+id = "E4.10"
+status = "proposed"
+text = "A snapshot of the 40 MB, 5,000-file project takes under 5 seconds"
+kind = "max"
+step = "snapshots"
+metric = "snapshot_s"
+subject = "catena"
+where = { repo = "project-40m" }
+bar = 5

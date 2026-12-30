@@ -55,8 +55,18 @@ def test_exclude_patterns(tmp_path):
 def test_over_the_limit_names_the_biggest_files(tmp_path):
     project(tmp_path)
     (tmp_path / 'weights.bin').write_bytes(b'0' * 300_000)
-    with pytest.raises(snapshot.SnapshotTooBig, match=r'weights\.bin \(0\.3 MB\).*snapshot\.max_mb'):
+    with pytest.raises(snapshot.SnapshotTooBig, match=r'weights\.bin \(293\.0 KB\).*snapshot\.max_mb'):
         snapshot.collect(tmp_path, max_mb=0.1)
+
+
+def test_over_the_limit_names_only_the_files_that_matter(tmp_path):
+    # E4: a 30 MB file left in a project of small files is named alone, not followed
+    # by four of the small files at "0.0 MB"
+    project(tmp_path)
+    (tmp_path / 'big.csv').write_bytes(b'0' * 3_000_000)
+    with pytest.raises(snapshot.SnapshotTooBig) as e:
+        snapshot.collect(tmp_path, max_mb=2)
+    assert 'Biggest files: big.csv (2.9 MB). ' in str(e.value)
 
 
 def test_limit_from_manifest_then_environment(monkeypatch):

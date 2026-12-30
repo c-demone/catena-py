@@ -214,6 +214,17 @@ jobs:
             RUN=$(catena-bench env --exp E1 --tier change)
             catena-bench run E1 --out "$RUN" --prepare --step clean,faults --tools catena --reps 2
             catena-bench check E1 "$RUN"'
+      # E4's retry loop: a job that fails once, catena retry, --only and --downstream
+      # from the retry, every output checked byte for byte, then catena gc. Correctness
+      # again, so a failed rule fails the job. (The snapshot step needs git, which the
+      # container doesn't have, and 150 MB of generated repositories: it runs nightly.)
+      - name: catena-bench retry run (E4, change tier)
+        run: |
+          docker compose exec -T -u catena -e CATENA_BENCH_RESULTS=/tmp/catena-bench/results slurm bash -lc '
+            set -e
+            RUN=$(catena-bench env --exp E4 --tier change)
+            catena-bench run E4 --out "$RUN" --prepare --step retry-loop --tools catena --reps 2
+            catena-bench check E4 "$RUN"'
       - name: Copy the catena-bench results out
         if: always()
         run: docker compose cp slurm:/tmp/catena-bench/results ../../bench-results || true
