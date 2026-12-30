@@ -11,6 +11,7 @@ organisations that can't use the AGPL.
 | catena core: library, CLI, executors, `catena serve`, job monitor, test cluster | AGPL-3.0-only | everything not listed below ([LICENSE](https://github.com/c-demone/catena-py/blob/main/LICENSE)) |
 | Lux Python package (`import lux`) | Apache-2.0 | `src/lux/` ([LICENSE-APACHE](https://github.com/c-demone/catena-py/blob/main/LICENSE-APACHE)) |
 | Lux job driver and `LUX_*` environment contract | Apache-2.0 | `src/catena/lib/lux.py` |
+| Plug-in interface: who catena acts for, sign-in and credential vault types | Apache-2.0 | `src/catena/identity.py` |
 | Examples | Apache-2.0 | `examples/`, `dev/slurm/example/` |
 | Published schemas and generated API clients (from v0.5.0) | Apache-2.0 | marked in each file |
 
@@ -40,6 +41,14 @@ Each source file says which license it is under in its first lines
 If that doesn't work for you, for example a closed hosted service or a product
 that bundles a modified catena, get a **commercial license**: contact
 c.demone@hotmail.com.
+
+## Plug-ins
+
+Plug-ins hook into `catena serve` through Python entry points (`catena.plugins`,
+`catena.stores`) and the types in `catena.identity`, which are under Apache-2.0, so a
+plug-in that only uses them can carry any license. A plug-in that builds on catena's
+AGPL code, for example a run store that subclasses `catena.store.RunStore`, is covered
+by the AGPL like any other change to catena, or by the commercial license.
 
 ## Editions
 

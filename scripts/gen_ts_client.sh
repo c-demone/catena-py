@@ -9,3 +9,6 @@ python -c 'import json; from catena.server.app import create_app; print(json.dum
   > clients/typescript/openapi.json
 cd clients/typescript
 npx --yes openapi-typescript@7 openapi.json -o src/schema.d.ts
+# the generator writes no licence header, so add catena's (see LICENSING.md)
+{ printf '// SPDX-FileCopyrightText: 2022-2026 Chris Demone\n// SPDX-License-Identifier: Apache-2.0\n'; cat src/schema.d.ts; } > src/schema.d.ts.tmp
+mv src/schema.d.ts.tmp src/schema.d.ts
