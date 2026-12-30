@@ -88,18 +88,27 @@ jobs:
         run: pytest -q
 
   # catena-bench, the test plan's harness (bench/): its own tests, with a fake Slurm.
+  # 3.10 is the oldest catena supports (tomli instead of tomllib); 3.12 also checks
+  # the generated Snakefile with Snakemake, whose releases for 3.10 no longer install
+  # cleanly (their solver library has moved on).
   bench:
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { python: "3.10", extra: "" }
+          - { python: "3.12", extra: "snakemake" }
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with:
-          python-version: "3.10"   # the oldest catena supports: tomli instead of tomllib
+          python-version: ${{ matrix.python }}
           cache: pip
       - name: Install
         run: |
           python -m pip install --upgrade pip
-          pip install -e . -e "./bench[test,parquet]" snakemake
+          pip install -e . -e "./bench[test,parquet]" ${{ matrix.extra }}
       - name: Test
         run: pytest -q bench/tests
 
