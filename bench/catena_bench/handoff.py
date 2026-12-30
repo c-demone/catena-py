@@ -325,12 +325,34 @@ def compare(want, got) -> List[Dict[str, Any]]:
             av = av.dictionary_decode()
         if pa.types.is_dictionary(bv.type):
             bv = bv.dictionary_decode()
+        av, bv = _comparable(av, bv)
         x, y = [_norm(v) for v in av.to_pylist()], [_norm(v) for v in bv.to_pylist()]
         if x != y:
             bad = sum(1 for p, q in zip(x, y) if p != q) + abs(len(x) - len(y))
             diffs.append(f'{bad} values differ')
         rows.append({'column': name, 'same': not diffs, 'diff': '; '.join(diffs)})
     return rows
+
+
+def _comparable(a, b):
+    """Dates and times as their stored integers, in one unit, so values compare without
+    Python's datetime (which can't hold nanoseconds, or the matrix's far dates, without
+    pandas). `b` is cast to `a`'s type first when they differ (a type change is reported
+    on its own)."""
+    import pyarrow as pa
+    temporal = (pa.types.is_timestamp, pa.types.is_date, pa.types.is_time,
+                pa.types.is_duration)
+    if not any(t(a.type) for t in temporal):
+        return a, b
+    if b.type != a.type:
+        try:
+            b = b.cast(a.type, safe=False)
+        except (pa.ArrowInvalid, pa.ArrowNotImplementedError):
+            return a.cast(pa.string()), b.cast(pa.string())
+    width = pa.int32() if a.type.bit_width == 32 else pa.int64()
+    plain = (lambda arr: arr.cast(pa.timestamp(arr.type.unit)) if pa.types.is_timestamp(arr.type)
+             and arr.type.tz else arr)
+    return plain(a).view(width), plain(b).view(width)
 
 
 def leg_tables(lux_root: Path, run_id: str, legs: List[str]):
