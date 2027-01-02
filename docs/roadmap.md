@@ -3,7 +3,7 @@
 > **Current status:** v0.8.0 released: Lux backends, code snapshots, team servers with several replicas, the audit log, `catena mcp`
 > **Next up:** v0.9.0 — Insights; the hands-on checklist runs alongside and gates v1.0
 > **Goal:** v1.0.0 — a stable backend on Slurm and Kubernetes that catena-app and other tools build on
-> **Last updated:** 2026-12-19 (v0.8.0; Lux Fabric moves to v0.9, when the Rust Lux has a `luxdf` command)
+> **Last updated:** 2027-01-02 (quantum circuit steps in v1.1, hybrid loops in v1.2)
 
 catena-py is the backend: everything the UI shows comes from here. A rule that runs
 through every release below: **all state, events, logs, metrics and data about a run
@@ -37,7 +37,8 @@ The UI (`catena-app`) and Lux (Rust) are separate projects with their own roadma
 | **v0.10.0** | Kubernetes executor: the same manifest runs on Slurm or Kubernetes | Planned |
 | **v0.11.0** | Release candidate: real-cluster runs on Slurm and Kubernetes, security review, docs finalized, PyPI | Planned |
 | **v1.0.0** | Stable: API v1 frozen, on PyPI, docs deployed | Goal |
-| **v1.1.0** | Quantum: cloud QPUs as clusters (IBM Quantum, D-Wave Leap, Amazon Braket, Azure Quantum); steps on different clusters in one pipeline | Planned, pulled forward if ahead |
+| **v1.1.0** | Quantum: cloud QPUs as clusters (IBM Quantum, IonQ, D-Wave Leap, Amazon Braket, Azure Quantum); OpenQASM circuit steps with vendor plug-ins; steps on different clusters in one pipeline | Planned, pulled forward if ahead |
+| **v1.2.0** | Hybrid loops: a bounded loop over steps, so a classical step can tune a circuit and run it again (variational workflows) | Planned |
 
 The apps are separate projects that build on `catena serve` and can start as soon as
 v0.5.0 is out, without waiting for 1.0: the **catena VS Code extension** and
@@ -351,6 +352,117 @@ can prepare data on Slurm, run a step on a QPU and analyse the results on Slurm 
       Quantum; Google Quantum AI for users with approved access
 - [ ] Credentials through the existing providers (keychain, or the team server's vault)
 - [ ] Tested on each SDK's local simulator; an example pipeline from Slurm to a QPU and back
+- [ ] **Circuit steps**: a step can be an OpenQASM circuit instead of a script, run on
+      any quantum backend through a small plug-in, so pipelines stay vendor-neutral
+      (below). Scripts built with a provider's SDK stay for what a circuit can't say:
+      Qiskit Runtime primitives and sessions, and annealers such as D-Wave
+
+### Circuit steps (OpenQASM)
+
+**Goal.** Write the circuit once, in OpenQASM, and choose where it runs by cluster
+profile: IBM, IonQ, Braket, Azure or a local simulator. catena submits it, waits in the
+vendor's queue, and seals the measurement counts into Lux, so the next step reads them
+like any other output.
+
+```yaml
+jobs:
+  - prepare:
+      job_script: prepare.py
+      outputs:
+        theta: {kind: table}            # circuit parameters
+  - ansatz:
+      cluster: ibm-heron                # a quantum profile, below
+      quantum:
+        circuit: circuits/ansatz.qasm   # OpenQASM 3 (2.0 accepted)
+        shots: 4000
+        parameters: prepare.theta       # binds the circuit's `input` angles
+        max_queue: 6h                   # give up if the vendor hasn't started it
+        max_cost: 25                    # in the profile's currency; refused above it
+      outputs:
+        counts: {kind: table}
+  - analyse:
+      job_script: analyse.py
+      inputs:
+        counts: ansatz.counts
+```
+
+```yaml
+clusters:
+  ibm-heron:
+    executor: quantum
+    backend: ibm              # the plug-in
+    device: ibm_torino
+    credentials: keychain     # or the team server's vault
+  sim:
+    executor: quantum
+    backend: local            # free, runs on your machine; CI uses it
+```
+
+**Backend plug-in interface.** A backend is a small Python package found through an
+entry point (`catena.quantum`), the way `catena serve` loads plug-ins today. Roughly:
+
+```python
+class QuantumBackend(Protocol):
+    def devices(self) -> list[Device]             # qubits, gate set, QASM version, max shots
+    def estimate(self, job: CircuitJob) -> Estimate    # cost, and queue length if the vendor says
+    def submit(self, job: CircuitJob) -> str      # the vendor's job id
+    def status(self, job_id: str) -> QuantumState  # queued (position), running, done, failed
+    def result(self, job_id: str) -> Counts       # {bitstring: count} plus metadata
+    def cancel(self, job_id: str) -> None
+```
+
+catena does the rest the same for every vendor: the run store, events, retries,
+`catena cancel`, the monitor (queue position, shots, QPU time, cost as the step's usage)
+and insights. The circuit file is part of the run's code snapshot, so each run records
+the circuit it ran. First plug-ins: `local` (a simulator), `ibm`, `ionq`; Braket and
+Azure follow, since both reach several vendors' hardware.
+
+**Data hand-off.** `counts` is a Lux table with `bitstring` and `count` columns; the
+seal's metadata carries the backend, device, vendor job id, shots, the parameters'
+hash and the cost. The next step reads it through `LUX_*` like any other table, in any
+language.
+
+**Open questions**
+
+- Credentials per vendor: an IBM token, an IonQ key, AWS and Azure sign-ins. Which fit
+  the existing providers (keychain, vault) as they are, and which need a new kind
+- Queue timeouts: the vendor's queue can take hours. Is `max_queue` separate from the
+  step's `timeout` (run time), and does a step that times out in the queue retry, move
+  to another device, or fail
+- Cost limits: per step, per run and per user on a team server; what to do when a
+  vendor gives no price up front; whether the local simulator runs first as a dry run
+- Licence of plug-ins under the Community split: the interface Apache-2.0 like
+  `catena.identity`, so anyone can write a backend, closed or open; whether the
+  bundled plug-ins are Apache-2.0 or AGPL with catena's core
+- Transpiling: send OpenQASM as written and let the vendor transpile, or transpile in
+  the plug-in so the run records the exact circuit that ran on the device
+
+## v1.2.0 — Hybrid loops
+
+Variational algorithms (VQE, QAOA) run a circuit, let a classical optimiser pick new
+parameters, and run it again until it converges. v1.2 adds a bounded loop over steps so
+that fits in one pipeline. Loops help classical work too: convergence runs and
+parameter searches.
+
+```yaml
+jobs:
+  - vqe:
+      loop:
+        body: [ansatz, optimise]
+        start: {theta: prepare.theta}    # the first pass's input
+        carry: {theta: optimise.theta}   # each later pass's input
+        until: optimise.done             # a value the classical step writes
+        max_iterations: 40
+        max_cost: 200                    # across every pass
+```
+
+- [ ] A loop unrolls into passes in the run store (`ansatz#1`, `optimise#1`, …), so each
+      run is still a DAG and retry, reuse and the monitor work pass by pass
+- [ ] Every pass's outputs are kept and readable (`ansatz.counts#3`); the monitor shows
+      the passes and a chart of the value `until` watches
+- [ ] Loops end on `until`, `max_iterations` or a cost limit, and say which
+- [ ] An example: VQE for a small molecule, Slurm or local optimiser, simulator and QPU
+- Open: the exact syntax, and whether a pass can run on a different device than the last
 
 ## After 1.0
 
